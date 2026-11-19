@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -93,6 +94,35 @@ class AssistantNodeCoordinatorTest {
         running.join()
         assertThat(fixture.actions).hasSize(1)
         assertThat(fixture.gateway.closed).isTrue()
+    }
+
+    @Test
+    fun `quick redial waits for the previous Node close and then publishes tools`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        val previous = fixture.gateway
+        previous.blockClose = true
+        val first = launch { fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true } }
+        previous.catalogPublished.await()
+        first.cancel()
+        previous.closeRequested.await()
+
+        val next = fixture.nextGateway()
+        val second = launch { fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true } }
+        try {
+            runCurrent()
+            assertThat(second.isActive).isTrue()
+            assertThat(next.opened.isCompleted).isFalse()
+            previous.allowClose.complete(Unit)
+            first.join()
+            next.catalogPublished.await()
+            next.invocation()
+            assertThat(next.result.await()["ok"]).isEqualTo(JsonPrimitive(true))
+        } finally {
+            previous.allowClose.complete(Unit)
+            second.cancelAndJoin()
+        }
     }
 
     @Test
@@ -185,7 +215,10 @@ class AssistantNodeCoordinatorTest {
         var elapsed = 0L
         var selectionReadsBeforeExpiry: Int? = null
         val actions = mutableListOf<AndroidAppLaunch>()
-        val gateway = Gateway()
+        var gateway = Gateway()
+            private set
+
+        fun nextGateway(): Gateway = Gateway().also { gateway = it }
         private val room = mockk<JoinedRoom>(relaxed = true) {
             every { identityStateChangesFlow } returns emptyFlow()
         }
@@ -281,12 +314,15 @@ class AssistantNodeCoordinatorTest {
         var skipSequence = false
         var answerOpen = true
         var closed = false
+        var blockClose = false
         var expiresAtMs: Long? = 60_000L
-        override val isActive: Boolean get() = !closed
+        override val isActive: Boolean get() = !closed && !detached.isCompleted
         val opened = CompletableDeferred<Unit>()
         val catalogPublished = CompletableDeferred<Unit>()
         val result = CompletableDeferred<JsonObject>()
         val detached = CompletableDeferred<Unit>()
+        val closeRequested = CompletableDeferred<Unit>()
+        val allowClose = CompletableDeferred<Unit>()
         private val subscribed = CompletableDeferred<Unit>()
         private val input = Channel<EncryptedDeviceMessage>(64)
         private var envelope: JsonObject? = null
@@ -320,7 +356,13 @@ class AssistantNodeCoordinatorTest {
                     })
                     }
                 }
-                JsonPrimitive("close") -> closed = true
+                JsonPrimitive("close") -> {
+                    yield()
+                    check(isActive) { "SDK receive flow has already closed" }
+                    closeRequested.complete(Unit)
+                    if (blockClose) allowClose.await()
+                    closed = true
+                }
                 JsonPrimitive("frame") -> {
                     val native = value["frame"]!!.jsonObject
                     when (native["method"]) {

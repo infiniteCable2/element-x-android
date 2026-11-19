@@ -33,8 +33,11 @@ import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.x.BuildConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -83,7 +86,8 @@ class AssistantNodeCoordinator(
 
     /** Owned by one assistant call attempt, cancelled when that attempt ends. Hiding its window revokes app-launch rights. */
     suspend fun runAssistant(sessionId: String, roomId: String, isInvocationCurrent: (String, String) -> Boolean) {
-        if (!active.tryLock()) return
+        // A quick redial can be ready while the previous Node sends its bounded close.
+        active.lock()
         try {
             val binding = bindings.load().getOrThrow() ?: return
             if (binding.sessionId != sessionId || binding.roomId != roomId) return
@@ -113,7 +117,6 @@ class AssistantNodeCoordinator(
             val channel = channels.create(client, peer, setOf(MatrixNodeCarrier.EVENT_TYPE))
             suspend fun current() = selected() != null && isInvocationCurrent() && channel.isActive
             val carrier = MatrixNodeCarrier(binding.roomId, clock::elapsedRealtimeMs)
-            val incoming = channel.messages.produceIn(this)
             var executing = false
             var invokeDeadline: OpenClawInvokeDeadline? = null
             fun canHandoff() = executing && !pairingOnly && isInvocationCurrent() && channel.isActive && (invokeDeadline?.remainingMs() ?: 0) > 0
@@ -139,6 +142,10 @@ class AssistantNodeCoordinator(
                 send = { frame -> channel.send(MatrixNodeCarrier.EVENT_TYPE, carrier.frame(frame)).getOrThrow() },
                 onPaired = { if (setup != null) bindings.save(binding).getOrThrow() },
             )
+            // The SDK closes the encrypted channel when its receive flow ends.
+            // Keep that flow alive through the bounded close, even on call cancellation.
+            val subscription = CoroutineScope(coroutineContext + Job())
+            val incoming = channel.messages.produceIn(subscription)
             suspend fun receiveFrame() {
                 val frame = incoming.nextFrame(carrier)
                 invokeDeadline = frame.deadline
@@ -177,11 +184,14 @@ class AssistantNodeCoordinator(
             } finally {
                 executing = false
                 connection.close()
-                incoming.cancel()
                 watchdog.cancel()
                 trust.cancel()
-                withContext(NonCancellable) {
-                    runCatching { withTimeout(3.seconds) { carrier.close()?.let { channel.send(MatrixNodeCarrier.EVENT_TYPE, it) } } }
+                try {
+                    withContext(NonCancellable) {
+                        runCatching { withTimeout(3.seconds) { carrier.close()?.let { channel.send(MatrixNodeCarrier.EVENT_TYPE, it) } } }
+                    }
+                } finally {
+                    subscription.cancel()
                 }
             }
         } finally {
