@@ -54,6 +54,14 @@ interface AndroidToolLauncher {
         AndroidToolResult.Reason.UNSUPPORTED,
         "This Android surface cannot open the requested action.",
     )
+    suspend fun confirmChargerStop(deviceKey: String): ChargerStopConfirmation = ChargerStopConfirmation.Unavailable
+}
+
+sealed interface ChargerStopConfirmation {
+    class Approved(val isCurrent: () -> Boolean) : ChargerStopConfirmation
+    data object Declined : ChargerStopConfirmation
+    data object Expired : ChargerStopConfirmation
+    data object Unavailable : ChargerStopConfirmation
 }
 
 fun interface AndroidToolLauncherFactory {
@@ -93,6 +101,9 @@ sealed interface AndroidToolResult {
         GO_E_HTTP_REJECTED,
         GO_E_INVALID_RESPONSE,
         GO_E_IDENTITY_MISMATCH,
+        GO_E_STOP_DECLINED,
+        GO_E_CONFIRMATION_EXPIRED,
+        GO_E_HISTORY_UNAVAILABLE,
     }
 }
 
@@ -116,6 +127,8 @@ object AndroidToolCapabilities {
     const val NETWORK = "network"
     const val NETWORK_DEVICE_READ = "network.device.read"
     const val NETWORK_DEVICE_READ_V2 = "network.device.read.v2"
+    const val NETWORK_DEVICE_HISTORY = "network.device.history.v1"
+    const val NETWORK_DEVICE_STOP = "network.device.stop.v1"
     const val DEVICE = "device"
     const val DEVICE_LIGHT = "device.sensors.light"
     const val DEVICE_PRESSURE = "device.sensors.pressure"

@@ -93,7 +93,7 @@ class GoEChargerNetworkTest {
             every { this@mockk.wifi } returns wifi
             every { availabilityFailure() } returns null
             every { isCurrent(any()) } answers { firstArg<GoEChargerNetwork.Binding>().connection == connections.value }
-            coEvery { read(any(), any()) } coAnswers {
+            coEvery { read(any(), any(), any()) } coAnswers {
                 requestedSerials += firstArg<GoEChargerNetwork.Binding>().serial
                 started.complete(Unit)
                 if (respond) AndroidToolResult.Success(JsonObject(emptyMap())) else awaitCancellation()

@@ -91,10 +91,15 @@ class OpenClawNodeConnectionTest {
     fun `a late verified WLAN needs one new handshake and later pauses can update the announced catalog`() = runTest {
         val fixture = Fixture(this)
         fixture.store.entry = savedGrant()
+        fixture.grantChargerActions = true
         val first = fixture.node(setup = false)
         first.receive(challenge())
-        val networkCommand = JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_READ_V2)
-        assertThat(fixture.sent.last().params().getValue("commands").jsonArray).doesNotContain(networkCommand)
+        val networkCommands = listOf(
+            AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
+            AndroidToolCapabilities.NETWORK_DEVICE_HISTORY,
+            AndroidToolCapabilities.NETWORK_DEVICE_STOP,
+        ).map(::JsonPrimitive)
+        assertThat(fixture.sent.last().params().getValue("commands").jsonArray).containsNoneIn(networkCommands)
         first.receive(fixture.response(hello()))
         first.receive(fixture.response(json("{}")))
         fixture.wifiReady = true
@@ -104,17 +109,17 @@ class OpenClawNodeConnectionTest {
 
         val second = fixture.node(setup = false)
         second.receive(challenge())
-        assertThat(fixture.sent.last().params().getValue("commands").jsonArray).contains(networkCommand)
+        assertThat(fixture.sent.last().params().getValue("commands").jsonArray).containsAtLeastElementsIn(networkCommands)
         second.receive(fixture.response(hello()))
         second.receive(fixture.response(json("{}")))
         fixture.wifiReady = false
         second.refreshNetworkTool()
         val tools = fixture.sent.last().params().getValue("tools").jsonArray
-        assertThat(tools.map { it.jsonObject["command"] }).doesNotContain(networkCommand)
+        assertThat(tools.map { it.jsonObject["command"] }).containsNoneIn(networkCommands)
         second.receive(fixture.response(json("{}")))
         fixture.wifiReady = true
         second.refreshNetworkTool()
-        assertThat(fixture.sent.last().params().getValue("tools").jsonArray.map { it.jsonObject["command"] }).contains(networkCommand)
+        assertThat(fixture.sent.last().params().getValue("tools").jsonArray.map { it.jsonObject["command"] }).containsAtLeastElementsIn(networkCommands)
     }
 
     @Test
@@ -242,6 +247,7 @@ class OpenClawNodeConnectionTest {
         var paired = false
         var current = true
         var wifiReady = false
+        var grantChargerActions = false
         var claim: OpenClawDeviceAuthClaim? = null
         var afterSign: () -> Unit = {}
         var beforePeerCheck: () -> Unit = {}
@@ -264,7 +270,14 @@ class OpenClawNodeConnectionTest {
                 }
                 val modules = setOf(GoogleMapsToolModule(), GoEChargerToolModule(network, mockk()))
                 OpenClawNodeTools(id, AndroidToolSession(DefaultAndroidToolbox(modules, scope.testCoroutineDispatchers()), launcher) {
-                    if (current) setOf("maps", AndroidToolCapabilities.NETWORK) else emptySet()
+                    if (!current) emptySet() else buildSet {
+                        add("maps")
+                        add(AndroidToolCapabilities.NETWORK)
+                        if (grantChargerActions) {
+                            add(AndroidToolCapabilities.NETWORK_DEVICE_HISTORY)
+                            add(AndroidToolCapabilities.NETWORK_DEVICE_STOP)
+                        }
+                    }
                 })
             }, if (setup) OpenClawNodeSetup.parse(code).getOrThrow() else null, {
                 beforePeerCheck()

@@ -12,6 +12,7 @@ import io.element.android.features.androidtoolbox.api.AndroidToolModule
 import io.element.android.features.androidtoolbox.api.AndroidToolResult
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.openclaw.devices.network.plugin.goe.GoEChargeOperations
 import io.openclaw.devices.network.plugin.goe.GoEChargerProfile
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -41,25 +42,19 @@ class GoEChargerToolModule @Inject constructor(
             },
             enabledWithLegacyGroup = true,
         ),
-        AndroidToolDefinition(
+        deviceDefinition(
             AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
             "Read charging status for an explicitly approved go-e device key in the current approved Wi-Fi network.",
-            buildJsonObject {
-                put("type", "object")
-                put("additionalProperties", false)
-                put("required", buildJsonArray {
-                    add("plugin")
-                    add("deviceKey")
-                })
-                put("properties", buildJsonObject {
-                    put("plugin", buildJsonObject { put("const", GoEChargerProfile.PLUGIN_ID) })
-                    put("deviceKey", buildJsonObject {
-                        put("type", "string")
-                        put("pattern", "^[0-9]{6}$")
-                    })
-                })
-            },
-            enabledWithLegacyGroup = true,
+            legacyGroup = true,
+        ),
+        deviceDefinition(
+            GoEChargeOperations.HISTORY_COMMAND,
+            "Read a page of completed charging sessions for an explicitly approved go-e device.",
+            history = true,
+        ),
+        deviceDefinition(
+            GoEChargeOperations.STOP_COMMAND,
+            "Request a charging stop for an explicitly approved go-e device. An unlocked user must confirm it on the phone.",
         ),
     )
 
@@ -73,15 +68,22 @@ class GoEChargerToolModule @Inject constructor(
         grants: suspend () -> Set<String>,
     ): AndroidToolResult {
         val legacy = command == AndroidToolCapabilities.NETWORK_DEVICE_READ
-        val requested = if (legacy) {
-            if (params.isNotEmpty()) return invalidParams()
-            null
-        } else {
-            if (command != AndroidToolCapabilities.NETWORK_DEVICE_READ_V2 || params.keys != setOf("plugin", "deviceKey") ||
-                params["plugin"] != JsonPrimitive(GoEChargerProfile.PLUGIN_ID)
-            ) return invalidParams()
-            (params["deviceKey"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { validGoESerial(it) == it }
-                ?: return invalidParams()
+        val history = command == GoEChargeOperations.HISTORY_COMMAND
+        val requiresExplicitGrant = history || command == GoEChargeOperations.STOP_COMMAND
+        val historyRequest = try {
+            if (history) GoEChargeOperations.parseHistoryRequest(params.primitiveFields()) else null
+        } catch (_: IllegalArgumentException) {
+            return invalidParams()
+        }
+        val requested = try {
+            when (command) {
+                AndroidToolCapabilities.NETWORK_DEVICE_READ -> if (params.isEmpty()) null else return invalidParams()
+                AndroidToolCapabilities.NETWORK_DEVICE_READ_V2, GoEChargeOperations.STOP_COMMAND -> GoEChargeOperations.parseStopKey(params.primitiveFields())
+                GoEChargeOperations.HISTORY_COMMAND -> checkNotNull(historyRequest).deviceKey()
+                else -> return invalidParams()
+            }
+        } catch (_: IllegalArgumentException) {
+            return invalidParams()
         }
         val selections = preferences.getAssistantChatFlow()
         val chat = selections.first()
@@ -92,8 +94,9 @@ class GoEChargerToolModule @Inject constructor(
         val serial = requested ?: chat.goEChargerSerials.singleOrNull()
         if (serial == null || validGoESerial(serial) != serial) return goEFailure(AndroidToolResult.Reason.GO_E_TARGET_REQUIRED)
         if (serial !in chat.goEChargerSerials) return goEFailure(AndroidToolResult.Reason.GO_E_DEVICE_NOT_APPROVED)
-        fun hasDeviceGrant(selection: AssistantChat?) = selection?.hasSameTargetAs(chat) == true &&
-            selection.voiceEnabled && selection.networkNodeEnabled && AndroidToolCapabilities.NETWORK in selection.toolCapabilities &&
+        fun hasDeviceGrant(selection: AssistantChat?) = selection?.hasSameTargetAs(chat) == true && selection.voiceEnabled &&
+            selection.networkNodeEnabled && AndroidToolCapabilities.NETWORK in selection.toolCapabilities &&
+            (!requiresExplicitGrant || command in selection.toolCapabilities) &&
             serial in selection.goEChargerSerials && (!legacy || selection.goEChargerSerials.size == 1)
         if (!hasDeviceGrant(chat)) return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
         val connection = network.wifi.current()
@@ -113,17 +116,23 @@ class GoEChargerToolModule @Inject constructor(
         val result = coroutineScope {
             val revoked = async { selections.first { !isConfigured(it) } }
             val changedWifi = async { network.wifi.connection.first { it != connection } }
-            val read = async { network.read(link, ::allowed) }
+            val operation = async {
+                when (command) {
+                    GoEChargeOperations.HISTORY_COMMAND -> network.history(link, checkNotNull(historyRequest), ::allowed)
+                    GoEChargeOperations.STOP_COMMAND -> network.stopCharging(link, { launcher.confirmChargerStop(serial) }, ::allowed)
+                    else -> network.read(link, ::allowed, telemetry = !legacy)
+                }
+            }
             try {
                 select {
                     revoked.onAwait { goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED) }
                     changedWifi.onAwait { goEFailure(AndroidToolResult.Reason.GO_E_WIFI_CHANGED) }
-                    read.onAwait { it }
+                    operation.onAwait { it }
                 }
             } finally {
                 revoked.cancel()
                 changedWifi.cancel()
-                read.cancel()
+                operation.cancel()
             }
         }
         revocation()?.let { return it }
@@ -139,4 +148,38 @@ class GoEChargerToolModule @Inject constructor(
         AndroidToolResult.Reason.INVALID_PARAMS,
         "Use an approved go-e device key with the named network command.",
     )
+}
+
+private fun deviceDefinition(command: String, description: String, legacyGroup: Boolean = false, history: Boolean = false) = AndroidToolDefinition(
+    command,
+    description,
+    buildJsonObject {
+        put("type", "object")
+        put("additionalProperties", false)
+        put("required", buildJsonArray {
+            add("plugin")
+            add("deviceKey")
+            if (history) add("limit")
+        })
+        put("properties", buildJsonObject {
+            put("plugin", buildJsonObject { put("const", GoEChargerProfile.PLUGIN_ID) })
+            put("deviceKey", buildJsonObject {
+                put("type", "string")
+                put("pattern", "^[0-9]{6}$")
+            })
+            if (history) {
+                put("limit", integerRange(1, 20))
+                put("offset", integerRange(0, 9_007_199_254_740_971L))
+                put("from", integerRange(-8_640_000_000_000_000L, 8_640_000_000_000_000L))
+                put("to", integerRange(-8_640_000_000_000_000L, 8_640_000_000_000_000L))
+            }
+        })
+    },
+    enabledWithLegacyGroup = legacyGroup,
+)
+
+private fun integerRange(minimum: Long, maximum: Long) = buildJsonObject {
+    put("type", "integer")
+    put("minimum", minimum)
+    put("maximum", maximum)
 }

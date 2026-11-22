@@ -92,6 +92,7 @@ internal fun AssistantVoiceBar(
     modifier: Modifier = Modifier,
     audioOutputEnabled: Boolean? = null,
     onToggleAudioOutput: (() -> Unit)? = null,
+    confirmation: (@Composable () -> Unit)? = null,
 ) {
     val phase = state.phase
     val callActive = phase.isOngoing
@@ -135,6 +136,7 @@ internal fun AssistantVoiceBar(
                 audioOutputEnabled = audioOutputEnabled,
                 onToggleAudioOutput = onToggleAudioOutput,
             )
+            if (!lockscreen && callActive) confirmation?.invoke()
             if (!compact && !lockscreen && callActive && transcriptHeight > 0.dp &&
                 (captions.isNotEmpty() || state.inputOutcome != null || state.isProcessingSpeech)
             ) {

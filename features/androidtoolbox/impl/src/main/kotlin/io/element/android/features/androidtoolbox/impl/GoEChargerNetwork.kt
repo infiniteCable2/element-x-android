@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.InetAddresses
 import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -18,6 +19,7 @@ import io.element.android.features.androidtoolbox.api.AndroidToolResult
 import io.element.android.features.androidtoolbox.api.AndroidToolResult.Reason
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.openclaw.devices.network.DnsSdTxt
+import io.openclaw.devices.network.plugin.goe.GoEChargeOperations
 import io.openclaw.devices.network.plugin.goe.GoEChargerProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -26,10 +28,14 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import okhttp3.Call
@@ -44,6 +50,7 @@ import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.time.TimeSource
 
@@ -80,7 +87,7 @@ class GoEChargerNetwork(
         else -> null
     }
 
-    internal suspend fun read(link: Binding, authorized: suspend () -> Boolean): AndroidToolResult {
+    internal suspend fun read(link: Binding, authorized: suspend () -> Boolean, telemetry: Boolean = false): AndroidToolResult {
         if (Build.VERSION.SDK_INT < 34) return goEFailure(Reason.UNSUPPORTED)
         val accessPoint = link.connection.accessPoint ?: return goEFailure(Reason.GO_E_WIFI_UNAVAILABLE)
         if (!authorized()) return goEFailure(Reason.NOT_AUTHORIZED)
@@ -89,7 +96,7 @@ class GoEChargerNetwork(
         val lookupStarted = TimeSource.Monotonic.markNow()
         val cached = addresses.get(key)
         if (cached != null) {
-            val result = readAt(link, cached, CACHED_HTTP_TIMEOUT_MS, authorized)
+            val result = readAt(link, cached, CACHED_HTTP_TIMEOUT_MS, authorized, telemetry)
             if (result is AndroidToolResult.Success) return result
             addresses.remove(key)
         }
@@ -111,37 +118,102 @@ class GoEChargerNetwork(
         }
         val address = resolved ?: evidence.fallbackAddress() ?: return evidence.failure()
         return addresses.rememberOnSuccess(key, address, stillAuthorized = { authorized() && isCurrent(link) }) {
-            readAt(link, address, httpBudget, authorized)
+            readAt(link, address, httpBudget, authorized, telemetry)
         }
     }
 
-    private suspend fun readAt(link: Binding, address: InetAddress, timeout: Long, authorized: suspend () -> Boolean): AndroidToolResult {
+    private suspend fun readAt(
+        link: Binding,
+        address: InetAddress,
+        timeout: Long,
+        authorized: suspend () -> Boolean,
+        telemetry: Boolean,
+    ): AndroidToolResult {
         if (!isLocalAddress(link.network, address)) return goEFailure(Reason.GO_E_SERVICE_MISMATCH)
         val ip = address.hostAddress ?: return goEFailure(Reason.GO_E_SERVICE_MISMATCH)
         if (!authorized()) return goEFailure(Reason.NOT_AUTHORIZED)
         if (!isCurrent(link)) return availabilityFailure() ?: goEFailure(Reason.GO_E_WIFI_CHANGED)
-        val client = OkHttpClient.Builder()
-            .socketFactory(link.network.socketFactory)
-            .dns { host -> if (host == DEVICE_HOST) listOf(address) else throw UnknownHostException() }
-            .proxy(Proxy.NO_PROXY)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .callTimeout(timeout, TimeUnit.MILLISECONDS)
-            .build()
-        val call = client.newCall(Request.Builder().url(STATUS_ENDPOINT).header("Accept", "application/json").get().build())
+        val client = localClient(link, address, timeout)
+        val path = if (telemetry) GoEChargerProfile.TELEMETRY_PATH else GoEChargerProfile.STATUS_PATH
+        val call = client.newCall(Request.Builder().url("http://$DEVICE_HOST$path").header("Accept", "application/json").get().build())
         try {
             synchronized(this) {
                 if (!isCurrent(link)) return availabilityFailure() ?: goEFailure(Reason.GO_E_WIFI_CHANGED)
                 if (activeCall != null) return goEFailure(Reason.NOT_AVAILABLE)
                 activeCall = call
             }
-            return call.readStatus(link.serial, ip)
+            return call.readStatus(link.serial, ip, telemetry)
         } finally {
             synchronized(this) { if (activeCall === call) activeCall = null }
             client.connectionPool.evictAll()
             client.dispatcher.executorService.shutdown()
         }
+    }
+
+    internal suspend fun performOnVerifiedCharger(
+        link: Binding,
+        authorized: suspend () -> Boolean,
+        operation: suspend (InetAddress) -> AndroidToolResult,
+    ): AndroidToolResult {
+        if (Build.VERSION.SDK_INT < 34) return goEFailure(Reason.UNSUPPORTED)
+        return when (val initial = read(link, authorized)) {
+            is AndroidToolResult.Failure -> initial
+            is AndroidToolResult.Success -> {
+                val address = (initial.payload["address"] as? JsonPrimitive)?.content
+                    ?: return goEFailure(Reason.GO_E_INVALID_RESPONSE)
+                operation(InetAddresses.parseNumericAddress(address))
+            }
+        }
+    }
+
+    internal suspend fun requestLocal(
+        link: Binding,
+        address: InetAddress,
+        request: LocalRequest,
+        authorized: suspend () -> Boolean,
+    ): GoEJsonResult {
+        if (!authorized() || !isCurrent(link)) return GoEJsonResult.Failed(goEFailure(Reason.NOT_AUTHORIZED))
+        if (!isLocalAddress(link.network, address)) return GoEJsonResult.Failed(goEFailure(Reason.GO_E_SERVICE_MISMATCH))
+        val builder = localClientBuilder(link, address, HTTP_TIMEOUT_MS)
+        if (request == LocalRequest.Stop) {
+            val used = AtomicBoolean()
+            builder.addNetworkInterceptor { chain ->
+                if (!used.compareAndSet(false, true) || !isCurrent(link) || !isLocalAddress(link.network, address)) {
+                    throw IOException("Charger stop request is no longer valid")
+                }
+                chain.proceed(chain.request())
+            }
+        }
+        val client = builder.build()
+        try {
+            val call = client.newCall(Request.Builder().url("http://$DEVICE_HOST${request.path}").header("Accept", "application/json").build())
+            synchronized(this) {
+                if (!isCurrent(link)) return GoEJsonResult.Failed(goEFailure(Reason.GO_E_WIFI_CHANGED))
+                if (activeCall != null) return GoEJsonResult.Failed(goEFailure(Reason.NOT_AVAILABLE))
+                activeCall = call
+            }
+            return try {
+                if (!authorized() || !isCurrent(link)) return GoEJsonResult.Failed(goEFailure(Reason.NOT_AUTHORIZED))
+                call.readGoEJson(GoEChargerProfile.MAX_STATUS_BYTES)
+            } finally {
+                synchronized(this) { if (activeCall === call) activeCall = null }
+            }
+        } finally {
+            client.connectionPool.evictAll()
+            client.dispatcher.executorService.shutdown()
+        }
+    }
+
+    private fun localClient(link: Binding, address: InetAddress, timeout: Long) = localClientBuilder(link, address, timeout).build()
+
+    private fun localClientBuilder(link: Binding, address: InetAddress, timeout: Long) = goEHttpClient(timeout)
+        .socketFactory(link.network.socketFactory)
+        .dns { host -> if (host == DEVICE_HOST) listOf(address) else throw UnknownHostException() }
+
+    internal enum class LocalRequest(val path: String) {
+        HistoryExport(GoEChargeOperations.HISTORY_STATUS_PATH),
+        StopStatus(GoEChargeOperations.STOP_STATUS_PATH),
+        Stop(GoEChargeOperations.STOP_PATH),
     }
 
     @RequiresApi(34)
@@ -202,7 +274,7 @@ class GoEChargerNetwork(
 
 internal fun validGoESerial(value: String) = value.trim().takeIf(GoEChargerProfile::isDeviceKey)
 
-internal fun goEStatus(data: JsonObject, serial: String, address: String): JsonObject? {
+internal fun goEStatus(data: JsonObject, serial: String, address: String, telemetry: Boolean = false): JsonObject? {
     val reportedSerial = (data["sse"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     if (!GoEChargerProfile.confirmsIdentity(serial, reportedSerial)) return null
     val state = (data["car"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
@@ -221,21 +293,38 @@ internal fun goEStatus(data: JsonObject, serial: String, address: String): JsonO
         })
         allowed?.let { put("chargingAllowed", it) }
         amps?.let { put("allowedCurrentAmps", it) }
+        if (telemetry) {
+            val extras = data.filter { (key, value) -> key in GoEChargerProfile.TELEMETRY_FIELDS && validTelemetry(value) }
+            if (extras.isNotEmpty()) put("telemetry", JsonObject(extras))
+        }
     }
 }
 
-private suspend fun Call.readStatus(serial: String, address: String): AndroidToolResult = suspendCancellableCoroutine { continuation ->
+private fun validTelemetry(value: JsonElement): Boolean = when (value) {
+    is JsonPrimitive -> validTelemetryPrimitive(value)
+    is JsonArray -> value.size <= 32 && value.all { it is JsonPrimitive && validTelemetryPrimitive(it) }
+    else -> false
+}
+
+private fun validTelemetryPrimitive(value: JsonPrimitive): Boolean = when {
+    value == JsonNull -> false
+    value.isString -> value.content.length <= 160
+    value.booleanOrNull != null -> true
+    else -> value.doubleOrNull?.isFinite() == true
+}
+
+private suspend fun Call.readStatus(serial: String, address: String, telemetry: Boolean): AndroidToolResult = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) { continuation.resume(goEHttpFailure(e)) }
         override fun onResponse(call: Call, response: Response) {
-            val result = response.use { readGoEHttpResponse(it, serial, address) }
+            val result = response.use { readGoEHttpResponse(it, serial, address, telemetry) }
             continuation.resume(result)
         }
     })
 }
 
-internal fun readGoEHttpResponse(response: Response, serial: String, address: String): AndroidToolResult {
+internal fun readGoEHttpResponse(response: Response, serial: String, address: String, telemetry: Boolean = false): AndroidToolResult {
     if (!response.isSuccessful) return goEFailure(Reason.GO_E_HTTP_REJECTED)
     val body = try {
         val source = response.body.source()
@@ -249,12 +338,19 @@ internal fun readGoEHttpResponse(response: Response, serial: String, address: St
     } catch (_: IllegalArgumentException) {
         null
     } ?: return goEFailure(Reason.GO_E_INVALID_RESPONSE)
-    val status = goEStatus(data, serial, address) ?: return goEFailure(Reason.GO_E_IDENTITY_MISMATCH)
+    val status = goEStatus(data, serial, address, telemetry) ?: return goEFailure(Reason.GO_E_IDENTITY_MISMATCH)
     return AndroidToolResult.Success(status)
 }
 
 internal fun goEHttpFailure(error: IOException) =
     goEFailure(if (error is InterruptedIOException) Reason.GO_E_HTTP_TIMEOUT else Reason.GO_E_HTTP_UNREACHABLE)
+
+internal fun goEHttpClient(timeout: Long) = OkHttpClient.Builder()
+    .proxy(Proxy.NO_PROXY)
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .retryOnConnectionFailure(false)
+    .callTimeout(timeout, TimeUnit.MILLISECONDS)
 
 /** Addresses are hints after a verified status read, and have the lifetime of this app process. */
 internal class GoEAddressCache {
@@ -394,6 +490,9 @@ internal fun goEFailure(reason: Reason) = AndroidToolResult.Failure(reason, when
     Reason.GO_E_HTTP_REJECTED -> "The local charger API did not accept the status request."
     Reason.GO_E_INVALID_RESPONSE -> "The local charger API did not return a readable status object."
     Reason.GO_E_IDENTITY_MISMATCH -> "The charger API response did not confirm the approved device identity."
+    Reason.GO_E_STOP_DECLINED -> "The user declined the charging stop in Element."
+    Reason.GO_E_CONFIRMATION_EXPIRED -> "The charging stop confirmation expired or the assistant window became unavailable."
+    Reason.GO_E_HISTORY_UNAVAILABLE -> "The charging history is unavailable from the go-e export service."
     else -> "The local charger read is unavailable."
 })
 
@@ -402,4 +501,3 @@ private const val HTTP_TIMEOUT_MS = 4_000L
 private const val CACHED_HTTP_TIMEOUT_MS = 750L
 // This local hostname is used with the pinned mDNS address and Android's existing .local cleartext policy.
 private const val DEVICE_HOST = "go-echarger.local"
-private val STATUS_ENDPOINT = "http://$DEVICE_HOST${GoEChargerProfile.STATUS_PATH}"

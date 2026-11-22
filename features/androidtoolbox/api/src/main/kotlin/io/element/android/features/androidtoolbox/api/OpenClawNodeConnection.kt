@@ -207,6 +207,11 @@ class OpenClawNodeConnection(
 
     private companion object {
         const val CLIENT_ID = "node-host"
-        val NETWORK_COMMANDS = setOf(AndroidToolCapabilities.NETWORK_DEVICE_READ, AndroidToolCapabilities.NETWORK_DEVICE_READ_V2)
+        val NETWORK_COMMANDS = setOf(
+            AndroidToolCapabilities.NETWORK_DEVICE_READ,
+            AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
+            AndroidToolCapabilities.NETWORK_DEVICE_HISTORY,
+            AndroidToolCapabilities.NETWORK_DEVICE_STOP,
+        )
     }
 }

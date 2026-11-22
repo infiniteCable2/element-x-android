@@ -180,6 +180,7 @@ private class AssistantVoiceSession(
             val transparency by controller.transparency.collectAsState(initial = 0)
             val voiceOptions by controller.voiceOptions.collectAsState(initial = AssistantVoiceOptions())
             val compact by controller.compact.collectAsState()
+            val chargerStop by controller.toolSurface.chargerStop.collectAsState()
             LaunchedEffect(attempt, compact, lockscreenSurface, state.phase) {
                 keepLockedWindowAwake(lockscreenSurface && state.phase.isOngoing)
                 if (state.phase == AssistantVoicePhase.Ended || state.phase == AssistantVoicePhase.NoSpeech ||
@@ -216,6 +217,13 @@ private class AssistantVoiceSession(
                             onOpenChat = { openChat(attempt) },
                             audioOutputEnabled = state.audioOutput?.available,
                             onToggleAudioOutput = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
+                            confirmation = {
+                                chargerStop?.let { request ->
+                                    ChargerStopPrompt(request.deviceKey) { approved ->
+                                        controller.toolSurface.answerChargerStop(request, approved)
+                                    }
+                                }
+                            },
                         )
                     }
                 }
@@ -284,7 +292,10 @@ private class AssistantVoiceSession(
         if (shown) outInsets.touchableRegion.set(touchablePanel) else outInsets.touchableRegion.setEmpty()
     }
 
-    override fun onBackPressed() = minimizeOrHide()
+    override fun onBackPressed() {
+        val pending = controller.toolSurface.chargerStop.value
+        if (pending != null) controller.toolSurface.answerChargerStop(pending, approved = false) else minimizeOrHide()
+    }
 
     override fun onCloseSystemDialogs() = minimizeOrHide()
 

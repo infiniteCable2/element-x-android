@@ -119,6 +119,22 @@ internal fun AssistantNetworkSettings(
                 GoEChargerSettings(chat.goEChargerSerials) { serial, enabled ->
                     scope.launch { prefs.setAssistantGoECharger(chat, serial, enabled) }
                 }
+                PreferenceSwitch(
+                    title = stringResource(R.string.screen_network_settings_go_e_history),
+                    subtitle = stringResource(R.string.screen_network_settings_go_e_history_description),
+                    isChecked = AndroidToolCapabilities.NETWORK_DEVICE_HISTORY in chat.toolCapabilities,
+                    onCheckedChange = { enabled ->
+                        scope.launch { prefs.setAssistantToolEnabled(chat, AndroidToolCapabilities.NETWORK_DEVICE_HISTORY, enabled) }
+                    },
+                )
+                PreferenceSwitch(
+                    title = stringResource(R.string.screen_network_settings_go_e_stop),
+                    subtitle = stringResource(R.string.screen_network_settings_go_e_stop_description),
+                    isChecked = AndroidToolCapabilities.NETWORK_DEVICE_STOP in chat.toolCapabilities,
+                    onCheckedChange = { enabled ->
+                        scope.launch { prefs.setAssistantToolEnabled(chat, AndroidToolCapabilities.NETWORK_DEVICE_STOP, enabled) }
+                    },
+                )
             }
         } else if (showPermissions) {
             NetworkPermissionDetails(
