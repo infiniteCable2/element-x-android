@@ -14,6 +14,16 @@ data class AssistantChat(
     val roomId: RoomId,
     val voiceEnabled: Boolean = false,
     val toolCapabilities: Set<String> = emptySet(),
+    val wakeWordWhileLocked: Boolean = false,
+    val mapsNavigationHistoryEnabled: Boolean = false,
+    val toolApps: Map<String, List<AssistantToolApp>> = emptyMap(),
+    val toolDefaultAppAliases: Map<String, String> = emptyMap(),
+    val toolCalendarIds: Set<Long> = emptySet(),
+    val goEChargerSerials: Set<String> = emptySet(),
+    val networkNodeEnabled: Boolean = false,
+    val approvedWifiAccessPoints: Map<String, String> = emptyMap(),
 ) {
     fun hasSameTargetAs(other: AssistantChat): Boolean = sessionId == other.sessionId && roomId == other.roomId
 }
+
+data class AssistantToolApp(val alias: String, val packageName: String, val commands: Set<String> = emptySet(), val enabled: Boolean = true)

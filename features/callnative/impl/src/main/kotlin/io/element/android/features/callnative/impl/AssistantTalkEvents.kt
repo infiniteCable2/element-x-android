@@ -7,20 +7,26 @@ package io.element.android.features.callnative.impl
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import timber.log.Timber
 
 /** Called under AssistantRtcStateEvents' lock, after the authenticated envelope has been checked. */
 internal class AssistantTalkEvents {
     private val mutableStates = MutableStateFlow<Map<AssistantVoicePeer, TalkSessionState>>(emptyMap())
     val states = mutableStates.asStateFlow()
     private var offers = emptyMap<AssistantVoicePeer, String>()
-    private var readyDevices = emptySet<String>()
+    private val devicesWithTalkOffer = linkedSetOf<String>()
     private val pending = ArrayDeque<Pair<String, TalkEvent>>()
     private val history = linkedMapOf<Pair<String, String>, TalkSessionState>()
     private val seen = linkedSetOf<Triple<String, String, String>>()
 
-    fun updateOffers(newOffers: Map<AssistantVoicePeer, String>, devices: Set<String>) {
+    fun updateOffers(newOffers: Map<AssistantVoicePeer, String>) {
         offers = newOffers.entries.take(32).associate { it.toPair() }
-        readyDevices = devices
+        offers.keys.forEach { devicesWithTalkOffer.add(it.deviceId) }
+        while (devicesWithTalkOffer.size > 64) devicesWithTalkOffer.remove(devicesWithTalkOffer.first())
+        val offeredDeviceCount = offers.size
+        if (offeredDeviceCount != mutableStates.value.size) {
+            Timber.tag("AssistantTalk").d("Talk offers: %d active", offeredDeviceCount)
+        }
         mutableStates.value = offers.mapValues { (peer, session) ->
             mutableStates.value[peer]?.takeIf { it.sessionId == session } ?: history[peer.deviceId to session] ?: TalkSessionState(session, -1)
         }
@@ -32,8 +38,9 @@ internal class AssistantTalkEvents {
     fun receive(device: String, event: TalkEvent) {
         val peer = offers.keys.firstOrNull { it.deviceId == device && offers[it] == event.sessionId }
         if (peer == null) {
-            if (device in readyDevices) return
-            // Keep only the newest pre-ready activity snapshot, plus bounded distinct outcomes.
+            if (device in devicesWithTalkOffer) return
+            // Audio readiness can arrive before the Talk offer. Buffer until the same device and
+            // Talk session are explicitly offered, including when the device is already audio-ready.
             if (event.isActivity) {
                 if (pending.any { (sender, previous) ->
                     sender == device && previous.sessionId == event.sessionId && previous.isActivity && previous.sequence >= event.sequence
@@ -49,7 +56,21 @@ internal class AssistantTalkEvents {
         val identity = Triple(device, event.sessionId, event.id)
         if (!seen.add(identity)) return
         if (seen.size > 256) seen.remove(seen.first())
-        val state = mutableStates.value[peer].accept(event) ?: return
+        val previous = mutableStates.value[peer]
+        val state = previous.accept(event) ?: return
+        val activity = state.activity
+        if (activity != null && previous?.activity != activity) {
+            Timber.tag("AssistantTalk").d(
+                "Talk status: connection=%s input=%s work=%d/%d/%d output=%s/%s",
+                activity.connection,
+                activity.input.phase,
+                activity.work.pending,
+                activity.work.queued,
+                activity.work.running,
+                activity.output.state,
+                activity.output.purpose,
+            )
+        }
         mutableStates.value = mutableStates.value + (peer to state)
         // Only watermarks survive withdrawal. Reoffering a session cannot resurrect its old UI.
         history[device to event.sessionId] = state.copy(activity = null, inputOutcome = null)
@@ -58,7 +79,7 @@ internal class AssistantTalkEvents {
 
     fun clear() {
         offers = emptyMap()
-        readyDevices = emptySet()
+        devicesWithTalkOffer.clear()
         pending.clear()
         mutableStates.value = emptyMap()
     }

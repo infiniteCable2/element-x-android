@@ -31,6 +31,7 @@ class FakeElementCallControllers(
     override fun controller(sessionId: SessionId): Flow<ElementCallController?> = flowOf(controller)
 
     override fun setStartingFromAssistant(sessionId: SessionId?) = Unit
+    override fun setLockscreenAssistantCall(sessionId: SessionId?) = Unit
 
     override fun beginAssistantVoice(sessionId: SessionId, roomId: RoomId, peerId: UserId): AssistantVoiceAttempt? = null
 

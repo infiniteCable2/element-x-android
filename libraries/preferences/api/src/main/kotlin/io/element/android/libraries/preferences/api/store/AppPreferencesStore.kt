@@ -20,6 +20,14 @@ import kotlinx.coroutines.flow.Flow
  * The default each preference falls back to when it has never been set is given on the getter.
  */
 interface AppPreferencesStore {
+    fun getAssistantWakeWordEnabledFlow(): Flow<Boolean>
+    suspend fun setAssistantWakeWordEnabled(enabled: Boolean)
+    fun getAssistantOverlayTransparencyFlow(): Flow<Int>
+    suspend fun setAssistantOverlayTransparency(percent: Int)
+    fun getAssistantVoiceOptionsFlow(): Flow<AssistantVoiceOptions>
+    suspend fun setAssistantOverlayFontSize(percent: Int)
+    suspend fun setAssistantSpeechTimeout(seconds: Int)
+
     /** The one chat chosen for Android's assistant entry, or null if none was chosen. */
     fun getAssistantChatFlow(): Flow<AssistantChat?>
 
@@ -28,9 +36,22 @@ interface AppPreferencesStore {
 
     /** Change the direct voice invocation only for the chat that is still selected. */
     suspend fun setAssistantVoiceEnabled(chat: AssistantChat, enabled: Boolean)
+    suspend fun setAssistantWakeWordWhileLocked(chat: AssistantChat, enabled: Boolean)
 
     /** Grant one Android tool capability to the selected chat. New capabilities are disabled by default. */
     suspend fun setAssistantToolEnabled(chat: AssistantChat, capability: String, enabled: Boolean)
+
+    /** Enable local Maps history for the currently selected voice chat. */
+    suspend fun setAssistantMapsNavigationHistoryEnabled(chat: AssistantChat, enabled: Boolean)
+    suspend fun setAssistantToolDefaultApp(chat: AssistantChat, category: String, alias: String?)
+    suspend fun setAssistantToolApp(chat: AssistantChat, category: String, app: AssistantToolApp, enabled: Boolean)
+    suspend fun setAssistantToolAppAction(chat: AssistantChat, category: String, alias: String, command: String, enabled: Boolean)
+    suspend fun setAssistantToolCalendar(chat: AssistantChat, calendarId: Long, enabled: Boolean)
+    suspend fun setAssistantGoECharger(chat: AssistantChat, serial: String, enabled: Boolean)
+    suspend fun setAssistantNetworkNodeEnabled(chat: AssistantChat, enabled: Boolean)
+    suspend fun setAssistantWifiAccessPoint(chat: AssistantChat, key: String, label: String?)
+    fun getAssistantWifiAccessPointBandsFlow(chat: AssistantChat): Flow<Map<String, AssistantWifiBand>>
+    suspend fun rememberAssistantWifiAccessPointBand(chat: AssistantChat, key: String, band: AssistantWifiBand)
 
     /**
      * @param enabled true to expose the developer options in the settings.

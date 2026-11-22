@@ -13,10 +13,14 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantToolApp
+import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
+import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.preferences.api.store.NotificationSoundChannelConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 
@@ -39,6 +43,10 @@ class InMemoryAppPreferencesStore(
     callRingtoneDisplayName: String? = null,
 ) : AppPreferencesStore {
     private val assistantChat = MutableStateFlow<AssistantChat?>(null)
+    private val assistantWifiBands = MutableStateFlow<Map<String, AssistantWifiBand>>(emptyMap())
+    private val assistantWakeWord = MutableStateFlow(false)
+    private val assistantOverlayTransparency = MutableStateFlow(0)
+    private val assistantVoiceOptions = MutableStateFlow(AssistantVoiceOptions())
     private val isDeveloperModeEnabled = MutableStateFlow(isDeveloperModeEnabled)
     private val isOtherAccountsExpanded = MutableStateFlow(isOtherAccountsExpanded)
     private val customElementCallBaseUrl = MutableStateFlow(customElementCallBaseUrl)
@@ -58,11 +66,34 @@ class InMemoryAppPreferencesStore(
 
     override fun getAssistantChatFlow(): Flow<AssistantChat?> = assistantChat
 
+    override fun getAssistantWakeWordEnabledFlow(): Flow<Boolean> = assistantWakeWord
+
+    override suspend fun setAssistantWakeWordEnabled(enabled: Boolean) {
+        assistantWakeWord.value = enabled
+    }
+
+    override fun getAssistantOverlayTransparencyFlow(): Flow<Int> = assistantOverlayTransparency
+
+    override suspend fun setAssistantOverlayTransparency(percent: Int) {
+        assistantOverlayTransparency.value = percent.coerceIn(0, 60)
+    }
+
+    override fun getAssistantVoiceOptionsFlow(): Flow<AssistantVoiceOptions> = assistantVoiceOptions
+
+    override suspend fun setAssistantOverlayFontSize(percent: Int) {
+        assistantVoiceOptions.update { it.copy(fontPercent = percent).normalised() }
+    }
+
+    override suspend fun setAssistantSpeechTimeout(seconds: Int) {
+        assistantVoiceOptions.update { it.copy(speechTimeoutSeconds = seconds).normalised() }
+    }
+
     override suspend fun setAssistantChatEnabled(chat: AssistantChat, enabled: Boolean) {
+        if (enabled != (assistantChat.value?.hasSameTargetAs(chat) == true)) assistantWifiBands.value = emptyMap()
         assistantChat.update { current ->
             val sameTarget = current?.hasSameTargetAs(chat) == true
             when {
-                enabled && !sameTarget -> chat.copy(voiceEnabled = false, toolCapabilities = emptySet())
+                enabled && !sameTarget -> AssistantChat(chat.sessionId, chat.roomId)
                 !enabled && sameTarget -> null
                 else -> current
             }
@@ -71,7 +102,21 @@ class InMemoryAppPreferencesStore(
 
     override suspend fun setAssistantVoiceEnabled(chat: AssistantChat, enabled: Boolean) {
         assistantChat.update { current ->
-            if (current?.hasSameTargetAs(chat) == true) current.copy(voiceEnabled = enabled) else current
+            if (current?.hasSameTargetAs(chat) == true) {
+                current.copy(
+                    voiceEnabled = enabled,
+                    wakeWordWhileLocked = enabled && current.wakeWordWhileLocked,
+                    mapsNavigationHistoryEnabled = enabled && current.mapsNavigationHistoryEnabled,
+                )
+            } else {
+                current
+            }
+        }
+    }
+
+    override suspend fun setAssistantWakeWordWhileLocked(chat: AssistantChat, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) == true && current.voiceEnabled) current.copy(wakeWordWhileLocked = enabled) else current
         }
     }
 
@@ -85,8 +130,88 @@ class InMemoryAppPreferencesStore(
         }
     }
 
+    override suspend fun setAssistantMapsNavigationHistoryEnabled(chat: AssistantChat, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) == true && current.voiceEnabled) {
+                current.copy(mapsNavigationHistoryEnabled = enabled)
+            } else {
+                current
+            }
+        }
+    }
+
+    override suspend fun setAssistantToolDefaultApp(chat: AssistantChat, category: String, alias: String?) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) != true) current else current.copy(
+                toolDefaultAppAliases = if (alias == null) current.toolDefaultAppAliases - category else current.toolDefaultAppAliases + (category to alias),
+            )
+        }
+    }
+
+    override suspend fun setAssistantToolApp(chat: AssistantChat, category: String, app: AssistantToolApp, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) != true) return@update current
+            val previous = current.toolApps[category].orEmpty()
+            val known = previous.firstOrNull { it.alias == app.alias && it.packageName == app.packageName }
+            val apps = if (known != null) previous.map { if (it == known) it.copy(enabled = enabled) else it }
+            else if (enabled && previous.none { it.alias == app.alias || it.packageName == app.packageName }) previous + app.copy(commands = emptySet())
+            else previous
+            current.copy(toolApps = current.toolApps + (category to apps))
+        }
+    }
+
+    override suspend fun setAssistantToolAppAction(chat: AssistantChat, category: String, alias: String, command: String, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) != true) return@update current
+            val apps = current.toolApps[category].orEmpty().map { app ->
+                if (app.alias == alias) app.copy(commands = if (enabled) app.commands + command else app.commands - command) else app
+            }
+            current.copy(toolApps = current.toolApps + (category to apps))
+        }
+    }
+
+    override suspend fun setAssistantToolCalendar(chat: AssistantChat, calendarId: Long, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) != true) current else current.copy(
+                toolCalendarIds = if (enabled) current.toolCalendarIds + calendarId else current.toolCalendarIds - calendarId,
+            )
+        }
+    }
+
     override suspend fun setDeveloperModeEnabled(enabled: Boolean) {
         isDeveloperModeEnabled.value = enabled
+    }
+
+    override suspend fun setAssistantGoECharger(chat: AssistantChat, serial: String, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) != true) current else current.copy(
+                goEChargerSerials = if (enabled) current.goEChargerSerials + serial else current.goEChargerSerials - serial,
+            )
+        }
+    }
+
+    override suspend fun setAssistantNetworkNodeEnabled(chat: AssistantChat, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) == true) current.copy(networkNodeEnabled = enabled) else current
+        }
+    }
+
+    override suspend fun setAssistantWifiAccessPoint(chat: AssistantChat, key: String, label: String?) {
+        if (label == null && assistantChat.value?.hasSameTargetAs(chat) == true) assistantWifiBands.update { it - key }
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) != true) current else current.copy(
+                approvedWifiAccessPoints = if (label == null) current.approvedWifiAccessPoints - key else current.approvedWifiAccessPoints + (key to label),
+            )
+        }
+    }
+
+    override fun getAssistantWifiAccessPointBandsFlow(chat: AssistantChat) = combine(assistantChat, assistantWifiBands) { current, bands ->
+        if (current?.hasSameTargetAs(chat) == true) bands.filterKeys { it in current.approvedWifiAccessPoints } else emptyMap()
+    }
+
+    override suspend fun rememberAssistantWifiAccessPointBand(chat: AssistantChat, key: String, band: AssistantWifiBand) {
+        val current = assistantChat.value
+        if (current?.hasSameTargetAs(chat) == true && key in current.approvedWifiAccessPoints) assistantWifiBands.update { it + (key to band) }
     }
 
     override fun isDeveloperModeEnabledFlow(): Flow<Boolean> {
@@ -213,6 +338,10 @@ class InMemoryAppPreferencesStore(
     }
 
     override suspend fun reset() {
+        assistantWakeWord.value = false
+        assistantOverlayTransparency.value = 0
+        assistantVoiceOptions.value = AssistantVoiceOptions()
         assistantChat.value = null
+        assistantWifiBands.value = emptyMap()
     }
 }

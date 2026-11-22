@@ -8,9 +8,6 @@
 
 package io.element.android.features.roomdetails.impl
 
-import android.content.Intent
-import android.os.Build
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,10 +124,6 @@ fun RoomDetailsView(
     modifier: Modifier = Modifier,
     leaveRoomView: @Composable () -> Unit,
 ) {
-    var showNodePairing by remember(state.roomId, state.isAssistantChatEnabled) { mutableStateOf(false) }
-    if (showNodePairing && state.isAssistantChatEnabled && state.isAssistantVoiceEnabled) {
-        AssistantNodePairingDialog(state.assistantNodePairing, state.eventSink, onDismiss = { showNodePairing = false })
-    }
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
     Scaffold(
         modifier = modifier,
@@ -315,78 +307,6 @@ fun RoomDetailsView(
                     SecurityAndPrivacyItem(
                         onClick = onSecurityAndPrivacyClick
                     )
-                }
-                PreferenceSwitch(
-                    icon = CompoundIcons.Chat(),
-                    title = stringResource(R.string.screen_room_details_chat_bubble_title),
-                    subtitle = stringResource(
-                        if (state.canUseBubbles) {
-                            R.string.screen_room_details_chat_bubble_subtitle
-                        } else {
-                            R.string.screen_room_details_chat_bubble_pin_disabled
-                        }
-                    ),
-                    isChecked = state.isBubbleEnabled && state.canUseBubbles,
-                    enabled = state.canUseBubbles,
-                    onCheckedChange = { state.eventSink(RoomDetailsEvent.SetBubbleEnabled(it)) },
-                )
-                if (state.isBubbleEnabled && state.canUseBubbles && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val context = LocalContext.current
-                    ListItem(
-                        content = { Text(stringResource(R.string.screen_room_details_chat_bubble_settings)) },
-                        leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Notifications())),
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
-                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                )
-                            }.onFailure {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                )
-                            }
-                        },
-                    )
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    PreferenceSwitch(
-                        icon = CompoundIcons.Chat(),
-                        title = stringResource(R.string.screen_room_details_assistant_chat_title),
-                        subtitle = stringResource(R.string.screen_room_details_assistant_chat_subtitle),
-                        isChecked = state.isAssistantChatEnabled,
-                        onCheckedChange = { state.eventSink(RoomDetailsEvent.SetAssistantChatEnabled(it)) },
-                    )
-                    if (state.isAssistantChatEnabled) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (state.canUseAssistantVoice || state.isAssistantVoiceEnabled)) {
-                            PreferenceSwitch(
-                                title = stringResource(R.string.screen_room_details_assistant_voice_title),
-                                subtitle = stringResource(R.string.screen_room_details_assistant_voice_subtitle),
-                                isChecked = state.isAssistantVoiceEnabled,
-                                onCheckedChange = { state.eventSink(RoomDetailsEvent.SetAssistantVoiceEnabled(it)) },
-                            )
-                            if (state.isAssistantVoiceEnabled) {
-                                ListItem(
-                                    content = { Text(stringResource(R.string.screen_room_details_node_title)) },
-                                    onClick = { showNodePairing = true },
-                                )
-                                PreferenceSwitch(
-                                    title = stringResource(R.string.screen_room_details_assistant_maps_title),
-                                    subtitle = stringResource(R.string.screen_room_details_assistant_maps_subtitle),
-                                    isChecked = state.isAssistantMapsEnabled,
-                                    onCheckedChange = { state.eventSink(RoomDetailsEvent.SetAssistantMapsEnabled(it)) },
-                                )
-                            }
-                        }
-                        val context = LocalContext.current
-                        ListItem(
-                            content = { Text(stringResource(R.string.screen_room_details_assistant_chat_settings)) },
-                            onClick = {
-                                runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
-                            },
-                        )
-                    }
                 }
             }
             if (state.isEncrypted) {

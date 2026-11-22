@@ -6,6 +6,8 @@
 package io.element.android.features.androidtoolbox.impl
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
+import io.element.android.features.androidtoolbox.api.AndroidToolResult
 import io.element.android.features.androidtoolbox.api.AndroidToolSession
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthClaim
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthEntry
@@ -20,6 +22,8 @@ import io.element.android.features.androidtoolbox.api.OpenClawNodeSetup
 import io.element.android.features.androidtoolbox.api.OpenClawNodeTools
 import io.element.android.features.androidtoolbox.test.RecordingAndroidToolLauncher
 import io.element.android.tests.testutils.testCoroutineDispatchers
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -27,6 +31,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import org.junit.Test
 import java.util.Base64
@@ -83,19 +88,76 @@ class OpenClawNodeConnectionTest {
     }
 
     @Test
-    fun `ready native connection rejects an invocation without a confirmed finite live deadline`() = runTest {
-        for (deadline in listOf(null, OpenClawInvokeDeadline(1) { 1 })) {
-            val fixture = Fixture(this)
-            fixture.store.entry = savedGrant()
-            val node = fixture.node(setup = false)
-            node.receive(challenge())
-            node.receive(fixture.response(hello()))
-            node.receive(fixture.response(json("{}")))
-            assertThat(node.phase.value).isEqualTo(OpenClawNodeConnection.Phase.Ready)
-            val invocation = json("""{"type":"event","event":"node.invoke.request","payload":{"id":"sample-invoke"}}""")
-            assertThat(runCatching { node.receive(invocation, deadline) }.isFailure).isTrue()
-            assertThat(fixture.launcher.submissions).isEmpty()
-        }
+    fun `a late verified WLAN needs one new handshake and later pauses can update the announced catalog`() = runTest {
+        val fixture = Fixture(this)
+        fixture.store.entry = savedGrant()
+        val first = fixture.node(setup = false)
+        first.receive(challenge())
+        val networkCommand = JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_READ_V2)
+        assertThat(fixture.sent.last().params().getValue("commands").jsonArray).doesNotContain(networkCommand)
+        first.receive(fixture.response(hello()))
+        first.receive(fixture.response(json("{}")))
+        fixture.wifiReady = true
+        assertThat(runCatching { first.refreshNetworkTool() }.exceptionOrNull())
+            .isInstanceOf(OpenClawNodeConnection.NetworkToolRequiresReconnect::class.java)
+        first.close()
+
+        val second = fixture.node(setup = false)
+        second.receive(challenge())
+        assertThat(fixture.sent.last().params().getValue("commands").jsonArray).contains(networkCommand)
+        second.receive(fixture.response(hello()))
+        second.receive(fixture.response(json("{}")))
+        fixture.wifiReady = false
+        second.refreshNetworkTool()
+        val tools = fixture.sent.last().params().getValue("tools").jsonArray
+        assertThat(tools.map { it.jsonObject["command"] }).doesNotContain(networkCommand)
+        second.receive(fixture.response(json("{}")))
+        fixture.wifiReady = true
+        second.refreshNetworkTool()
+        assertThat(fixture.sent.last().params().getValue("tools").jsonArray.map { it.jsonObject["command"] }).contains(networkCommand)
+    }
+
+    @Test
+    fun `private result is checked after peer validation and replay never returns the reading`() = runTest {
+        val fixture = Fixture(this)
+        fixture.store.entry = savedGrant()
+        val node = fixture.node(setup = false)
+        node.receive(challenge())
+        node.receive(fixture.response(hello()))
+        node.receive(fixture.response(json("{}")))
+        var allowDisclosure = true
+        fixture.launcher.result = AndroidToolResult.Success(json("""{"sample":"private"}""")) { allowDisclosure }
+        fixture.beforePeerCheck = { if (fixture.launcher.submissions.isNotEmpty()) allowDisclosure = false }
+
+        node.receive(invocation(), validDeadline())
+        val revoked = fixture.sent.last().params()
+        assertThat(revoked["payload"]).isNull()
+        assertThat(revoked["error"]?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NOT_AUTHORIZED"))
+
+        fixture.beforePeerCheck = {}
+        allowDisclosure = true
+        node.receive(invocation(), validDeadline())
+        val replay = fixture.sent.last().params()
+        assertThat(replay["payload"]).isNull()
+        assertThat(replay["error"]?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NOT_AVAILABLE"))
+        assertThat(fixture.launcher.submissions).hasSize(1)
+    }
+
+    @Test
+    fun `expired authenticated invocation does not execute and leaves the node ready`() = runTest {
+        val fixture = Fixture(this)
+        fixture.store.entry = savedGrant()
+        val node = fixture.node(setup = false)
+        node.receive(challenge())
+        node.receive(fixture.response(hello()))
+        node.receive(fixture.response(json("{}")))
+        assertThat(runCatching { node.receive(invocation()) }.isFailure).isTrue()
+        node.receive(invocation("expired"), OpenClawInvokeDeadline(1) { 1 })
+        assertThat(fixture.sent.last().params()["error"]!!.jsonObject["code"]).isEqualTo(JsonPrimitive("DEADLINE_EXPIRED"))
+        assertThat(fixture.launcher.submissions).isEmpty()
+        assertThat(node.phase.value).isEqualTo(OpenClawNodeConnection.Phase.Ready)
+        node.receive(invocation(), validDeadline())
+        assertThat(fixture.launcher.submissions).hasSize(1)
     }
 
     @Test
@@ -179,8 +241,10 @@ class OpenClawNodeConnectionTest {
         val launcher = RecordingAndroidToolLauncher()
         var paired = false
         var current = true
+        var wifiReady = false
         var claim: OpenClawDeviceAuthClaim? = null
         var afterSign: () -> Unit = {}
+        var beforePeerCheck: () -> Unit = {}
         private val identities = object : OpenClawDeviceIdentityStore {
             override suspend fun loadOrCreate() = Result.success(OpenClawDeviceIdentity("sample-node", "sample-public-key"))
             override suspend fun signV3(claim: OpenClawDeviceAuthClaim): Result<OpenClawDeviceProof> {
@@ -195,10 +259,17 @@ class OpenClawNodeConnectionTest {
                 """{"url":"wss://example.org","bootstrapToken":"synthetic-bootstrap"}""".toByteArray()
             )
             return OpenClawNodeConnection("sample-gateway", "test", identities, store, { id ->
-                OpenClawNodeTools(id, AndroidToolSession(DefaultAndroidToolbox(setOf(GoogleMapsToolModule()), scope.testCoroutineDispatchers()), launcher) {
-                    if (current) setOf("maps") else emptySet()
+                val network = mockk<GoEChargerNetwork> {
+                    every { availabilityFailure() } answers { if (wifiReady) null else goEFailure(AndroidToolResult.Reason.GO_E_WIFI_UNAVAILABLE) }
+                }
+                val modules = setOf(GoogleMapsToolModule(), GoEChargerToolModule(network, mockk()))
+                OpenClawNodeTools(id, AndroidToolSession(DefaultAndroidToolbox(modules, scope.testCoroutineDispatchers()), launcher) {
+                    if (current) setOf("maps", AndroidToolCapabilities.NETWORK) else emptySet()
                 })
-            }, if (setup) OpenClawNodeSetup.parse(code).getOrThrow() else null, { current }, { sent.add(it) }, {
+            }, if (setup) OpenClawNodeSetup.parse(code).getOrThrow() else null, {
+                beforePeerCheck()
+                current
+            }, { sent.add(it) }, {
                 check(store.entry?.token == "synthetic-device-token")
                 paired = true
             })
@@ -242,11 +313,11 @@ class OpenClawNodeConnectionTest {
         }
         private fun savedGrant() = OpenClawDeviceAuthEntry("saved-device-token", "node", emptyList(), 1)
         private fun validDeadline() = OpenClawInvokeDeadline(10_000) { 1234 }
-        private fun invocation() = buildJsonObject {
+        private fun invocation(id: String = "invoke-1") = buildJsonObject {
             put("type", "event")
             put("event", "node.invoke.request")
             put("payload", buildJsonObject {
-                put("id", "invoke-1")
+                put("id", id)
                 put("nodeId", "sample-node")
                 put("command", "maps.search")
                 put("paramsJSON", """{"query":"Sample museum"}""")

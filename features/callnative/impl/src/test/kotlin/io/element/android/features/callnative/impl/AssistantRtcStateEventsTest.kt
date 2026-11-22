@@ -7,12 +7,15 @@ package io.element.android.features.callnative.impl
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Test
 import org.matrix.rtc.FfiEventEncryption
 import org.matrix.rtc.FfiEventIn
@@ -34,11 +37,58 @@ class AssistantRtcStateEventsTest {
         assertThat(UUID.fromString(request).version()).isEqualTo(4)
         assertThat(marker["captions"]).isEqualTo(JsonPrimitive(true))
         assertThat(marker["talk_events"]).isEqualTo(JsonPrimitive(true))
+        assertThat(marker["audio_output_control"]).isEqualTo(JsonPrimitive(true))
         assertThat(marker["existing"]?.jsonPrimitive?.content).isEqualTo("preserved")
         assertThat(JsonObject(join - NAMESPACE)).isEqualTo(JsonObject(Json.parseToJsonElement(JOIN).jsonObject - NAMESPACE))
         assertThat(requestId()).isEqualTo(request)
         attempt.close()
         assertThat(outgoing()).isEqualTo(JOIN)
+    }
+
+    @Test
+    fun `assistant output changes only on the matching encrypted acknowledgement`() = runTest {
+        val requests = Channel<Pair<AssistantVoicePeer, JsonObject>>(Channel.UNLIMITED)
+        val attempt = checkNotNull(events.begin(ROOM, PEER) { peer, json ->
+            requests.send(peer to Json.parseToJsonElement(json).jsonObject)
+            true
+        })
+        val id = requestId()
+        val peer = AssistantVoicePeer(PEER, PEER_DEVICE, "$PEER:$PEER_DEVICE")
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true, offersTalk = "session")))
+        attempt.toggleAudioOutput(peer)
+        assertThat(requests.tryReceive().isSuccess).isFalse()
+
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true, offersTalk = "session", offersAudioOutput = true)))
+        assertThat(attempt.presentation.value.audioOutputs[peer]?.available).isTrue()
+        val mute = launch { attempt.toggleAudioOutput(peer) }
+        val (target, request) = requests.receive()
+        assertThat(target).isEqualTo(peer)
+        assertThat(request.getValue("talk_session_id")).isEqualTo(JsonPrimitive("session"))
+        assertThat(request.getValue("type")).isEqualTo(JsonPrimitive("availability"))
+        assertThat(request.getValue("available")).isEqualTo(JsonPrimitive(false))
+        assertThat(attempt.presentation.value.audioOutputs[peer]?.changing).isTrue()
+        val acknowledgement = audioApplied(request)
+        events.receivedToDevice(acknowledgement.copy(encryption = acknowledgement.encryption.copy(senderConfirmed = false)))
+        events.receivedToDevice(audioApplied(JsonObject(request + ("talk_session_id" to JsonPrimitive("other")))))
+        assertThat(attempt.presentation.value.audioOutputs[peer]?.available).isTrue()
+        events.receivedToDevice(acknowledgement)
+        mute.join()
+        assertThat(attempt.presentation.value.audioOutputs[peer]).isEqualTo(AssistantVoiceAudioOutput(peer, available = false))
+
+        events.receivedToDevice(caption(id, 1, "assistant", "Text continues while muted."))
+        assertThat(attempt.captions.value).hasSize(1)
+        val unmute = launch { attempt.toggleAudioOutput(peer) }
+        val (_, nextRequest) = requests.receive()
+        assertThat(nextRequest.getValue("available")).isEqualTo(JsonPrimitive(true))
+        val muteGeneration = request.getValue("generation").jsonPrimitive.long
+        assertThat(nextRequest.getValue("generation").jsonPrimitive.long).isGreaterThan(muteGeneration)
+        events.receivedToDevice(acknowledgement)
+        assertThat(attempt.presentation.value.audioOutputs[peer]?.changing).isTrue()
+        events.receivedToDevice(audioApplied(nextRequest))
+        unmute.join()
+        assertThat(attempt.presentation.value.audioOutputs[peer]).isEqualTo(AssistantVoiceAudioOutput(peer))
+        events.received(ROOM, MEMBER_TYPE, emptyList())
+        assertThat(attempt.presentation.value.audioOutputs).isEmpty()
     }
 
     @Test
@@ -160,6 +210,22 @@ class AssistantRtcStateEventsTest {
     }
 
     @Test
+    fun `talk buffers activity while an audio ready device is still publishing its first offer`() {
+        val attempt = checkNotNull(events.begin(ROOM, PEER))
+        val id = requestId()
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id)))
+        events.receivedToDevice(talk(id, talkActivityEvent(5)))
+        assertThat(attempt.readyPeers.value).isNotEmpty()
+        assertThat(attempt.talkStates.value).isEmpty()
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersTalk = "talk-session")))
+        assertThat(attempt.talkStates.value.values.single().sequence).isEqualTo(5)
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id)))
+        events.receivedToDevice(talk(id, talkActivityEvent(6)))
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersTalk = "talk-session")))
+        assertThat(attempt.talkStates.value.values.single().activity).isNull()
+    }
+
+    @Test
     fun `talk rejects unauthenticated devices other sessions and old invocation envelopes`() {
         val attempt = checkNotNull(events.begin(ROOM, PEER))
         val id = requestId()
@@ -247,6 +313,13 @@ class AssistantRtcStateEventsTest {
         encryption = FfiEventEncryption(encrypted = true, senderDeviceId = PEER_DEVICE, senderConfirmed = true),
     )
 
+    private fun audioApplied(request: JsonObject) = FfiToDeviceMessageIn(
+        sender = PEER,
+        eventType = ASSISTANT_MEDIA_EVENT_TYPE,
+        contentJson = JsonObject(request + ("type" to JsonPrimitive("applied"))).toString(),
+        encryption = FfiEventEncryption(encrypted = true, senderDeviceId = PEER_DEVICE, senderConfirmed = true),
+    )
+
     private fun reply(
         request: String,
         state: String = "ready",
@@ -257,6 +330,7 @@ class AssistantRtcStateEventsTest {
         origin: ULong = NOW,
         offersCaptions: Boolean? = null,
         offersTalk: String? = null,
+        offersAudioOutput: Boolean = false,
     ) = FfiEventIn(
         eventId = "\$ready",
         sender = sender,
@@ -268,6 +342,7 @@ class AssistantRtcStateEventsTest {
              "$NAMESPACE":{"version":1,"purpose":"assistant-voice","request_id":"$request","state":"$state",
              ${offersCaptions?.let { """"captions":$it,""" }.orEmpty()}
              ${offersTalk?.let { """"talk_events":true,"talk_session_id":"$it",""" }.orEmpty()}
+             "audio_output_control":$offersAudioOutput,
              "caller":{"user_id":"$CALLER","device_id":"$callerDevice","member_id":"$callerMember"}}}
         """.trimIndent(),
         encryption = FfiEventEncryption(encrypted = false, senderDeviceId = null, senderConfirmed = null),

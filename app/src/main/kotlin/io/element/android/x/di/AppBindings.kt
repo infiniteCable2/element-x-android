@@ -11,6 +11,11 @@ package io.element.android.x.di
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
+import io.element.android.features.androidtoolbox.api.AndroidToolbox
+import io.element.android.features.androidtoolbox.impl.AndroidToolTargets
+import io.element.android.features.androidtoolbox.impl.GoEChargerNetwork
+import io.element.android.features.androidtoolbox.impl.ToolboxCalendars
+import io.element.android.features.androidtoolbox.impl.ToolboxMediaSessions
 import io.element.android.features.callnative.api.NativeCallScreenHost
 import io.element.android.features.enterprise.api.AppStartupHook
 import io.element.android.features.enterprise.api.EnterpriseService
@@ -23,11 +28,15 @@ import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatch
 import io.element.android.libraries.di.identifiers.SentrySdkDsn
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.matrix.api.platform.InitPlatformService
+import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.tracing.TracingService
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
+import io.element.android.libraries.push.api.notifications.bubbles.ConversationBubbleService
+import io.element.android.libraries.push.api.notifications.conversations.NotificationConversationService
 import io.element.android.libraries.push.impl.intent.IntentProvider
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.services.analytics.api.AnalyticsService
+import io.element.android.x.assistant.AssistantNodeCoordinator
 import io.element.android.x.assistant.AssistantVoiceController
 
 @ContributesTo(AppScope::class)
@@ -46,6 +55,15 @@ interface AppBindings {
     fun sessionStore(): SessionStore
     fun intentProvider(): IntentProvider
     fun assistantVoiceController(): AssistantVoiceController
+    fun assistantNodeCoordinator(): AssistantNodeCoordinator
+    fun androidToolbox(): AndroidToolbox
+    fun androidToolTargets(): AndroidToolTargets
+    fun toolboxCalendars(): ToolboxCalendars
+    fun toolboxMediaSessions(): ToolboxMediaSessions
+    fun toolboxGoECharger(): GoEChargerNetwork
+    fun matrixClientProvider(): MatrixClientProvider
+    fun conversationBubbleService(): ConversationBubbleService
+    fun notificationConversationService(): NotificationConversationService
 
     fun migrationEntryPoint(): MigrationEntryPoint
 

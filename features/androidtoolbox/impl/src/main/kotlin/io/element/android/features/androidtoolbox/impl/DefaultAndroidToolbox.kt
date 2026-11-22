@@ -7,6 +7,7 @@ package io.element.android.features.androidtoolbox.impl
 
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolModule
 import io.element.android.features.androidtoolbox.api.AndroidToolResult
@@ -21,6 +22,7 @@ class DefaultAndroidToolbox(
     modules: Set<AndroidToolModule>,
     private val dispatchers: CoroutineDispatchers,
 ) : AndroidToolbox {
+    private val groups = modules.groupBy { it.capability }.mapValues { (_, group) -> group.flatMap { it.definitions } }
     private val handlers = buildMap {
         for (module in modules) {
             for (definition in module.definitions) {
@@ -29,8 +31,10 @@ class DefaultAndroidToolbox(
         }
     }
 
+    override fun settingsGroups() = groups
+
     override fun catalog(launcher: AndroidToolLauncher, grants: Set<String>) = handlers.values
-        .filter { (module, _) -> module.capability in grants && module.isAvailable(launcher) }
+        .filter { (module, definition) -> AndroidToolCapabilities.allows(module.capability, definition, grants) && module.isAvailable(launcher) }
         .map { (_, definition) -> definition }
         .sortedBy { it.command }
 
@@ -38,15 +42,22 @@ class DefaultAndroidToolbox(
         withContext(dispatchers.main) {
             val (module, definition) = handlers[command]
                 ?: return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.UNKNOWN_COMMAND, "Unknown Android command.")
-            if (module.capability !in grants() || (definition.requiresForeground && !launcher.isInteractive())) {
-                return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "An enabled, visible and unlocked assistant is required.")
+            fun allowed(current: Set<String>) = AndroidToolCapabilities.allows(module.capability, definition, current)
+            fun interactive() = !definition.requiresForeground || launcher.isInteractive()
+            if (!allowed(grants())) {
+                return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "Enable this Android action in Element first.")
             }
+            if (!interactive()) return@withContext AndroidToolResult.Failure(
+                AndroidToolResult.Reason.DEVICE_INACTIVE, "The assistant must be visible and the phone available.",
+            )
+            suspend fun liveGrants() = grants().takeIf { allowed(it) && interactive() }.orEmpty()
             try {
-                if (!module.isAvailable(launcher)) {
-                    AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AVAILABLE, "The required Android app is unavailable.")
-                } else {
-                    module.execute(command, params, launcher)
-                }
+                module.executionUnavailable(launcher)?.let { return@withContext it }
+                val result = module.execute(command, params, launcher, ::liveGrants)
+                if (result is AndroidToolResult.Success && result.canDisclose != null) {
+                    val verify = checkNotNull(result.canDisclose)
+                    result.copy(canDisclose = { liveGrants().isNotEmpty() && verify() })
+                } else result
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

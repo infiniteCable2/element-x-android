@@ -88,7 +88,8 @@ You can also come chat with the community in the Matrix [room](https://matrix.to
 
 ## Build instructions
 
-Just clone the project and open it in Android Studio. Make sure to select the
+After cloning the project, run `git submodule update --init -- third_party/openclaw-devices`
+to check out the pinned network node library. Then open the project in Android Studio and select the
 `app` configuration when building (as we also have sample apps in the project).
 
 To build against a local copy of the Rust SDK, see the [Developer

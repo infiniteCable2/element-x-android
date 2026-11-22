@@ -28,6 +28,22 @@ class AndroidToolSessionTest {
     private val params = JsonObject(mapOf("query" to JsonPrimitive("Sample park")))
 
     @Test
+    fun `lock screen session only advertises and executes granted navigation`() = runTest {
+        val launcher = RecordingAndroidToolLauncher()
+        val toolbox = DefaultAndroidToolbox(setOf(GoogleMapsToolModule()), testCoroutineDispatchers())
+        var grants = setOf("maps")
+        val session = AndroidToolSession(toolbox, launcher, setOf("maps.navigate")) { grants }
+        val destination = JsonObject(mapOf("destination" to JsonPrimitive("Sample park")))
+        assertThat(session.catalog().map { it.command }).containsExactly("maps.navigate")
+        assertThat(session.execute("search", "maps.search", params)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat(session.execute("directions", "maps.directions", destination)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat(session.execute("navigate", "maps.navigate", destination)).isInstanceOf(AndroidToolResult.Success::class.java)
+        grants = emptySet()
+        assertThat(session.execute("revoked", "maps.navigate", destination)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat(launcher.submissions).hasSize(1)
+    }
+
+    @Test
     fun `concurrent duplicate operations submit once and changed requests are rejected`() = runTest {
         val launcher = RecordingAndroidToolLauncher()
         val toolbox = DefaultAndroidToolbox(setOf(GoogleMapsToolModule()), testCoroutineDispatchers())

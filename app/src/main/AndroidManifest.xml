@@ -68,6 +68,18 @@
             android:enabled="@bool/assistant_voice_supported"
             android:exported="false" />
 
+        <activity
+            android:name=".assistant.AssistantSettingsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".assistant.ReopenAssistantActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ElementX.Assistant" />
+
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

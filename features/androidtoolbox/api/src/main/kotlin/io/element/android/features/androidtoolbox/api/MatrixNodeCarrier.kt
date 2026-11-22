@@ -91,7 +91,8 @@ class MatrixNodeCarrier(
                         val deadline = if (invoke) {
                             val expires = (envelope["expires_at_ms"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
                                 ?.takeIf { it in 1..MAX_SAFE_INTEGER } ?: return fail()
-                            OpenClawInvokeDeadline(expires, ::serverUpperBoundMs).also { if (it.remainingMs() == 0L) return fail() }
+                            // Expiry applies to this invocation. Keep the authenticated carrier sequence intact.
+                            OpenClawInvokeDeadline(expires, ::serverUpperBoundMs)
                         } else {
                             null
                         }
@@ -127,7 +128,10 @@ class MatrixNodeCarrier(
             put("seq", sent)
             put("frame", frame)
         }
-    }.toString().also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) }
+    }.toString().also {
+        val bytes = it.toByteArray(Charsets.UTF_8).size
+        require(bytes <= MAX_BYTES) { "Matrix node envelope is $bytes bytes. The limit is $MAX_BYTES bytes." }
+    }
 
     sealed interface Incoming {
         class Frame(val value: JsonObject, val deadline: OpenClawInvokeDeadline?) : Incoming

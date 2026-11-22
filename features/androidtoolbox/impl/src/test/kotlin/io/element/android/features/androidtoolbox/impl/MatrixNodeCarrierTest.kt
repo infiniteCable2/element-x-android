@@ -87,12 +87,15 @@ class MatrixNodeCarrierTest {
         assertThat(incoming.deadline!!.remainingMs()).isEqualTo(758)
         elapsed += 800
         assertThat(incoming.deadline!!.remainingMs()).isEqualTo(0)
-        assertThat(carrier.receive(invokeEnvelope(2, "1000"))).isEqualTo(MatrixNodeCarrier.Incoming.Invalid)
+        val expired = carrier.receive(invokeEnvelope(2, "1000")) as MatrixNodeCarrier.Incoming.Frame
+        assertThat(expired.deadline!!.remainingMs()).isEqualTo(0)
+        val next = carrier.receive(invokeEnvelope(3, "3000")) as MatrixNodeCarrier.Incoming.Frame
+        assertThat(next.deadline!!.remainingMs()).isEqualTo(1958)
     }
 
     @Test
-    fun `missing string fractional unsafe and elapsed deadlines cannot reach the node adapter`() {
-        for (expires in listOf(null, "\"1000\"", "1000.5", "9007199254740992", "42", "0", "-1")) {
+    fun `missing string fractional and unsafe deadlines cannot reach the node adapter`() {
+        for (expires in listOf(null, "\"1000\"", "1000.5", "9007199254740992", "0", "-1")) {
             val carrier = carrier()
             carrier.open()
             carrier.receive(envelope("frame", 0))

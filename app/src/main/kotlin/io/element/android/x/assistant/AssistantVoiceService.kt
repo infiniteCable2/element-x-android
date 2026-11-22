@@ -8,8 +8,11 @@ package io.element.android.x.assistant
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
@@ -19,9 +22,27 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect as PanelBounds
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -30,17 +51,88 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.architecture.bindings
+import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.x.di.AppBindings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.math.ceil
+import kotlin.math.floor
 
 class AssistantVoiceService : VoiceInteractionService() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var wakeWordJob: Job? = null
+
     override fun onReady() {
         super.onReady()
+        if (!serviceScope.isActive) return
+        activeService = this
         setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT)
+        if (wakeWordJob?.isActive != true) {
+            wakeWordJob = serviceScope.launch { AssistantWakeWord.run(this@AssistantVoiceService) { activeService === this@AssistantVoiceService } }
+        }
+    }
+
+    override fun onShutdown() {
+        releaseAssistant()
+        super.onShutdown()
+    }
+
+    override fun onDestroy() {
+        releaseAssistant()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun releaseAssistant() {
+        wakeWordJob?.cancel()
+        if (activeService !== this) return
+        activeService = null
+        pendingWakeWord = null
+        bindings<AppBindings>().assistantVoiceController().onAssistantRoleLost()
+    }
+
+    companion object {
+        private const val WAKE_WORD_TOKEN = "wakeWordToken"
+        private const val RESUME_ATTEMPT = "resumeAttempt"
+        private var activeService: AssistantVoiceService? = null
+        private var pendingWakeWord: WakeWordInvocation? = null
+
+        internal fun activateFromWakeWord(chat: AssistantChat): Boolean {
+            val service = activeService ?: return false
+            val invocation = WakeWordInvocation(UUID.randomUUID().toString(), chat, SystemClock.elapsedRealtime() + 3_000)
+            pendingWakeWord = invocation
+            return runCatching {
+                service.showSession(Bundle().apply { putString(WAKE_WORD_TOKEN, invocation.token) }, 0)
+            }.onFailure { pendingWakeWord = null }.isSuccess
+        }
+
+        internal fun reopen(attemptId: String) {
+            activeService?.showSession(Bundle().apply { putString(RESUME_ATTEMPT, attemptId) }, 0)
+        }
+
+        internal fun resumeAttempt(args: Bundle?): String? = args?.getString(RESUME_ATTEMPT)
+
+        internal fun consumeWakeWord(args: Bundle?): AssistantChat? {
+            val pending = pendingWakeWord ?: return null
+            if (SystemClock.elapsedRealtime() >= pending.deadline) {
+                pendingWakeWord = null
+                return null
+            }
+            if (args?.getString(WAKE_WORD_TOKEN) != pending.token) return null
+            pendingWakeWord = null
+            return pending.chat
+        }
+
+        private data class WakeWordInvocation(val token: String, val chat: AssistantChat, val deadline: Long)
     }
 }
 
@@ -68,51 +160,138 @@ private class AssistantVoiceSession(
 ) : VoiceInteractionSession(service) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val owner = SessionViewOwner()
-    private var shown = false
+    private var shown by mutableStateOf(false)
+    private var displayedAttempt by mutableStateOf<String?>(null)
+    private var lockscreenSurface by mutableStateOf(false)
+    private val panelPosition = AssistantOverlayPosition()
     private var showGeneration = 0L
+    private var contentView: View? = null
+    private val touchablePanel = Rect()
 
     override fun onCreateContentView(): View = ComposeView(service).apply {
+        contentView = this
         setViewTreeLifecycleOwner(owner)
         setViewTreeSavedStateRegistryOwner(owner)
         setContent {
-            val state by controller.state.collectAsState()
-            val captions by controller.captions.collectAsState()
+            val presentation by controller.presentation.collectAsState()
+            val attempt = displayedAttempt ?: return@setContent
+            if (presentation.attemptId != attempt) return@setContent
+            val state = presentation.voice
+            val transparency by controller.transparency.collectAsState(initial = 0)
+            val voiceOptions by controller.voiceOptions.collectAsState(initial = AssistantVoiceOptions())
+            val compact by controller.compact.collectAsState()
+            LaunchedEffect(attempt, compact, lockscreenSurface, state.phase) {
+                keepLockedWindowAwake(lockscreenSurface && state.phase.isOngoing)
+                if (state.phase == AssistantVoicePhase.Ended || state.phase == AssistantVoicePhase.NoSpeech ||
+                    (compact || lockscreenSurface) && !state.phase.isOngoing
+                ) {
+                    delay(1_400)
+                    val current = controller.presentation.value
+                    if (displayedAttempt == attempt && current.attemptId == attempt && current.voice.phase == state.phase) hide()
+                }
+            }
             ElementTheme(applySystemBarsUpdate = false) {
-                AssistantVoiceBar(
-                    state = state,
-                    captions = captions,
-                    onMute = controller::toggleMute,
-                    onHangUp = {
-                        controller.hangUp()
-                        hide()
-                    },
-                    onHide = ::hide,
-                    onOpenChat = ::openChat,
-                )
+                AssistantOverlayPlacement(
+                    position = panelPosition,
+                    modifier = Modifier.fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                ) { panelModifier, transcriptLimit, move ->
+                    val density = LocalDensity.current
+                    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * voiceOptions.fontPercent / 100f)) {
+                        AssistantVoiceBar(
+                            state = state,
+                            captions = presentation.captions,
+                            transparency = transparency,
+                            compact = compact,
+                            lockscreen = lockscreenSurface,
+                            onMove = move,
+                            maxTranscriptHeight = transcriptLimit,
+                            animateBand = shown,
+                            modifier = panelModifier.onGloballyPositioned { updateTouchablePanel(it.boundsInWindow()) },
+                            onMute = { controller.toggleMute(attempt) },
+                            onHangUp = { controller.hangUp(attempt) },
+                            onHide = ::minimizeOrHide,
+                            onExpand = { if (displayedAttempt == attempt) controller.setCompact(false) },
+                            onOpenChat = { openChat(attempt) },
+                            audioOutputEnabled = state.audioOutput?.available,
+                            onToggleAudioOutput = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
+                        )
+                    }
+                }
             }
         }
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        if (!isTrustedAssistantInvocation(showFlags)) {
+        val wakeWordChat = AssistantVoiceService.consumeWakeWord(args)
+        val resumeAttempt = AssistantVoiceService.resumeAttempt(args)
+        val currentAttempt = controller.activeAttempt.value
+        val canResume = currentAttempt?.let(controller::canReopen) == true
+        lockscreenSurface = !controller.isDeviceUnlocked()
+        if (when {
+                lockscreenSurface -> currentAttempt != null || resumeAttempt != null || wakeWordChat?.wakeWordWhileLocked != true
+                resumeAttempt != null -> resumeAttempt != currentAttempt || !canResume
+                currentAttempt != null && !canResume -> true
+                else -> wakeWordChat == null && !isTrustedAssistantInvocation(showFlags)
+            }
+        ) {
             invalidateSurface()
             hide()
             return
         }
+        val attempt = currentAttempt ?: controller.prepare(wakeWordChat, initiallyCompact = lockscreenSurface) ?: return
+        displayedAttempt = attempt
         shown = true
         val generation = ++showGeneration
-        controller.toolSurface.bind(this) { shown && window?.window?.decorView?.isShown == true }
+        if (currentAttempt == null) panelPosition.reset()
+        controller.setCompact(lockscreenSurface)
+        controller.toolSurface.bind(this, onAppOpened = { if (displayedAttempt == attempt) controller.setCompact(true) }) {
+            shown && displayedAttempt == attempt && window?.window?.decorView?.isShown == true
+        }
         window?.window?.apply {
             setGravity(Gravity.BOTTOM)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            // Keep Compose's measurement constraints independent of the last visible panel height.
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            @Suppress("DEPRECATION")
+            if (lockscreenSurface) {
+                addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            } else {
+                clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            }
+            addFlags(
+                WindowManager.LayoutParams.FLAG_SECURE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            )
         }
+        keepLockedWindowAwake(lockscreenSurface)
+        if (lockscreenSurface) requestScreenWake(generation)
         // onShow runs before the system makes the voice window visible.
         scope.launch(Dispatchers.Main) {
-            if (shown && showGeneration == generation) controller.show()
+            if (shown && displayedAttempt == attempt && showGeneration == generation) {
+                controller.startPrepared(attempt)
+            }
+        }
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        if (shown) outInsets.touchableRegion.set(touchablePanel) else outInsets.touchableRegion.setEmpty()
+    }
+
+    override fun onBackPressed() = minimizeOrHide()
+
+    override fun onCloseSystemDialogs() = minimizeOrHide()
+
+    override fun onLockscreenShown() {
+        if (!lockscreenSurface) {
+            lockscreenSurface = true
+            hide()
         }
     }
 
@@ -124,19 +303,62 @@ private class AssistantVoiceSession(
     override fun onDestroy() {
         invalidateSurface()
         scope.cancel()
+        contentView = null
         owner.lifecycle.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
     }
 
+    private fun updateTouchablePanel(bounds: PanelBounds) {
+        val newBounds = Rect(
+            floor(bounds.left).toInt(),
+            floor(bounds.top).toInt(),
+            ceil(bounds.right).toInt(),
+            ceil(bounds.bottom).toInt(),
+        )
+        if (touchablePanel != newBounds) {
+            touchablePanel.set(newBounds)
+            contentView?.postInvalidateOnAnimation()
+        }
+    }
+
+    private fun minimizeOrHide() {
+        if (displayedAttempt != null && controller.activeAttempt.value == displayedAttempt) controller.setCompact(true) else hide()
+    }
+
     private fun invalidateSurface() {
+        keepLockedWindowAwake(false)
+        displayedAttempt?.let(controller::discardPrepared)
+        displayedAttempt = null
         shown = false
         showGeneration++
         controller.toolSurface.unbind(this)
     }
 
-    private fun openChat() {
+    @Suppress("DEPRECATION")
+    private fun keepLockedWindowAwake(enabled: Boolean) {
+        val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (enabled) window?.window?.addFlags(keepOn)
+        else window?.window?.clearFlags(keepOn or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestScreenWake(generation: Long) {
+        val power = service.getSystemService(PowerManager::class.java) ?: return
+        if (power.isInteractive) return
+        val overlayWindow = window?.window ?: return
+        val wake = WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        overlayWindow.addFlags(wake)
+        scope.launch {
+            // Consume the wake request once so a later press of the power button can turn the display off.
+            withTimeoutOrNull(3_000) { while (!power.isInteractive) delay(100) }
+            if (showGeneration == generation) overlayWindow.clearFlags(wake)
+        }
+    }
+
+    private fun openChat(attempt: String) {
         scope.launch {
             val chat = controller.chatToOpen() ?: return@launch
+            if (displayedAttempt != attempt || controller.presentation.value.attemptId != attempt) return@launch
             val intent = service.bindings<AppBindings>().intentProvider()
                 .getViewRoomIntent(chat.sessionId, chat.roomId, threadId = null, eventId = null)
             service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

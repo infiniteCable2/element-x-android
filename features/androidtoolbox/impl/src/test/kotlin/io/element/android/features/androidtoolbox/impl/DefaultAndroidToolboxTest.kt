@@ -36,7 +36,7 @@ class DefaultAndroidToolboxTest {
         val toolbox = DefaultAndroidToolbox(setOf(GoogleMapsToolModule()), testCoroutineDispatchers())
         assertThat(toolbox.execute("maps.search", query, launcher) { emptySet() }.reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
         launcher.interactive = false
-        assertThat(toolbox.execute("maps.search", query, launcher) { grants }.reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        assertThat(toolbox.execute("maps.search", query, launcher) { grants }.reason()).isEqualTo(AndroidToolResult.Reason.DEVICE_INACTIVE)
         launcher.interactive = true
         launcher.availablePackages.clear()
         assertThat(toolbox.execute("maps.search", query, launcher) { grants }.reason()).isEqualTo(AndroidToolResult.Reason.NOT_AVAILABLE)

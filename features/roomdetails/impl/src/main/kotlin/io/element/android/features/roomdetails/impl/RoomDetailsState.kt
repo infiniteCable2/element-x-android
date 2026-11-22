@@ -38,12 +38,6 @@ data class RoomDetailsState(
     val leaveRoomState: LeaveRoomState,
     val roomNotificationSettings: RoomNotificationSettings?,
     val isFavorite: Boolean,
-    val isBubbleEnabled: Boolean,
-    val canUseBubbles: Boolean,
-    val isAssistantChatEnabled: Boolean,
-    val canUseAssistantVoice: Boolean,
-    val isAssistantVoiceEnabled: Boolean,
-    val isAssistantMapsEnabled: Boolean,
     val displayRolesAndPermissionsSettings: Boolean,
     val isPublic: Boolean,
     val heroes: ImmutableList<MatrixUser>,
@@ -59,7 +53,6 @@ data class RoomDetailsState(
     val roomVersion: String?,
     val roomHistoryVisibility: RoomHistoryVisibility,
     val hasNewContent: Boolean,
-    val assistantNodePairing: AssistantNodePairingState = AssistantNodePairingState.Idle,
     val eventSink: (RoomDetailsEvent) -> Unit
 ) {
     val roomBadges = buildList {

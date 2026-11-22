@@ -1,3 +1,6 @@
 [submodule "enterprise"]
 	path = enterprise
 	url = git@github.com:element-hq/element-android-enterprise.git
+[submodule "openclaw-devices"]
+	path = third_party/openclaw-devices
+	url = https://github.com/infiniteCable2/openclaw-devices.git

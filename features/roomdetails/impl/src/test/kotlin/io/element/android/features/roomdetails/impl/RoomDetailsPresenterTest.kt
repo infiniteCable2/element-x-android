@@ -11,7 +11,6 @@ package io.element.android.features.roomdetails.impl
 import androidx.lifecycle.Lifecycle
 import com.google.common.truth.Truth.assertThat
 import im.vector.app.features.analytics.plan.Interaction
-import io.element.android.features.androidtoolbox.api.AssistantNodePairing
 import io.element.android.features.leaveroom.api.LeaveRoomEvent
 import io.element.android.features.leaveroom.api.LeaveRoomState
 import io.element.android.features.roomcall.api.aStandByCallState
@@ -47,7 +46,6 @@ import io.element.android.libraries.matrix.test.notificationsettings.FakeNotific
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
-import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
@@ -66,10 +64,7 @@ import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.element.android.tests.testutils.testWithLifecycleOwner
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -98,9 +93,6 @@ class RoomDetailsPresenterTest {
         navigator: RoomDetailsNavigator = FakeRoomDetailsNavigator(),
         notificationCleaner: NotificationCleaner = FakeNotificationCleaner(),
         sessionPreferencesStore: SessionPreferencesStore = InMemorySessionPreferencesStore(),
-        assistantNodePairing: AssistantNodePairing = object : AssistantNodePairing {
-            override suspend fun pair(sessionId: String, roomId: String, peerDeviceId: String, setupCode: String) = AssistantNodePairing.Outcome.Failed
-        },
     ): RoomDetailsPresenter {
         val matrixClient = FakeMatrixClient(notificationSettingsService = notificationSettingsService)
         val roomMemberDetailsPresenterFactory = object : RoomMemberDetailsPresenter.Factory {
@@ -131,101 +123,7 @@ class RoomDetailsPresenterTest {
             appPreferencesStore = appPreferencesStore,
             notificationCleaner = notificationCleaner,
             sessionPreferencesStore = sessionPreferencesStore,
-            bubbleService = io.element.android.libraries.push.test.notifications.bubbles.FakeConversationBubbleService(),
-            notificationConversationService = io.element.android.libraries.push.test.notifications.conversations.FakeNotificationConversationService(),
-            assistantNodePairing = assistantNodePairing,
         )
-    }
-
-    @Test
-    fun `present - pairing reports native outcome without changing tool grants`() = runTest {
-        val room = aJoinedRoom()
-        val preferences = InMemoryAppPreferencesStore()
-        val completed = CompletableDeferred<AssistantNodePairing.Outcome>()
-        val pairing = object : AssistantNodePairing {
-            override suspend fun pair(sessionId: String, roomId: String, peerDeviceId: String, setupCode: String): AssistantNodePairing.Outcome {
-                assertThat(sessionId).isEqualTo(A_SESSION_ID.value)
-                assertThat(roomId).isEqualTo(room.roomId.value)
-                assertThat(peerDeviceId).isEqualTo("SAMPLEDEVICE")
-                assertThat(setupCode).isEqualTo("synthetic-setup-code")
-                return completed.await()
-            }
-        }
-        val presenter = createRoomDetailsPresenter(room, appPreferencesStore = preferences, assistantNodePairing = pairing)
-        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
-            val initial = awaitItem()
-            val event = RoomDetailsEvent.PairAssistantNode("SAMPLEDEVICE", "synthetic-setup-code")
-            assertThat(event.toString()).doesNotContain("synthetic-setup-code")
-            initial.eventSink(event)
-            consumeItemsUntilPredicate { it.assistantNodePairing == AssistantNodePairingState.Working }
-            completed.complete(AssistantNodePairing.Outcome.Paired)
-            consumeItemsUntilPredicate { it.assistantNodePairing == AssistantNodePairingState.Paired }
-            assertThat(preferences.getAssistantChatFlow().first()).isNull()
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - dismissing pairing cancels the in flight native connection`() = runTest {
-        val cancelled = CompletableDeferred<Unit>()
-        val pairing = object : AssistantNodePairing {
-            override suspend fun pair(sessionId: String, roomId: String, peerDeviceId: String, setupCode: String): AssistantNodePairing.Outcome {
-                try {
-                    awaitCancellation()
-                } finally {
-                    cancelled.complete(Unit)
-                }
-            }
-        }
-        val presenter = createRoomDetailsPresenter(assistantNodePairing = pairing)
-        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
-            awaitItem().eventSink(RoomDetailsEvent.PairAssistantNode("SAMPLEDEVICE", "synthetic-setup-code"))
-            val working = consumeItemsUntilPredicate { it.assistantNodePairing == AssistantNodePairingState.Working }.last()
-            working.eventSink(RoomDetailsEvent.CancelAssistantNodePairing)
-            consumeItemsUntilPredicate { it.assistantNodePairing == AssistantNodePairingState.Idle }
-            cancelled.await()
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - assistant selection is independent of the bubble`() = runTest {
-        val room = aJoinedRoom()
-        val preferences = InMemoryAppPreferencesStore()
-        val presenter = createRoomDetailsPresenter(room, appPreferencesStore = preferences)
-        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
-            val initialState = awaitItem()
-            assertThat(initialState.isAssistantChatEnabled).isFalse()
-            initialState.eventSink(RoomDetailsEvent.SetAssistantChatEnabled(true))
-
-            val selectedState = consumeItemsUntilPredicate { it.isAssistantChatEnabled }.last()
-            assertThat(selectedState.isBubbleEnabled).isEqualTo(initialState.isBubbleEnabled)
-            assertThat(preferences.getAssistantChatFlow().first()).isEqualTo(AssistantChat(A_SESSION_ID, room.roomId))
-
-            selectedState.eventSink(RoomDetailsEvent.SetAssistantChatEnabled(false))
-            consumeItemsUntilPredicate { !it.isAssistantChatEnabled }
-            assertThat(preferences.getAssistantChatFlow().first()).isNull()
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - Maps access is controlled by the assistant target`() = runTest {
-        val room = aJoinedRoom()
-        val preferences = InMemoryAppPreferencesStore()
-        preferences.setAssistantChatEnabled(AssistantChat(A_SESSION_ID, room.roomId), true)
-        val presenter = createRoomDetailsPresenter(room, appPreferencesStore = preferences)
-        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
-            val selected = consumeItemsUntilPredicate { it.isAssistantChatEnabled }.last()
-            assertThat(selected.isAssistantMapsEnabled).isFalse()
-            selected.eventSink(RoomDetailsEvent.SetAssistantMapsEnabled(true))
-            val granted = consumeItemsUntilPredicate { it.isAssistantMapsEnabled }.last()
-            assertThat(preferences.getAssistantChatFlow().first()?.toolCapabilities).containsExactly("maps")
-            granted.eventSink(RoomDetailsEvent.SetAssistantMapsEnabled(false))
-            consumeItemsUntilPredicate { !it.isAssistantMapsEnabled }
-            assertThat(preferences.getAssistantChatFlow().first()?.toolCapabilities).isEmpty()
-            cancelAndIgnoreRemainingEvents()
-        }
     }
 
     @Test

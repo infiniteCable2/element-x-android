@@ -63,6 +63,55 @@ class GoogleMapsToolModuleTest {
     }
 
     @Test
+    fun `a route keeps stop order and place IDs without adding another URL parameter`() = runTest {
+        val request = params(
+            """
+            {
+              "origin":"Start", "originPlaceId":"from_id", "destination":"Finish", "placeId":"to_id",
+              "waypoints":["Second & dir_action=navigate","First"], "waypointPlaceIds":["second_id","first_id"],
+              "mode":"two-wheeler", "avoid":["ferries","tolls"]
+            }
+            """.trimIndent(),
+        )
+        module.execute("maps.directions", request, launcher)
+        val route = mapOf(
+            "api" to "1",
+            "destination" to "Finish",
+            "destination_place_id" to "to_id",
+            "origin" to "Start",
+            "origin_place_id" to "from_id",
+            "travelmode" to "two-wheeler",
+            "waypoints" to "Second & dir_action=navigate|First",
+            "waypoint_place_ids" to "second_id|first_id",
+            "avoid" to "ferries,tolls",
+        )
+        assertThat(URI(launcher.submissions.single().uri).parameters()).containsExactlyEntriesIn(route)
+        module.execute("maps.navigate", request, launcher)
+        assertThat(URI(launcher.submissions.last().uri).parameters()).containsExactlyEntriesIn(route + ("dir_action" to "navigate"))
+    }
+
+    @Test
+    fun `map views panorama and shortlists are handed off to the installed Maps app`() = runTest {
+        module.execute("maps.show", params("""{"center":"48.85,2.29","zoom":12,"basemap":"terrain","layer":"traffic"}"""), launcher)
+        module.execute("maps.street_view", params("""{"panoramaId":"sample","heading":-45,"fov":80}"""), launcher)
+        module.execute("maps.shortlist", params("""{"placeIds":["sample_1","sample_2"]}"""), launcher)
+        val views = launcher.submissions.map { URI(it.uri) }
+        assertThat(views.map { it.path }).containsExactly("/maps/@", "/maps/@", "/maps/@")
+        assertThat(views[0].parameters()).containsExactlyEntriesIn(
+            mapOf(
+                "api" to "1",
+                "map_action" to "map",
+                "center" to "48.85,2.29",
+                "zoom" to "12",
+                "basemap" to "terrain",
+                "layer" to "traffic",
+            ),
+        )
+        assertThat(views[1].parameters()).containsExactly("api", "1", "map_action", "pano", "pano", "sample", "heading", "-45.0", "fov", "80.0")
+        assertThat(views[2].parameters()).containsExactly("api", "1", "map_action", "shortlist", "place_ids", "sample_1,sample_2")
+    }
+
+    @Test
     fun `malformed or unsupported parameters never launch an app`() = runTest {
         val invalid = listOf(
             "maps.search" to "{}",
@@ -75,6 +124,16 @@ class GoogleMapsToolModuleTest {
             "maps.navigate" to """{"destination":"a","mode":"transit"}""",
             "maps.navigate" to """{"destination":"a","mode":1}""",
             "maps.navigate" to """{"destination":"a","mode":"flying"}""",
+            "maps.navigate" to """{"destination":"a","originPlaceId":"x"}""",
+            "maps.directions" to """{"destination":"a","waypoints":["a|b"]}""",
+            "maps.directions" to """{"destination":"a","waypoints":["a","b"],"waypointPlaceIds":["one"]}""",
+            "maps.directions" to """{"destination":"a","waypointPlaceIds":["one"]}""",
+            "maps.directions" to """{"destination":"a","avoid":["tolls","tolls"]}""",
+            "maps.show" to """{"center":"90.001,0"}""",
+            "maps.show" to """{"zoom":1.5}""",
+            "maps.street_view" to """{"fov":30}""",
+            "maps.street_view" to """{"viewpoint":"1,2","pitch":91}""",
+            "maps.shortlist" to """{"placeIds":["a,b"]}""",
             "other.command" to """{"destination":"a"}""",
         )
         for ((command, json) in invalid) {

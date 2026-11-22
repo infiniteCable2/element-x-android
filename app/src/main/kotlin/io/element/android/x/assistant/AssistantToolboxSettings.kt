@@ -1,0 +1,273 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package io.element.android.x.assistant
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities as Capabilities
+import io.element.android.features.androidtoolbox.impl.AndroidLocationPermission
+import io.element.android.features.androidtoolbox.impl.AndroidToolCalendar
+import io.element.android.features.androidtoolbox.impl.AndroidToolTarget
+import io.element.android.features.androidtoolbox.impl.SPOTIFY_PACKAGE
+import io.element.android.libraries.designsystem.components.list.ListItemContent
+import io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch
+import io.element.android.libraries.designsystem.theme.components.ListItem
+import io.element.android.libraries.designsystem.theme.components.Switch
+import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.designsystem.theme.components.TextButton
+import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantToolApp
+import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.x.R
+import io.element.android.x.di.AppBindings
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+@Composable
+internal fun AssistantToolboxSettings(
+    app: AppBindings,
+    chat: AssistantChat,
+    refresh: Int,
+    openAndroidNotificationAccess: () -> Unit,
+    openAndroidAppPermissions: () -> Unit,
+) {
+    val prefs = app.preferencesStore()
+    val scope = rememberCoroutineScope()
+    val groups = remember { app.androidToolbox().settingsGroups() }
+    var selected by remember(chat.sessionId, chat.roomId) { mutableStateOf<String?>(null) }
+    var permissionRefresh by remember { mutableIntStateOf(0) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionRefresh++ }
+    fun setGrant(key: String, enabled: Boolean) {
+        scope.launch { prefs.setAssistantToolEnabled(chat, key, enabled) }
+    }
+    for ((category, title) in toolboxCategories) {
+        if (groups[category].orEmpty().isEmpty()) continue
+        val enabled = if (category == Capabilities.MAPS) {
+            Capabilities.MAPS_DISABLED !in chat.toolCapabilities &&
+                (category in chat.toolCapabilities || Capabilities.MAPS_NAVIGATION_STATUS in chat.toolCapabilities)
+        } else category in chat.toolCapabilities
+        ListItem(
+            trailingContent = ListItemContent.Custom({
+                Switch(checked = enabled, onCheckedChange = { checked ->
+                    if (category == Capabilities.MAPS) {
+                        scope.launch {
+                            if (checked && category !in chat.toolCapabilities && Capabilities.MAPS_NAVIGATION_STATUS !in chat.toolCapabilities) {
+                                prefs.setAssistantToolEnabled(chat, category, true)
+                            }
+                            prefs.setAssistantToolEnabled(chat, Capabilities.MAPS_DISABLED, !checked)
+                        }
+                    } else setGrant(category, checked)
+                })
+            }),
+            onClick = { selected = category },
+        ) { Text(stringResource(title)) }
+    }
+    val category = selected ?: return
+    val details = if (category == Capabilities.MAPS) groups[category].orEmpty() + groups[Capabilities.MAPS_NAVIGATION_STATUS].orEmpty()
+    else groups[category].orEmpty()
+    val toolTargets = remember { app.androidToolTargets() }
+    val media = remember { app.toolboxMediaSessions() }
+    val appChoices = remember(category, refresh, permissionRefresh) {
+        when (category) {
+            Capabilities.MEDIA -> media.candidates()
+            Capabilities.NOTIFICATIONS -> toolTargets.notificationCandidates()
+            else -> toolTargets.candidates(category)
+        }
+    }
+    val approved = chat.toolApps[category].orEmpty()
+    val calendars by produceState(emptyList<AndroidToolCalendar>(), category, refresh, permissionRefresh) {
+        if (category == Capabilities.CALENDAR) value = app.toolboxCalendars().candidates()
+    }
+    ToolboxDialog(stringResource(toolboxCategories.getValue(category)), onDismiss = { selected = null }) {
+        if (category == Capabilities.LOCATION) {
+            val context = LocalContext.current
+            val permission = remember(context, refresh, permissionRefresh) { AndroidLocationPermission.read(context) }
+            val permissionLabel = when (permission) {
+                AndroidLocationPermission.None -> R.string.screen_assistant_toolbox_location_permission_none
+                AndroidLocationPermission.Approximate -> R.string.screen_assistant_toolbox_location_permission_approximate
+                AndroidLocationPermission.Precise -> R.string.screen_assistant_toolbox_location_permission_precise
+            }
+            ListItem(supportingContent = { Text(stringResource(permissionLabel)) }) {
+                Text(stringResource(R.string.screen_assistant_toolbox_location_permission_title))
+            }
+            if (permission != AndroidLocationPermission.Precise) {
+                val requestLabel = if (permission == AndroidLocationPermission.Approximate) {
+                    R.string.screen_assistant_toolbox_location_permission_upgrade
+                } else {
+                    R.string.screen_assistant_toolbox_location_access
+                }
+                ListItem(onClick = {
+                    permissions.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                }) {
+                    Text(stringResource(requestLabel))
+                }
+            }
+            ListItem(onClick = openAndroidAppPermissions) {
+                Text(stringResource(R.string.screen_assistant_toolbox_location_settings))
+            }
+            PreferenceSwitch(
+                title = stringResource(R.string.screen_assistant_toolbox_location_precise),
+                subtitle = stringResource(R.string.screen_assistant_toolbox_location_precise_description),
+                isChecked = Capabilities.LOCATION_PRECISE in chat.toolCapabilities,
+                onCheckedChange = { setGrant(Capabilities.LOCATION_PRECISE, it) },
+            )
+        }
+        if (category == Capabilities.CALENDAR) {
+            ListItem(onClick = { permissions.launch(arrayOf(Manifest.permission.READ_CALENDAR)) }) {
+                Text(stringResource(R.string.screen_assistant_toolbox_calendar_access))
+            }
+            for (calendar in calendars) {
+                PreferenceSwitch(title = calendar.label, isChecked = calendar.id in chat.toolCalendarIds, onCheckedChange = { enabled ->
+                    scope.launch { prefs.setAssistantToolCalendar(chat, calendar.id, enabled) }
+                })
+            }
+        }
+        if (category == Capabilities.MEDIA) {
+            ListItem(onClick = openAndroidNotificationAccess) { Text(stringResource(R.string.screen_assistant_toolbox_media_access)) }
+            if (appChoices.isEmpty()) Text(stringResource(R.string.screen_assistant_toolbox_media_empty))
+        }
+        if (category == Capabilities.NOTIFICATIONS) {
+            ListItem(onClick = openAndroidNotificationAccess) { Text(stringResource(R.string.screen_assistant_toolbox_notifications_access)) }
+        }
+        if (category == Capabilities.DEVICE) {
+            PreferenceSwitch(title = stringResource(R.string.screen_assistant_toolbox_light), isChecked = Capabilities.DEVICE_LIGHT in chat.toolCapabilities,
+                onCheckedChange = { setGrant(Capabilities.DEVICE_LIGHT, it) })
+            PreferenceSwitch(title = stringResource(R.string.screen_assistant_toolbox_pressure),
+                isChecked = Capabilities.DEVICE_PRESSURE in chat.toolCapabilities, onCheckedChange = { setGrant(Capabilities.DEVICE_PRESSURE, it) })
+            PreferenceSwitch(
+                title = stringResource(R.string.screen_assistant_toolbox_acceleration),
+                isChecked = Capabilities.DEVICE_ACCELERATION in chat.toolCapabilities,
+                onCheckedChange = { setGrant(Capabilities.DEVICE_ACCELERATION, it) },
+            )
+            PreferenceSwitch(
+                title = stringResource(R.string.screen_assistant_toolbox_gyroscope),
+                isChecked = Capabilities.DEVICE_GYROSCOPE in chat.toolCapabilities,
+                onCheckedChange = { setGrant(Capabilities.DEVICE_GYROSCOPE, it) },
+            )
+        }
+        for (definition in details.filterNot { it.requiresTargetApp }) {
+            val mapsStatus = definition.command == Capabilities.MAPS_NAVIGATION_STATUS
+            val legacyMaps = category == Capabilities.MAPS && definition.enabledWithLegacyGroup && !mapsStatus
+            val selected = when {
+                mapsStatus -> definition.command in chat.toolCapabilities
+                legacyMaps -> category in chat.toolCapabilities && definition.isSelected(chat.toolCapabilities)
+                else -> definition.isSelected(chat.toolCapabilities)
+            }
+            PreferenceSwitch(title = toolboxCommandLabel(definition.command), isChecked = selected, onCheckedChange = { checked ->
+                if (legacyMaps && checked && category !in chat.toolCapabilities) {
+                    scope.launch {
+                        for (legacy in details.filter { it.enabledWithLegacyGroup && it.command != Capabilities.MAPS_NAVIGATION_STATUS }) {
+                            prefs.setAssistantToolEnabled(chat, legacy.selectionKey, legacy.command != definition.command)
+                        }
+                        prefs.setAssistantToolEnabled(chat, category, true)
+                    }
+                } else setGrant(if (mapsStatus) definition.command else definition.selectionKey,
+                    if (mapsStatus) checked else checked != definition.enabledWithLegacyGroup)
+            })
+        }
+        val labels = appChoices.associateBy(AndroidToolTarget::packageName)
+        val packages = appChoices.map { it.packageName } + approved.map { it.packageName }
+        for (packageName in packages.distinct()) {
+            val label = labels[packageName]?.label ?: packageName
+            val granted = approved.firstOrNull { it.packageName == packageName }
+            PreferenceSwitch(title = label, subtitle = granted?.alias, isChecked = granted?.enabled == true, onCheckedChange = { checked ->
+                scope.launch {
+                    val item = granted ?: AssistantToolApp(toolboxAlias(label, approved.map { it.alias }.toSet()), packageName)
+                    prefs.setAssistantToolApp(chat, category, item, checked)
+                }
+            })
+            if (granted != null) {
+                PreferenceSwitch(
+                    title = stringResource(R.string.screen_assistant_toolbox_default_app, label),
+                    isChecked = chat.toolDefaultAppAliases[category] == granted.alias,
+                    onCheckedChange = { enabled -> scope.launch { prefs.setAssistantToolDefaultApp(chat, category, granted.alias.takeIf { enabled }) } },
+                )
+                for (definition in details.filter { it.requiresTargetApp && (it.command != "media.item.open" || packageName == SPOTIFY_PACKAGE) }) {
+                    PreferenceSwitch(title = toolboxCommandLabel(definition.command),
+                        isChecked = definition.command in granted.commands, onCheckedChange = { enabled ->
+                            scope.launch { prefs.setAssistantToolAppAction(chat, category, granted.alias, definition.command, enabled) }
+                        })
+                }
+            }
+        }
+    }
+}
+
+private fun toolboxAlias(label: String, used: Set<String>): String {
+    val base = label.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(35).ifBlank { "app" }
+    return if (base !in used) base else generateSequence(2) { it + 1 }.map { "$base-$it" }.first { it !in used }
+}
+
+@Composable
+private fun ToolboxDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) { content() }
+    }, confirmButton = { TextButton(text = stringResource(CommonStrings.action_close), onClick = onDismiss) })
+}
+
+private val toolboxCategories = linkedMapOf(
+    Capabilities.MAPS to R.string.screen_assistant_toolbox_maps,
+    Capabilities.CLOCK to R.string.screen_assistant_toolbox_clock,
+    Capabilities.CALENDAR to R.string.screen_assistant_toolbox_calendar,
+    Capabilities.SMS to R.string.screen_assistant_toolbox_sms,
+    Capabilities.EMAIL to R.string.screen_assistant_toolbox_email,
+    Capabilities.PHONE to R.string.screen_assistant_toolbox_phone,
+    Capabilities.MEDIA to R.string.screen_assistant_toolbox_media,
+    Capabilities.LOCATION to R.string.screen_assistant_toolbox_location,
+    Capabilities.DEVICE to R.string.screen_assistant_toolbox_device,
+    Capabilities.NOTIFICATIONS to R.string.screen_assistant_toolbox_notifications,
+)
+
+@Composable
+private fun toolboxCommandLabel(command: String): String = stringResource(when (command) {
+    "maps.search" -> R.string.screen_assistant_toolbox_maps_search
+    "maps.directions" -> R.string.screen_assistant_toolbox_maps_directions
+    "maps.navigate" -> R.string.screen_assistant_toolbox_maps_navigate
+    "maps.show" -> R.string.screen_assistant_toolbox_maps_show
+    "maps.street_view" -> R.string.screen_assistant_toolbox_maps_street_view
+    "maps.shortlist" -> R.string.screen_assistant_toolbox_maps_shortlist
+    Capabilities.MAPS_NAVIGATION_STATUS -> R.string.screen_assistant_settings_maps_status
+    "clock.alarm.set" -> R.string.screen_assistant_toolbox_alarm_set
+    "clock.alarm.show" -> R.string.screen_assistant_toolbox_alarm_show
+    "clock.alarm.dismiss" -> R.string.screen_assistant_toolbox_alarm_dismiss
+    "clock.alarm.snooze" -> R.string.screen_assistant_toolbox_alarm_snooze
+    "clock.timer.set" -> R.string.screen_assistant_toolbox_timer_set
+    "clock.timer.show" -> R.string.screen_assistant_toolbox_timer_show
+    "clock.timer.dismiss" -> R.string.screen_assistant_toolbox_timer_dismiss
+    "calendar.event.draft" -> R.string.screen_assistant_toolbox_calendar_draft
+    "calendar.events.list" -> R.string.screen_assistant_toolbox_calendar_list
+    "messages.sms.draft" -> R.string.screen_assistant_toolbox_sms_draft
+    "messages.email.draft" -> R.string.screen_assistant_toolbox_email_draft
+    "phone.dial" -> R.string.screen_assistant_toolbox_dial
+    "media.playback.status" -> R.string.screen_assistant_toolbox_media_status
+    "media.playback.play" -> R.string.screen_assistant_toolbox_media_play
+    "media.playback.pause" -> R.string.screen_assistant_toolbox_media_pause
+    "media.playback.next" -> R.string.screen_assistant_toolbox_media_next
+    "media.playback.previous" -> R.string.screen_assistant_toolbox_media_previous
+    "media.item.open" -> R.string.screen_assistant_toolbox_media_open_item
+    "device.status" -> R.string.screen_assistant_toolbox_device_status
+    "device.sensors.read" -> R.string.screen_assistant_toolbox_device_sensors
+    "android.notifications.read" -> R.string.screen_assistant_toolbox_notifications_read
+    else -> R.string.screen_assistant_toolbox_location_read
+})

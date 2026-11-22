@@ -10,6 +10,7 @@ import io.element.android.call.api.ElementCallSnapshot
 import io.element.android.call.api.rtc.MatrixRtcConnectionState
 import io.element.android.call.api.rtc.MatrixRtcFrameEncryptionState
 import io.element.android.call.api.rtc.MatrixRtcTileKind
+import io.element.android.features.callnative.impl.AssistantVoiceAudioOutput
 import io.element.android.features.callnative.impl.AssistantVoicePeer
 import io.element.android.features.callnative.impl.AssistantVoicePresentation
 import io.element.android.features.callnative.impl.TalkActivity
@@ -21,6 +22,7 @@ internal enum class AssistantVoicePhase {
     Connected,
     Muted,
     Ended,
+    NoSpeech,
     OpenChat,
     NotConfigured,
     Locked,
@@ -30,13 +32,39 @@ internal enum class AssistantVoicePhase {
     Failed,
 }
 
+internal val AssistantVoicePhase.isOngoing: Boolean
+    get() = this == AssistantVoicePhase.Connecting || this == AssistantVoicePhase.Connected || this == AssistantVoicePhase.Muted
+
 internal data class AssistantVoiceState(
     val phase: AssistantVoicePhase = AssistantVoicePhase.Connecting,
     val muted: Boolean = false,
     val level: Float = 0f,
     val activity: TalkActivity? = null,
     val inputOutcome: TalkInputOutcome? = null,
-)
+    val assistantName: String? = null,
+    val audioOutput: AssistantVoiceAudioOutput? = null,
+) {
+    val isReadyForSpeech: Boolean
+        get() = phase == AssistantVoicePhase.Connected && activity?.connection == TalkActivity.Connection.READY && activity.input.available
+
+    val isProcessingSpeech: Boolean
+        get() {
+            val talk = activity?.takeIf { it.connection == TalkActivity.Connection.READY } ?: return false
+            return talk.input.phase == TalkActivity.InputPhase.TRANSCRIBING || talk.input.pending > 0L ||
+                talk.work.pending > 0L || talk.work.queued > 0L || talk.work.running > 0L ||
+                talk.output.state == TalkActivity.OutputState.PREPARING
+        }
+
+    val isWaitingForSpeech: Boolean
+        get() {
+            val talk = activity ?: return false
+            return isReadyForSpeech && talk.input.phase in waitingInputPhases && !isProcessingSpeech &&
+                talk.output.state in inactiveOutputStates
+        }
+}
+
+private val waitingInputPhases = setOf(TalkActivity.InputPhase.LISTENING, TalkActivity.InputPhase.RECEIVING, TalkActivity.InputPhase.CANDIDATE)
+private val inactiveOutputStates = setOf(TalkActivity.OutputState.IDLE, TalkActivity.OutputState.SUBMITTED)
 
 /** Native app control must belong to the same currently ready, decryptable RTC device as the pinned node link. */
 internal fun ElementCallSnapshot.isReadyAssistantNodePeer(presentation: AssistantVoicePresentation, userId: String, deviceId: String): Boolean {
@@ -44,9 +72,32 @@ internal fun ElementCallSnapshot.isReadyAssistantNodePeer(presentation: Assistan
     return toVoiceState(exactPeers, presentation.talkStates).phase.let { it == AssistantVoicePhase.Connected || it == AssistantVoicePhase.Muted }
 }
 
+/** Until the paired RTC peer is ready, a lock-screen call may only remain in muted setup. */
+internal fun ElementCallSnapshot.toLockscreenVoiceState(
+    presentation: AssistantVoicePresentation,
+    userId: String,
+    deviceId: String,
+    microphoneReleased: Boolean,
+): AssistantVoiceState {
+    val local = ownTile
+    val unexpectedParticipant = local != null && roster.ranked.any { tile ->
+        tile.id.kind == MatrixRtcTileKind.PERSON && tile.connection == MatrixRtcConnectionState.CONNECTED &&
+            tile.id != local.id && (tile.userId.value != userId || tile.deviceId != deviceId)
+    }
+    if (unexpectedParticipant || !microphoneReleased && !isMicrophoneMuted) return AssistantVoiceState(AssistantVoicePhase.Ended)
+    val exact = presentation.readyPeers.filter { it.userId == userId && it.deviceId == deviceId }.toSet()
+    val state = toVoiceState(exact, presentation.talkStates, presentation.audioOutputs)
+    return if (microphoneReleased && state.phase == AssistantVoicePhase.Connecting) {
+        AssistantVoiceState(AssistantVoicePhase.Ended)
+    } else {
+        state
+    }
+}
+
 internal fun ElementCallSnapshot.toVoiceState(
     readyPeers: Set<AssistantVoicePeer>,
     talkStates: Map<AssistantVoicePeer, TalkSessionState> = emptyMap(),
+    audioOutputs: Map<AssistantVoicePeer, AssistantVoiceAudioOutput> = emptyMap(),
 ): AssistantVoiceState {
     val peer = roster.ranked.firstOrNull {
         val deviceId = it.deviceId
@@ -61,7 +112,8 @@ internal fun ElementCallSnapshot.toVoiceState(
         return AssistantVoiceState(AssistantVoicePhase.Connecting, isMicrophoneMuted)
     }
 
-    val talk = talkStates[AssistantVoicePeer(peer.userId.value, checkNotNull(peer.deviceId), peer.id.memberId)]
+    val readyPeer = AssistantVoicePeer(peer.userId.value, checkNotNull(peer.deviceId), peer.id.memberId)
+    val talk = talkStates[readyPeer]
     val activity = talk?.activity
     val phase = when {
         activity?.connection == TalkActivity.Connection.CLOSED -> AssistantVoicePhase.Ended
@@ -71,6 +123,12 @@ internal fun ElementCallSnapshot.toVoiceState(
     }
     val local = if (isMicrophoneMuted) 0f else audioLevels[own.id.memberId]?.level ?: 0f
     val remote = audioLevels[peer.id.memberId]?.level ?: 0f
-    // Levels animate the device UI. They cannot establish input, model work or output phases.
-    return AssistantVoiceState(phase, isMicrophoneMuted, maxOf(local, remote).coerceIn(0f, 1f), activity, talk?.inputOutcome)
+    return AssistantVoiceState(
+        phase = phase,
+        muted = isMicrophoneMuted,
+        level = maxOf(local, remote).coerceIn(0f, 1f),
+        activity = activity,
+        inputOutcome = talk?.inputOutcome,
+        audioOutput = audioOutputs[readyPeer]?.takeIf { phase == AssistantVoicePhase.Connected || phase == AssistantVoicePhase.Muted },
+    )
 }

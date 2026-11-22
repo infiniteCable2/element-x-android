@@ -9,6 +9,8 @@
 package io.element.android.features.preferences.impl.root
 
 import android.app.Activity
+import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -67,6 +69,13 @@ class PreferencesRootNode(
         val state = presenter.present()
         val activity = requireNotNull(LocalActivity.current)
         val isDark = ElementTheme.isLightTheme.not()
+        fun openAssistantSettings(network: Boolean) {
+            activity.startActivity(
+                Intent().setClassName(activity.packageName, "io.element.android.x.assistant.AssistantSettingsActivity")
+                    .putExtra("sessionId", state.myUser.userId.value)
+                    .putExtra("networkSettings", network)
+            )
+        }
 
         PreferencesRootView(
             state = state,
@@ -79,6 +88,12 @@ class PreferencesRootNode(
             onOpenAbout = callback::navigateToAbout,
             onOpenDeveloperSettings = callback::navigateToDeveloperSettings,
             onOpenMediaSettings = callback::navigateToMediaSettings,
+            onOpenAssistantSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                { openAssistantSettings(network = false) }
+            } else null,
+            onOpenNetworkSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                { openAssistantSettings(network = true) }
+            } else null,
             onOpenLocationSettings = callback::navigateToLocationSettings,
             onOpenLabs = callback::navigateToLabs,
             onOpenLockScreenSettings = callback::navigateToLockScreenSettings,

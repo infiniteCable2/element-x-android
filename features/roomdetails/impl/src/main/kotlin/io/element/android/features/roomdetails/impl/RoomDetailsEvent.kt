@@ -15,14 +15,7 @@ sealed interface RoomDetailsEvent {
     data class CopyToClipboard(val text: String) : RoomDetailsEvent
     data object CopyRoomId : RoomDetailsEvent
     data class SetFavorite(val isFavorite: Boolean) : RoomDetailsEvent
-    data class SetBubbleEnabled(val enabled: Boolean) : RoomDetailsEvent
-    data class SetAssistantChatEnabled(val enabled: Boolean) : RoomDetailsEvent
-    data class SetAssistantVoiceEnabled(val enabled: Boolean) : RoomDetailsEvent
-    data class SetAssistantMapsEnabled(val enabled: Boolean) : RoomDetailsEvent
 
-    // Secret-bearing event deliberately has no generated toString/copy/component methods.
-    class PairAssistantNode(val deviceId: String, val setupCode: String) : RoomDetailsEvent
-    data object CancelAssistantNodePairing : RoomDetailsEvent
     data object MarkAsRead : RoomDetailsEvent
     data object MarkAsUnread : RoomDetailsEvent
 }

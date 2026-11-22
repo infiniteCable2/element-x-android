@@ -6,11 +6,16 @@
 package io.element.android.features.androidtoolbox.impl
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
+import io.element.android.features.androidtoolbox.api.AndroidToolResult
+import io.element.android.features.androidtoolbox.api.AndroidToolResult.Reason
 import io.element.android.features.androidtoolbox.api.AndroidToolSession
 import io.element.android.features.androidtoolbox.api.OpenClawInvokeDeadline
 import io.element.android.features.androidtoolbox.api.OpenClawNodeTools
 import io.element.android.features.androidtoolbox.test.RecordingAndroidToolLauncher
 import io.element.android.tests.testutils.testCoroutineDispatchers
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -77,7 +82,7 @@ class OpenClawNodeToolsTest {
         assertThat(node.invoke(JsonObject(emptyMap()))).isNull()
         val expired = request() + ("timeoutMs" to JsonPrimitive(0))
         assertThat(node.invoke(JsonObject(expired), OpenClawInvokeDeadline(1) { 1 })?.get("error")?.jsonObject?.get("code"))
-            .isEqualTo(JsonPrimitive("TIMEOUT"))
+            .isEqualTo(JsonPrimitive("DEADLINE_EXPIRED"))
         assertThat(launcher.submissions).isEmpty()
     }
 
@@ -92,6 +97,40 @@ class OpenClawNodeToolsTest {
         val error = node.invoke(nullParams)?.get("error")?.jsonObject
         assertThat(error?.get("code")).isEqualTo(JsonPrimitive("INVALID_PARAMS"))
         assertThat(launcher.submissions).hasSize(1)
+    }
+
+    @Test
+    fun `native charger invoke preserves only the closed WLAN failure after catalog availability is lost`() = runTest {
+        val network = mockk<GoEChargerNetwork>()
+        every { network.availabilityFailure() } returns goEFailure(Reason.GO_E_WIFI_UNAVAILABLE)
+        val module = GoEChargerToolModule(network, mockk())
+        val toolbox = DefaultAndroidToolbox(setOf(module), testCoroutineDispatchers())
+        var grants = setOf(AndroidToolCapabilities.NETWORK)
+        val session = AndroidToolSession(toolbox, RecordingAndroidToolLauncher()) { grants }
+        val node = OpenClawNodeTools("sample-node", session)
+        val command = JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_READ)
+        assertThat(node.catalog()["tools"]!!.jsonArray).isEmpty()
+        val invoke = JsonObject(request() + mapOf("command" to command, "paramsJSON" to JsonPrimitive("{}")))
+        val result = checkNotNull(node.invoke(invoke))
+        assertThat(result.keys).containsExactly("id", "nodeId", "ok", "error")
+        val error = result.getValue("error").jsonObject
+        assertThat(error.keys).containsExactly("code", "message")
+        assertThat(error["code"]).isEqualTo(JsonPrimitive("GO_E_WIFI_UNAVAILABLE"))
+        assertThat(error["message"]).isEqualTo(JsonPrimitive("The charger read requires an identifiable secured Wi-Fi connection without VPN."))
+        val discoveryCodes = listOf(
+            Reason.GO_E_DISCOVERY_NETWORK_MISMATCH,
+            Reason.GO_E_DISCOVERY_SERIAL_MISSING,
+            Reason.GO_E_DISCOVERY_SERIAL_MISMATCH,
+            Reason.GO_E_DISCOVERY_UNRESOLVED,
+        )
+        for (reason in discoveryCodes) {
+            every { network.availabilityFailure() } returns AndroidToolResult.Failure(reason, "Test message")
+            val attempt = JsonObject(invoke + mapOf("id" to JsonPrimitive(reason.name), "idempotencyKey" to JsonPrimitive(reason.name)))
+            assertThat(node.invoke(attempt)?.get("error")?.jsonObject?.get("code")).isEqualTo(JsonPrimitive(reason.name))
+        }
+        grants = emptySet()
+        val denied = JsonObject(invoke + mapOf("id" to JsonPrimitive("denied"), "idempotencyKey" to JsonPrimitive("denied-op")))
+        assertThat(node.invoke(denied)?.get("error")?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NOT_AUTHORIZED"))
     }
 
     private fun request(id: String = "invocation") = buildJsonObject {

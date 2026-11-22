@@ -14,8 +14,11 @@ import dev.zacsweers.metro.SingleIn
 import io.element.android.call.api.ElementCallController
 import io.element.android.call.api.ElementCallNotificationConfig
 import io.element.android.call.api.ElementCallOptions
+import io.element.android.call.api.ElementCallRoomContext
+import io.element.android.call.api.ElementCallRoomContextProvider
 import io.element.android.call.api.rtc.MatrixRtcLogLevel
 import io.element.android.call.api.rtc.MatrixRtcLoggingConfiguration
+import io.element.android.call.api.rtc.id.RoomId as CallRoomId
 import io.element.android.call.impl.ElementCallStack
 import io.element.android.call.ui.ElementCallActivity
 import io.element.android.features.call.api.CurrentCallTracker
@@ -34,16 +37,22 @@ import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.push.api.notifications.ForegroundServiceType
 import io.element.android.libraries.push.api.notifications.NotificationIdProvider
 import io.element.android.services.appnavstate.api.AppForegroundStateService
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.matrix.rtc.FfiToDeviceRecipient
+import org.matrix.rtc.MatrixBackend
 import timber.log.Timber
 
 /**
@@ -69,6 +78,9 @@ interface ElementCallControllers {
 
     /** Defer the in-app call screen until the system assistant has minimised its new call. */
     fun setStartingFromAssistant(sessionId: SessionId?)
+
+    /** Redact the native call notification and suppress the full call screen for a lock-screen assistant call. */
+    fun setLockscreenAssistantCall(sessionId: SessionId?)
 
     /** Scope the native RTC presentation marker to one Assistant Voice call. */
     fun beginAssistantVoice(sessionId: SessionId, roomId: RoomId, peerId: UserId): AssistantVoiceAttempt?
@@ -122,8 +134,9 @@ class DefaultElementCallControllers(
             return@withLock null
         }
         val stateEvents = AssistantRtcStateEvents(client.sessionId.value)
-        build(client, stateEvents).also { stack ->
-            val sessionStack = SessionCallStack(stack, stateEvents)
+        val backend = backendFactory.create(client, stateEvents)
+        build(client, backend).also { stack ->
+            val sessionStack = SessionCallStack(stack, stateEvents, backend)
             stacks.update { it + (sessionId to sessionStack) }
             client.sessionCoroutineScope.launch { stack.controller.followConnectivity(client.syncService.isOnline) }
             // The client's scope is the stack's lifetime: the component has no shutdown of its own, so
@@ -145,16 +158,33 @@ class DefaultElementCallControllers(
         startingFromAssistant.value = sessionId
     }
 
-    override fun beginAssistantVoice(sessionId: SessionId, roomId: RoomId, peerId: UserId): AssistantVoiceAttempt? =
-        stacks.value[sessionId]?.stateEvents?.begin(roomId.value, peerId.value)
+    private val lockscreenAssistantSession = MutableStateFlow<SessionId?>(null)
+
+    override fun setLockscreenAssistantCall(sessionId: SessionId?) {
+        lockscreenAssistantSession.value = sessionId
+    }
+
+    override fun beginAssistantVoice(sessionId: SessionId, roomId: RoomId, peerId: UserId): AssistantVoiceAttempt? {
+        val session = stacks.value[sessionId] ?: return null
+        return session.stateEvents.begin(roomId.value, peerId.value) { peer, content ->
+            val delivery = session.backend.sendToDeviceMessage(
+                listOf(FfiToDeviceRecipient(peer.userId, peer.deviceId)),
+                ASSISTANT_MEDIA_EVENT_TYPE,
+                content,
+            ).singleOrNull()
+            delivery != null && delivery.error == null
+        }
+    }
 
     override fun withRunningCall(): ElementCallController? =
         stacks.value.values.firstNotNullOfOrNull { sessionStack ->
             sessionStack.stack.controller.takeIf { it.state.value != null }
         }
 
-    private suspend fun build(client: MatrixClient, stateEvents: AssistantRtcStateEvents): ElementCallStack =
-        ElementCallStack.Builder(context, backendFactory.create(client, stateEvents))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun build(client: MatrixClient, backend: MatrixBackend): ElementCallStack {
+        val provider = ElementXRoomContextProvider(client)
+        return ElementCallStack.Builder(context, backend)
             .lifecycleListener(
                 ElementXCallLifecycleListener(
                     sessionId = client.sessionId,
@@ -164,18 +194,30 @@ class DefaultElementCallControllers(
                     appForegroundStateService = appForegroundStateService,
                 )
             )
-            .roomContext(ElementXRoomContextProvider(client))
-            .options(options())
+            .roomContext(object : ElementCallRoomContextProvider {
+                override fun roomContext(roomId: CallRoomId): Flow<ElementCallRoomContext> =
+                    lockscreenAssistantSession.map { it == client.sessionId }.distinctUntilChanged().flatMapLatest { restricted ->
+                        if (restricted) {
+                            flowOf(ElementCallRoomContext(context.applicationInfo.loadLabel(context.packageManager).toString(), false, emptyMap()))
+                        } else {
+                            provider.roomContext(roomId)
+                        }
+                    }
+            })
+            .options(options(client.sessionId))
             .build(scope = client.sessionCoroutineScope)
+    }
 
-    private suspend fun options() = ElementCallOptions(
+    private suspend fun options(sessionId: SessionId) = ElementCallOptions(
         logging = loggingConfiguration(),
         notification = ElementCallNotificationConfig(
             // The same id the WebView call's foreground service uses, so that the two paths cannot
             // leave two ongoing-call notifications in the shade.
             notificationId = NotificationIdProvider.getForegroundServiceNotificationId(ForegroundServiceType.ONGOING_CALL),
             // The call screen itself, which shows over the lock screen, rather than the launcher Activity.
-            contentIntent = ElementCallActivity::pendingIntent,
+            contentIntent = { service ->
+                if (lockscreenAssistantSession.value == sessionId) null else ElementCallActivity.pendingIntent(service)
+            },
         ),
     )
 
@@ -203,5 +245,5 @@ class DefaultElementCallControllers(
         LogLevel.TRACE -> MatrixRtcLogLevel.TRACE
     }
 
-    private data class SessionCallStack(val stack: ElementCallStack, val stateEvents: AssistantRtcStateEvents)
+    private data class SessionCallStack(val stack: ElementCallStack, val stateEvents: AssistantRtcStateEvents, val backend: MatrixBackend)
 }

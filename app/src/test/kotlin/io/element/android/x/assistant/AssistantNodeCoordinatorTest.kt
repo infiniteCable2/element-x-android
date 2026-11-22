@@ -7,8 +7,10 @@ package io.element.android.x.assistant
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.androidtoolbox.api.AndroidAppLaunch
+import io.element.android.features.androidtoolbox.api.AndroidToolDefinition
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncherFactory
+import io.element.android.features.androidtoolbox.api.AndroidToolModule
 import io.element.android.features.androidtoolbox.api.AndroidToolResult
 import io.element.android.features.androidtoolbox.api.AssistantNodePairing
 import io.element.android.features.androidtoolbox.api.MatrixNodeCarrier
@@ -43,13 +45,16 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -62,6 +67,7 @@ class AssistantNodeCoordinatorTest {
     @Test
     fun `settings pairing stores the binding on the strict targeted channel without publishing a catalog`() = runTest {
         val fixture = Fixture(this)
+        assertThat(fixture.status().pairing).isEqualTo(AssistantToolboxStatus.Pairing.Missing)
         val result = async { fixture.pair() }
         assertThat(result.await()).isEqualTo(AssistantNodePairing.Outcome.Paired)
         assertThat(fixture.gateway.catalogPublished.isCompleted).isFalse()
@@ -72,6 +78,36 @@ class AssistantNodeCoordinatorTest {
         assertThat(fixture.gateway.peer!!.requireVerified).isTrue()
         assertThat(fixture.gateway.peer!!.userId.value).isEqualTo(fixture.binding.peerUserId)
         assertThat(fixture.gateway.peer!!.deviceId.value).isEqualTo(fixture.binding.peerDeviceId)
+        assertThat(fixture.status()).isEqualTo(AssistantToolboxStatus(AssistantToolboxStatus.Pairing.Saved))
+        assertThat(fixture.coordinator.observeStatus(fixture.chat.copy(roomId = RoomId("!other:example.org"))).first().pairing)
+            .isEqualTo(AssistantToolboxStatus.Pairing.Missing)
+    }
+
+    @Test
+    fun `gateway rejection keeps pairing saved and a successful redial restores the live link`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        fixture.gateway.rejectConnect = true
+        fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
+        assertThat(fixture.status()).isEqualTo(
+            AssistantToolboxStatus(AssistantToolboxStatus.Pairing.Saved, lastFailure = AssistantToolboxStatus.Failure.Rejected)
+        )
+        assertThat(fixture.deviceToken).isEqualTo("saved-device-token")
+
+        val next = fixture.nextGateway()
+        next.answerOpen = false
+        val retry = launch { fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true } }
+        next.opened.await()
+        assertThat(fixture.status().connection).isEqualTo(AssistantToolboxStatus.Connection.Connecting)
+        next.challenge()
+        next.catalogPublished.await()
+        runCurrent()
+        assertThat(fixture.status()).isEqualTo(
+            AssistantToolboxStatus(AssistantToolboxStatus.Pairing.Saved, AssistantToolboxStatus.Connection.Connected)
+        )
+        retry.cancelAndJoin()
+        assertThat(fixture.status()).isEqualTo(AssistantToolboxStatus(AssistantToolboxStatus.Pairing.Saved))
     }
 
     @Test
@@ -79,11 +115,13 @@ class AssistantNodeCoordinatorTest {
         val fixture = Fixture(this)
         fixture.bindingSaved = true
         fixture.deviceToken = "saved-device-token"
-        val running = launch { fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> fixture.current } }
-        fixture.gateway.catalogPublished.await()
+        val running = backgroundScope.launch {
+            fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> fixture.current }
+        }
+        withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
         runCurrent()
         fixture.gateway.invocation()
-        val result = fixture.gateway.result.await()
+        val result = withTimeout(5_000) { fixture.gateway.result.await() }
         assertThat(result["ok"]).isEqualTo(JsonPrimitive(true))
         assertThat(result["payload"]!!.jsonObject["status"]).isEqualTo(JsonPrimitive("submitted"))
         assertThat(fixture.actions.single().packageName).isEqualTo("com.google.android.apps.maps")
@@ -91,7 +129,7 @@ class AssistantNodeCoordinatorTest {
         assertThat(fixture.gateway.connectAuth!!.keys).containsExactly("deviceToken")
         fixture.current = false
         fixture.gateway.invocation(id = "after-call")
-        running.join()
+        withTimeout(5_000) { running.join() }
         assertThat(fixture.actions).hasSize(1)
         assertThat(fixture.gateway.closed).isTrue()
     }
@@ -151,8 +189,8 @@ class AssistantNodeCoordinatorTest {
     }
 
     @Test
-    fun `missing or expired original deadline cannot execute Maps on an authenticated ready link`() = runTest {
-        for (expires in listOf(null, 1234L, Long.MAX_VALUE)) {
+    fun `missing or malformed original deadline closes the carrier without dispatching Maps`() = runTest {
+        for (expires in listOf(null, Long.MAX_VALUE)) {
             val fixture = Fixture(this)
             fixture.bindingSaved = true
             fixture.deviceToken = "saved-device-token"
@@ -163,10 +201,25 @@ class AssistantNodeCoordinatorTest {
             fixture.gateway.catalogPublished.await()
             runCurrent()
             fixture.gateway.invocation()
-            running.join()
+            withTimeout(5_000) { running.join() }
             assertThat(fixture.actions).isEmpty()
             assertThat(fixture.gateway.closed).isTrue()
         }
+    }
+
+    @Test
+    fun `expired invocation is rejected without closing the authenticated toolbox link`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        fixture.gateway.expiresAtMs = 1234
+        val running = launch { fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true } }
+        fixture.gateway.catalogPublished.await()
+        fixture.gateway.invocation()
+        assertThat(withTimeout(5_000) { fixture.gateway.result.await() }["ok"]).isEqualTo(JsonPrimitive(false))
+        assertThat(fixture.actions).isEmpty()
+        assertThat(fixture.status().connection).isEqualTo(AssistantToolboxStatus.Connection.Connected)
+        running.cancelAndJoin()
     }
 
     @Test
@@ -205,13 +258,48 @@ class AssistantNodeCoordinatorTest {
         }
     }
 
+    @Test
+    fun `location requires a visible unlocked assistant over Element or another app and is excluded on the lock screen`() = runTest {
+        for (display in LocationDisplay.entries) {
+            val fixture = Fixture(this)
+            fixture.bindingSaved = true
+            fixture.deviceToken = "saved-device-token"
+            fixture.locationEnabled = true
+            fixture.visible = display != LocationDisplay.Hidden
+            if (display == LocationDisplay.OtherApp) fixture.showReplacementSurface()
+            val locked = display == LocationDisplay.LockScreen
+            val running = backgroundScope.launch {
+                fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId, lockscreenNavigationOnly = locked) { _, _ -> true }
+            }
+            withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
+            val announced = checkNotNull(fixture.gateway.announcedCommands).contains(JsonPrimitive("location.get"))
+            assertThat(announced).isEqualTo(!locked)
+            fixture.gateway.invocation(command = "location.get", params = "{}")
+            val response = withTimeout(5_000) { fixture.gateway.result.await() }
+            val expectedError = when (display) {
+                LocationDisplay.Hidden -> "DEVICE_INACTIVE"
+                LocationDisplay.LockScreen -> "NOT_AUTHORIZED"
+                LocationDisplay.Element, LocationDisplay.OtherApp -> null
+            }
+            assertThat(response["ok"]).isEqualTo(JsonPrimitive(expectedError == null))
+            assertThat(response["error"]?.jsonObject?.get("code")).isEqualTo(expectedError?.let { JsonPrimitive(it) })
+            assertThat(fixture.locationReads).isEqualTo(if (expectedError == null) 1 else 0)
+            running.cancelAndJoin()
+        }
+    }
+
+    private enum class LocationDisplay { Element, OtherApp, Hidden, LockScreen }
+
     private class Fixture(private val scope: TestScope) {
         val binding = OpenClawNodeBinding("@sample:example.org", "!sample:example.org", "@assistant:example.org", "SAMPLEDEVICE")
+        val chat = AssistantChat(SessionId(binding.sessionId), RoomId(binding.roomId), voiceEnabled = true)
         var bindingSaved = false
         var deviceToken: String? = null
         var current = true
         var visible = true
         var mapsEnabled = true
+        var locationEnabled = false
+        var locationReads = 0
         var elapsed = 0L
         var selectionReadsBeforeExpiry: Int? = null
         val actions = mutableListOf<AndroidAppLaunch>()
@@ -242,7 +330,10 @@ class AssistantNodeCoordinatorTest {
                     SessionId(binding.sessionId),
                     RoomId(binding.roomId),
                     voiceEnabled = true,
-                    toolCapabilities = if (mapsEnabled) setOf("maps") else emptySet(),
+                    toolCapabilities = buildSet {
+                        if (mapsEnabled) add("maps")
+                        if (locationEnabled) addAll(listOf("location", "location.get"))
+                    },
                 ) to binding
                 }
             }
@@ -283,6 +374,25 @@ class AssistantNodeCoordinatorTest {
                 }
             }
         }).apply { bind(this) { visible } }
+
+        fun showReplacementSurface() = surface.bind(Any()) { visible }
+
+        private val location = object : AndroidToolModule {
+            override val capability = "location"
+            override val definitions = listOf(AndroidToolDefinition("location.get", "Read location once", JsonObject(emptyMap())))
+            override fun isAvailable(launcher: AndroidToolLauncher) = true
+
+            override suspend fun execute(
+                command: String,
+                params: JsonObject,
+                launcher: AndroidToolLauncher,
+                grants: suspend () -> Set<String>,
+            ): AndroidToolResult {
+                locationReads++
+                return AndroidToolResult.Success(JsonObject(emptyMap()))
+            }
+        }
+
         val coordinator = AssistantNodeCoordinator(
             peers,
             mockk<MatrixClientProvider> { coEvery { getOrRestore(SessionId(binding.sessionId)) } returns Result.success(client) },
@@ -294,10 +404,13 @@ class AssistantNodeCoordinatorTest {
             identities,
             tokens,
             store,
-            DefaultAndroidToolbox(setOf(GoogleMapsToolModule()), scope.testCoroutineDispatchers()),
+            DefaultAndroidToolbox(setOf(GoogleMapsToolModule(), location), scope.testCoroutineDispatchers()),
             surface,
             mockk<AssistantNodeClock> { every { elapsedRealtimeMs() } answers { maxOf(scope.testScheduler.currentTime, elapsed) } },
+            mockk(),
         )
+
+        suspend fun status() = coordinator.observeStatus(chat).first()
 
         suspend fun pair(): AssistantNodePairing.Outcome {
             val code = Base64.getUrlEncoder().withoutPadding().encodeToString(
@@ -310,6 +423,8 @@ class AssistantNodeCoordinatorTest {
     private class Gateway : EncryptedDeviceChannel {
         var peer: MatrixDevicePeer? = null
         var connectAuth: JsonObject? = null
+        var announcedCommands: JsonArray? = null
+        var rejectConnect = false
         var operatorHello = false
         var skipSequence = false
         var answerOpen = true
@@ -345,16 +460,7 @@ class AssistantNodeCoordinatorTest {
                 JsonPrimitive("open") -> {
                     envelope = value
                     opened.complete(Unit)
-                    if (answerOpen) {
-                        frame(buildJsonObject {
-                        put("type", "event")
-                        put("event", "connect.challenge")
-                        put("payload", buildJsonObject {
-                            put("nonce", "sample-nonce")
-                            put("ts", 1234)
-                        })
-                    })
-                    }
+                    if (answerOpen) challenge()
                 }
                 JsonPrimitive("close") -> {
                     yield()
@@ -370,6 +476,7 @@ class AssistantNodeCoordinatorTest {
                             val params = native["params"]!!.jsonObject
                             check(params["client"]!!.jsonObject["id"] == JsonPrimitive("node-host") && params["caps"] == null)
                             connectAuth = params["auth"]!!.jsonObject
+                            announcedCommands = params["commands"] as JsonArray
                             if (skipSequence) seq++
                             ack(native, buildJsonObject {
                                 put("type", "hello-ok")
@@ -382,7 +489,7 @@ class AssistantNodeCoordinatorTest {
                                     put("scopes", Json.parseToJsonElement("[]"))
                                     put("deviceToken", "synthetic-device-token")
                                 })
-                            })
+                            }, ok = !rejectConnect)
                         }
                         JsonPrimitive("node.pluginTools.update") -> {
                             check(connectAuth!!.containsKey("deviceToken"))
@@ -401,21 +508,34 @@ class AssistantNodeCoordinatorTest {
             return Result.success(Unit)
         }
 
-        suspend fun invocation(id: String = "sample-invoke") = frame(buildJsonObject {
+        suspend fun invocation(
+            id: String = "sample-invoke",
+            command: String = "maps.search",
+            params: String = """{"query":"Sample museum"}""",
+        ) = frame(buildJsonObject {
             put("type", "event")
             put("event", "node.invoke.request")
             put("payload", buildJsonObject {
                 put("id", id)
                 put("nodeId", "sample-node")
-                put("command", "maps.search")
-                put("paramsJSON", """{"query":"Sample museum"}""")
+                put("command", command)
+                put("paramsJSON", params)
             })
         })
 
-        private suspend fun ack(request: JsonObject, payload: JsonObject) = frame(buildJsonObject {
+        suspend fun challenge() = frame(buildJsonObject {
+            put("type", "event")
+            put("event", "connect.challenge")
+            put("payload", buildJsonObject {
+                put("nonce", "sample-nonce")
+                put("ts", 1234)
+            })
+        })
+
+        private suspend fun ack(request: JsonObject, payload: JsonObject, ok: Boolean = true) = frame(buildJsonObject {
             put("type", "res")
             put("id", checkNotNull(request["id"]))
-            put("ok", true)
+            put("ok", ok)
             put("payload", payload)
         })
 

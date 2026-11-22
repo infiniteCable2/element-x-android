@@ -7,12 +7,18 @@
 
 package io.element.android.libraries.preferences.impl.store
 
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.core.meta.BuildType
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantToolApp
+import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
+import io.element.android.libraries.preferences.api.store.AssistantWifiBand
+import io.element.android.libraries.preferences.api.store.PreferenceDataStoreFactory
 import io.element.android.libraries.preferences.test.FakePreferenceDataStoreFactory
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.flow.first
@@ -36,6 +42,141 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
         flavorDescription = "test",
         flavorShortDescription = "test",
     )
+
+    @Test
+    fun `assistant preferences default to off and opaque and persist across consumers`() = runTest {
+        val dataStore = FakePreferenceDataStoreFactory().create("assistant-test")
+        val factory = object : PreferenceDataStoreFactory {
+            override fun create(name: String) = dataStore
+        }
+        val store = DefaultAppPreferencesStore(buildMeta, factory)
+        assertThat(store.getAssistantWakeWordEnabledFlow().first()).isFalse()
+        assertThat(store.getAssistantOverlayTransparencyFlow().first()).isEqualTo(0)
+
+        store.setAssistantWakeWordEnabled(true)
+        store.setAssistantOverlayTransparency(45)
+        val reopened = DefaultAppPreferencesStore(buildMeta, factory)
+        assertThat(reopened.getAssistantWakeWordEnabledFlow().first()).isTrue()
+        assertThat(reopened.getAssistantOverlayTransparencyFlow().first()).isEqualTo(45)
+
+        reopened.setAssistantWakeWordEnabled(false)
+        reopened.setAssistantOverlayTransparency(100)
+        assertThat(store.getAssistantWakeWordEnabledFlow().first()).isFalse()
+        assertThat(store.getAssistantOverlayTransparencyFlow().first()).isEqualTo(60)
+    }
+
+    @Test
+    fun `assistant font size and speech timeout persist across consumers`() = runTest {
+        val dataStore = FakePreferenceDataStoreFactory().create("assistant-voice-options-test")
+        val factory = object : PreferenceDataStoreFactory {
+            override fun create(name: String) = dataStore
+        }
+        val store = DefaultAppPreferencesStore(buildMeta, factory)
+        assertThat(store.getAssistantVoiceOptionsFlow().first()).isEqualTo(AssistantVoiceOptions(fontPercent = 100, speechTimeoutSeconds = 0))
+
+        store.setAssistantOverlayFontSize(120)
+        store.setAssistantSpeechTimeout(6)
+        val reopened = DefaultAppPreferencesStore(buildMeta, factory)
+        assertThat(reopened.getAssistantVoiceOptionsFlow().first()).isEqualTo(AssistantVoiceOptions(fontPercent = 120, speechTimeoutSeconds = 6))
+
+        reopened.setAssistantOverlayFontSize(150)
+        reopened.setAssistantSpeechTimeout(-1)
+        assertThat(store.getAssistantVoiceOptionsFlow().first()).isEqualTo(AssistantVoiceOptions(fontPercent = 140, speechTimeoutSeconds = 0))
+    }
+
+    @Test
+    fun `locked wake word requires an explicit grant for the current voice chat`() = runTest {
+        val store = DefaultAppPreferencesStore(buildMeta, FakePreferenceDataStoreFactory())
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val other = chat.copy(roomId = RoomId("!second:example.org"))
+        store.setAssistantChatEnabled(chat, true)
+        store.setAssistantWakeWordWhileLocked(chat, true)
+        assertThat(store.getAssistantChatFlow().first()?.wakeWordWhileLocked).isFalse()
+        store.setAssistantVoiceEnabled(chat, true)
+        store.setAssistantWakeWordWhileLocked(other, true)
+        assertThat(store.getAssistantChatFlow().first()?.wakeWordWhileLocked).isFalse()
+        store.setAssistantWakeWordWhileLocked(chat, true)
+        assertThat(store.getAssistantChatFlow().first()?.wakeWordWhileLocked).isTrue()
+        store.setAssistantVoiceEnabled(chat, false)
+        store.setAssistantVoiceEnabled(chat, true)
+        assertThat(store.getAssistantChatFlow().first()?.wakeWordWhileLocked).isFalse()
+        store.setAssistantWakeWordWhileLocked(chat, true)
+        store.setAssistantChatEnabled(other, true)
+        assertThat(store.getAssistantChatFlow().first()?.wakeWordWhileLocked).isFalse()
+    }
+
+    @Test
+    fun `go-e serial remains local to the selected assistant chat`() = runTest {
+        val data = FakePreferenceDataStoreFactory().create("test")
+        val store = DefaultAppPreferencesStore(buildMeta, object : PreferenceDataStoreFactory {
+            override fun create(name: String) = data
+        })
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val other = chat.copy(roomId = RoomId("!second:example.org"))
+        store.setAssistantChatEnabled(chat, true)
+        data.edit { it[stringPreferencesKey("assistantGoECharger")] = "000123" }
+        assertThat(store.getAssistantChatFlow().first()?.goEChargerSerials).containsExactly("000123")
+        assertThat(store.getAssistantChatFlow().first()?.approvedWifiAccessPoints).isEmpty()
+        assertThat(store.getAssistantChatFlow().first()?.networkNodeEnabled).isFalse()
+        store.setAssistantGoECharger(other, "000124", true)
+        assertThat(store.getAssistantChatFlow().first()?.goEChargerSerials).containsExactly("000123")
+        store.setAssistantGoECharger(chat, "000124", true)
+        store.setAssistantGoECharger(chat, "000124", true)
+        assertThat(store.getAssistantChatFlow().first()?.goEChargerSerials).containsExactly("000123", "000124")
+        store.setAssistantGoECharger(chat, "000123", false)
+        assertThat(store.getAssistantChatFlow().first()?.goEChargerSerials).containsExactly("000124")
+        store.setAssistantChatEnabled(other, true)
+        assertThat(store.getAssistantChatFlow().first()?.goEChargerSerials).isEmpty()
+    }
+
+    @Test
+    fun `network switch and approved access points remain independent and belong to the selected chat`() = runTest {
+        val store = createStore()
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val other = chat.copy(roomId = RoomId("!second:example.org"))
+        val first = "1".repeat(64)
+        val second = "2".repeat(64)
+        store.setAssistantChatEnabled(chat, true)
+        store.setAssistantGoECharger(chat, "000123", true)
+        store.setAssistantWifiAccessPoint(other, first, "Example")
+        assertThat(store.getAssistantChatFlow().first()?.approvedWifiAccessPoints).isEmpty()
+        store.setAssistantWifiAccessPoint(chat, first, "Example=Wi-Fi")
+        store.setAssistantWifiAccessPoint(chat, second, "Example=Wi-Fi")
+        assertThat(store.getAssistantChatFlow().first()?.networkNodeEnabled).isFalse()
+        store.setAssistantNetworkNodeEnabled(chat, true)
+        store.setAssistantWifiAccessPoint(chat, first, null)
+        assertThat(store.getAssistantChatFlow().first()?.approvedWifiAccessPoints).containsExactly(second, "Example=Wi-Fi")
+        assertThat(store.getAssistantChatFlow().first()?.networkNodeEnabled).isTrue()
+        store.setAssistantNetworkNodeEnabled(chat, false)
+        assertThat(store.getAssistantChatFlow().first()?.approvedWifiAccessPoints).containsKey(second)
+        store.setAssistantChatEnabled(other, true)
+        assertThat(store.getAssistantChatFlow().first()?.approvedWifiAccessPoints).isEmpty()
+    }
+
+    @Test
+    fun `band observations preserve existing approvals and cannot approve or restore an access point`() = runTest {
+        val store = createStore()
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val other = chat.copy(roomId = RoomId("!second:example.org"))
+        val first = "1".repeat(64)
+        val second = "2".repeat(64)
+        store.setAssistantChatEnabled(chat, true)
+        store.setAssistantWifiAccessPoint(chat, first, "Example Wi-Fi")
+        store.setAssistantWifiAccessPoint(chat, second, "Example Wi-Fi")
+        assertThat(store.getAssistantWifiAccessPointBandsFlow(chat).first()).isEmpty()
+        val approved = store.getAssistantChatFlow().first()
+        store.rememberAssistantWifiAccessPointBand(chat, first, AssistantWifiBand.GHZ_2_4)
+        store.rememberAssistantWifiAccessPointBand(other, second, AssistantWifiBand.GHZ_5)
+        assertThat(store.getAssistantWifiAccessPointBandsFlow(chat).first()).containsExactly(first, AssistantWifiBand.GHZ_2_4)
+        assertThat(store.getAssistantChatFlow().first()).isEqualTo(approved)
+        store.setAssistantWifiAccessPoint(chat, first, null)
+        store.rememberAssistantWifiAccessPointBand(chat, first, AssistantWifiBand.GHZ_5)
+        assertThat(store.getAssistantWifiAccessPointBandsFlow(chat).first()).isEmpty()
+        assertThat(store.getAssistantChatFlow().first()?.approvedWifiAccessPoints).containsExactly(second, "Example Wi-Fi")
+        store.rememberAssistantWifiAccessPointBand(chat, second, AssistantWifiBand.GHZ_5)
+        store.setAssistantChatEnabled(other, true)
+        assertThat(store.getAssistantWifiAccessPointBandsFlow(other).first()).isEmpty()
+    }
 
     @Test
     fun `live location minimum distance defaults to 10`() = runTest {
@@ -212,5 +353,59 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
         store.setAssistantChatEnabled(second, false)
         store.setAssistantChatEnabled(second, true)
         assertThat(store.getAssistantChatFlow().first()?.toolCapabilities).isEmpty()
+    }
+
+    @Test
+    fun `Maps history is an opt in local setting scoped to the currently selected voice chat`() = runTest {
+        val store = createStore()
+        val first = AssistantChat(SessionId("@example:example.org"), RoomId("!first:example.org"))
+        val second = first.copy(roomId = RoomId("!second:example.org"))
+        store.setAssistantChatEnabled(first, true)
+        store.setAssistantMapsNavigationHistoryEnabled(first, true)
+        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
+        store.setAssistantVoiceEnabled(first, true)
+        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
+        store.setAssistantMapsNavigationHistoryEnabled(first, true)
+        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isTrue()
+        assertThat(store.getAssistantChatFlow().first()?.toolCapabilities).isEmpty()
+        store.setAssistantMapsNavigationHistoryEnabled(first, false)
+        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
+        store.setAssistantMapsNavigationHistoryEnabled(first, true)
+        store.setAssistantVoiceEnabled(first, false)
+        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
+        store.setAssistantVoiceEnabled(first, true)
+        store.setAssistantMapsNavigationHistoryEnabled(first, true)
+        store.setAssistantChatEnabled(second, true)
+        store.setAssistantVoiceEnabled(second, true)
+        store.setAssistantMapsNavigationHistoryEnabled(first, true)
+        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
+    }
+
+    @Test
+    fun `each approved app retains its own settings while disabled and scopes clear on target change`() = runTest {
+        val store = createStore()
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val other = chat.copy(roomId = RoomId("!second:example.org"))
+        val app = AssistantToolApp("clock-one", "example.one.clock")
+        val second = AssistantToolApp("clock-two", "example.two.clock")
+        store.setAssistantChatEnabled(chat, true)
+        store.setAssistantToolApp(chat, "clock", app, true)
+        store.setAssistantToolApp(chat, "clock", second, true)
+        store.setAssistantToolAppAction(chat, "clock", app.alias, "clock.alarm.set", true)
+        store.setAssistantToolAppAction(chat, "clock", second.alias, "clock.timer.set", true)
+        store.setAssistantToolDefaultApp(chat, "clock", app.alias)
+        store.setAssistantToolApp(chat, "clock", app, false)
+        val saved = checkNotNull(store.getAssistantChatFlow().first())
+        assertThat(saved.toolApps.getValue("clock")).containsExactly(
+            app.copy(commands = setOf("clock.alarm.set"), enabled = false), second.copy(commands = setOf("clock.timer.set")),
+        )
+        assertThat(saved.toolDefaultAppAliases).containsEntry("clock", app.alias)
+        store.setAssistantToolCalendar(chat, 3L, true)
+        assertThat(store.getAssistantChatFlow().first()?.toolCalendarIds).containsExactly(3L)
+        store.setAssistantChatEnabled(other, true)
+        val switched = checkNotNull(store.getAssistantChatFlow().first())
+        assertThat(switched.toolApps).isEmpty()
+        assertThat(switched.toolDefaultAppAliases).isEmpty()
+        assertThat(switched.toolCalendarIds).isEmpty()
     }
 }

@@ -43,6 +43,29 @@ class AndroidActivityLauncherTest : RobolectricTest() {
     private val launcher = AndroidActivityLauncher(context) { visible }
 
     @Test
+    fun `locked launcher only submits the Google Maps navigation URI while visible`() {
+        every { keyguard.isDeviceLocked } returns true
+        every { keyguard.isKeyguardLocked } returns true
+        every { manager.resolveActivity(any<Intent>(), any<Int>()) } returns ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply {
+                packageName = action.packageName
+                name = "MapsActivity"
+                applicationInfo = ApplicationInfo().apply { packageName = action.packageName }
+            }
+        }
+        val locked = AndroidActivityLauncher(context, lockscreenNavigationOnly = true) { visible }
+        val navigation = action.copy(uri = "https://www.google.com/maps/dir/?api=1&destination=Sample&dir_action=navigate")
+        assertThat(locked.submit(action)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat(locked.submit(navigation.copy(packageName = "example.other"))).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat(locked.submit(navigation.copy(uri = navigation.uri.replace("www.google.com", "example.org"))))
+            .isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat(locked.submit(navigation)).isInstanceOf(AndroidToolResult.Success::class.java)
+        visible = false
+        assertThat(locked.submit(navigation)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
     fun `handoff uses only the fixed target action data and task flag`() {
         every { manager.resolveActivity(any<Intent>(), any<Int>()) } returns ResolveInfo().apply {
             activityInfo = ActivityInfo().apply {

@@ -46,6 +46,24 @@ class AssistantVoiceStateTest {
     )
 
     @Test
+    fun `lock screen setup stays muted until the paired RTC peer is ready and ends if it is lost`() {
+        val muted = snapshot.copy(isMicrophoneMuted = true)
+        val absent = AssistantVoicePresentation()
+        val confirmed = AssistantVoicePresentation(ready, talks(activity))
+        assertThat(muted.toLockscreenVoiceState(absent, peer.userId.value, "REMOTE", microphoneReleased = false).phase)
+            .isEqualTo(AssistantVoicePhase.Connecting)
+        assertThat(muted.toLockscreenVoiceState(confirmed, peer.userId.value, "REMOTE", microphoneReleased = false).phase)
+            .isEqualTo(AssistantVoicePhase.Muted)
+        assertThat(snapshot.toLockscreenVoiceState(absent, peer.userId.value, "REMOTE", microphoneReleased = true).phase)
+            .isEqualTo(AssistantVoicePhase.Ended)
+        assertThat(snapshot.toLockscreenVoiceState(confirmed, peer.userId.value, "REMOTE", microphoneReleased = false).phase)
+            .isEqualTo(AssistantVoicePhase.Ended)
+        val unexpected = muted.copy(roster = roster(peer.copy(deviceId = "OTHER")))
+        assertThat(unexpected.toLockscreenVoiceState(confirmed, peer.userId.value, "REMOTE", microphoneReleased = false).phase)
+            .isEqualTo(AssistantVoicePhase.Ended)
+    }
+
+    @Test
     fun `native node lease requires the exact live ready RTC device and encryption`() {
         val presentation = AssistantVoicePresentation(ready, talks(activity))
         assertThat(snapshot.isReadyAssistantNodePeer(presentation, peer.userId.value, "REMOTE")).isTrue()
@@ -64,10 +82,12 @@ class AssistantVoiceStateTest {
 
     @Test
     fun `loud audio without status capability is only connected`() {
-        val state = snapshot.toVoiceState(ready)
+        val activeAudio = snapshot.copy(ownTile = own.copy(isSpeaking = true), roster = roster(peer.copy(isSpeaking = true)))
+        val state = activeAudio.toVoiceState(ready)
         assertThat(state.phase).isEqualTo(AssistantVoicePhase.Connected)
         assertThat(state.activity).isNull()
         assertThat(state.level).isEqualTo(1f)
+        assertThat(state.talkStatus()).isNull()
     }
 
     @Test
@@ -102,6 +122,34 @@ class AssistantVoiceStateTest {
         val missing = snapshot.toVoiceState(ready, mapOf(ready.single() to TalkSessionState("session", -1)))
         assertThat(missing.phase).isEqualTo(AssistantVoicePhase.Connected)
         assertThat(missing.activity).isNull()
+        assertThat(missing.isWaitingForSpeech).isFalse()
+    }
+
+    @Test
+    fun `speech timeout only counts while talk is ready and idle`() {
+        val waiting = activity.copy(
+            input = activity.input.copy(phase = TalkActivity.InputPhase.LISTENING, pending = 0, captureId = null),
+            work = TalkActivity.Work(0, 0, 0),
+            output = activity.output.copy(state = TalkActivity.OutputState.IDLE),
+        )
+        val state = snapshot.toVoiceState(ready, talks(waiting))
+        assertThat(state.isWaitingForSpeech).isTrue()
+        assertThat(state.copy(phase = AssistantVoicePhase.Muted).isWaitingForSpeech).isFalse()
+        val submitted = waiting.copy(output = activity.output)
+        assertThat(state.copy(activity = submitted).isWaitingForSpeech).isTrue()
+        listOf(TalkActivity.InputPhase.RECEIVING, TalkActivity.InputPhase.CANDIDATE).forEach { phase ->
+            assertThat(state.copy(activity = submitted.copy(input = waiting.input.copy(phase = phase))).isWaitingForSpeech).isTrue()
+        }
+        listOf(
+            waiting.copy(connection = TalkActivity.Connection.PREPARING),
+            waiting.copy(input = waiting.input.copy(available = false)),
+            waiting.copy(input = waiting.input.copy(pending = 1)),
+            waiting.copy(input = waiting.input.copy(phase = TalkActivity.InputPhase.SPEECH)),
+            waiting.copy(input = waiting.input.copy(phase = TalkActivity.InputPhase.TRANSCRIBING)),
+            waiting.copy(work = waiting.work.copy(queued = 1)),
+            waiting.copy(output = activity.output.copy(state = TalkActivity.OutputState.PREPARING)),
+            waiting.copy(output = activity.output.copy(state = TalkActivity.OutputState.STREAMING)),
+        ).forEach { assertThat(state.copy(activity = it).isWaitingForSpeech).isFalse() }
     }
 
     @Test

@@ -5,31 +5,60 @@
 
 package io.element.android.x.assistant
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
@@ -38,6 +67,7 @@ import io.element.android.features.callnative.impl.TalkActivity
 import io.element.android.features.callnative.impl.TalkInputOutcome
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.theme.components.CircularProgressIndicator
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.IconButton
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -52,106 +82,207 @@ internal fun AssistantVoiceBar(
     onHangUp: () -> Unit,
     onHide: () -> Unit,
     onOpenChat: () -> Unit,
+    transparency: Int = 0,
+    compact: Boolean = false,
+    onExpand: () -> Unit = {},
+    lockscreen: Boolean = false,
+    onMove: ((Dp) -> Boolean)? = null,
+    maxTranscriptHeight: Dp = 520.dp,
+    animateBand: Boolean = true,
+    modifier: Modifier = Modifier,
+    audioOutputEnabled: Boolean? = null,
+    onToggleAudioOutput: (() -> Unit)? = null,
 ) {
     val phase = state.phase
-    val callActive = phase in setOf(
-        AssistantVoicePhase.Connecting,
-        AssistantVoicePhase.Connected,
-        AssistantVoicePhase.Muted,
-    )
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = ElementTheme.colors.bgCanvasDefault,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        shadowElevation = 12.dp,
-    ) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (callActive) VoiceLevel(state)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.screen_assistant_chat_title),
-                        style = ElementTheme.typography.fontBodyMdMedium,
-                    )
-                    Text(
-                        text = stringResource(phase.label()),
-                        color = ElementTheme.colors.textSecondary,
-                        style = ElementTheme.typography.fontBodySmRegular,
-                    )
-                }
-                IconButton(onClick = onHide) {
-                    Icon(CompoundIcons.ChevronDown(), stringResource(R.string.screen_assistant_voice_hide))
-                }
-            }
-            if (callActive) {
-                state.activity?.let { AssistantActivity(it, state.inputOutcome) }
-                if (captions.isNotEmpty()) AssistantTranscript(captions)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        text = stringResource(if (state.muted) R.string.screen_assistant_voice_unmute else R.string.screen_assistant_voice_mute),
-                        onClick = onMute,
-                        enabled = phase != AssistantVoicePhase.Connecting,
-                    )
-                    TextButton(text = stringResource(R.string.screen_assistant_voice_hang_up), onClick = onHangUp, destructive = true)
-                }
-            } else if (phase == AssistantVoicePhase.OpenChat) {
-                TextButton(text = stringResource(R.string.screen_assistant_chat_open), onClick = onOpenChat)
-            }
-        }
+    val callActive = phase.isOngoing
+    val talkStatus = state.talkStatus()
+    val signal = talkStatus?.signal ?: phase.signal()
+    val colour = animateColorAsState(signal.colour(), animationSpec = tween(320), label = "Assistant outline colour")
+    val fade = if (animateBand && callActive && signal != AssistantVoiceSignal.Neutral) {
+        rememberInfiniteTransition(label = "Assistant outline").animateFloat(
+            initialValue = 0.68f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2_200), RepeatMode.Reverse),
+            label = "Assistant outline fade",
+        )
+    } else {
+        rememberUpdatedState(1f)
     }
-}
-
-@Composable
-private fun AssistantActivity(activity: TalkActivity, outcome: TalkInputOutcome?) {
-    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val inputLabel = if (!activity.input.available) {
-            R.string.screen_assistant_input_unavailable
-        } else {
-            when (activity.input.phase) {
-            TalkActivity.InputPhase.LISTENING -> R.string.screen_assistant_voice_listening
-            TalkActivity.InputPhase.RECEIVING -> R.string.screen_assistant_input_receiving
-            TalkActivity.InputPhase.CANDIDATE -> R.string.screen_assistant_input_candidate
-            TalkActivity.InputPhase.SPEECH -> R.string.screen_assistant_input_speech
-            TalkActivity.InputPhase.TRANSCRIBING -> R.string.screen_assistant_input_transcribing
-            TalkActivity.InputPhase.UNKNOWN -> R.string.screen_assistant_input_unknown
-        }
-        }
-        Text(stringResource(inputLabel), style = ElementTheme.typography.fontBodySmRegular)
-        val workLabel = when {
-            activity.work.running > 0 -> R.string.screen_assistant_work_running
-            activity.work.queued > 0 -> R.string.screen_assistant_work_queued
-            activity.work.pending > 0 -> R.string.screen_assistant_work_pending
-            else -> R.string.screen_assistant_work_idle
-        }
-        Text(stringResource(workLabel), style = ElementTheme.typography.fontBodySmRegular)
-        val outputLabel = when (activity.output.state) {
-            TalkActivity.OutputState.IDLE -> R.string.screen_assistant_output_idle
-            TalkActivity.OutputState.PREPARING -> R.string.screen_assistant_output_preparing
-            TalkActivity.OutputState.STREAMING -> R.string.screen_assistant_output_streaming
-            TalkActivity.OutputState.SUBMITTED -> R.string.screen_assistant_output_submitted
-        }
-        Text(stringResource(outputLabel), style = ElementTheme.typography.fontBodySmRegular)
-        outcome?.let {
-            val label = when (it.outcome) {
-                TalkInputOutcome.Outcome.NO_INPUT -> R.string.screen_assistant_outcome_no_input
-                TalkInputOutcome.Outcome.REJECTED -> R.string.screen_assistant_outcome_rejected
-                TalkInputOutcome.Outcome.TRANSCRIBED -> R.string.screen_assistant_outcome_transcribed
-                TalkInputOutcome.Outcome.FAILED -> R.string.screen_assistant_outcome_failed
-                TalkInputOutcome.Outcome.CANCELLED -> R.string.screen_assistant_outcome_cancelled
-                TalkInputOutcome.Outcome.UNKNOWN -> R.string.screen_assistant_input_unknown
-            }
-            Text(stringResource(label), style = ElementTheme.typography.fontBodySmRegular, color = ElementTheme.colors.textSecondary)
-        }
-    }
-}
-
-@Composable
-private fun AssistantTranscript(captions: List<AssistantVoiceCaption>) {
+    val radius = if (compact) 16.dp else 28.dp
+    val title = state.assistantName?.takeUnless { lockscreen } ?: stringResource(R.string.screen_assistant_chat_title)
     val scroll = rememberScrollState()
+    val transcriptHeight = minOf(240.dp, maxTranscriptHeight)
+    var dragging by remember { mutableStateOf(false) }
+    val lift = animateFloatAsState(if (dragging) 1f else 0f, animationSpec = tween(160), label = "Assistant drag lift")
+    Surface(
+        modifier = modifier.fillMaxWidth().assistantOutline(colour, fade, lift, radius),
+        color = ElementTheme.colors.bgCanvasDefault.copy(alpha = 1f - transparency.coerceIn(0, 60) / 100f),
+        shape = RoundedCornerShape(radius),
+        shadowElevation = (if (compact) 6.dp else 12.dp) + 10.dp * lift.value,
+    ) {
+        Column {
+            AssistantVoiceHeader(
+                state = state,
+                title = title,
+                statusLabel = talkStatus?.compactLabel ?: phase.label(),
+                colour = colour.value,
+                compact = compact,
+                onMute = onMute,
+                onHangUp = onHangUp,
+                onTogglePanel = if (compact) onExpand else onHide,
+                onMove = onMove,
+                onDragState = { dragging = it },
+                audioOutputEnabled = audioOutputEnabled,
+                onToggleAudioOutput = onToggleAudioOutput,
+            )
+            if (!compact && !lockscreen && callActive && transcriptHeight > 0.dp &&
+                (captions.isNotEmpty() || state.inputOutcome != null || state.isProcessingSpeech)
+            ) {
+                AssistantTranscript(captions, transcriptHeight, scroll, title, state.inputOutcome, state.isProcessingSpeech)
+            } else if (!compact && !lockscreen && phase == AssistantVoicePhase.OpenChat) {
+                TextButton(
+                    text = stringResource(R.string.screen_assistant_chat_open),
+                    onClick = onOpenChat,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantVoiceHeader(
+    state: AssistantVoiceState,
+    title: String,
+    statusLabel: Int,
+    colour: Color,
+    compact: Boolean,
+    onMute: () -> Unit,
+    onHangUp: () -> Unit,
+    onTogglePanel: () -> Unit,
+    onMove: ((Dp) -> Boolean)?,
+    onDragState: (Boolean) -> Unit,
+    audioOutputEnabled: Boolean?,
+    onToggleAudioOutput: (() -> Unit)?,
+) {
+    val callActive = state.phase.isOngoing
+    Row(
+        modifier = Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).fillMaxHeight().assistantMoveArea(onMove, onDragState),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (callActive) VoiceLevel(state.level, colour)
+            Text(
+                text = title,
+                modifier = Modifier.padding(start = if (callActive) 8.dp else 0.dp).widthIn(max = 64.dp),
+                style = ElementTheme.typography.fontBodySmMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(statusLabel),
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                color = ElementTheme.colors.textSecondary,
+                style = ElementTheme.typography.fontBodySmRegular,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (callActive) {
+            AssistantMicrophoneButton(state, onMute)
+            AssistantAudioOutputButton(audioOutputEnabled, onToggleAudioOutput)
+            IconButton(onClick = onHangUp) {
+                Icon(
+                    CompoundIcons.EndCall(),
+                    stringResource(R.string.screen_assistant_voice_hang_up),
+                    tint = ElementTheme.colors.iconCriticalPrimary,
+                )
+            }
+        }
+        IconButton(onClick = onTogglePanel, enabled = !compact || callActive) {
+            Icon(
+                if (compact) CompoundIcons.ChevronUp() else CompoundIcons.ChevronDown(),
+                stringResource(if (compact) R.string.screen_assistant_voice_expand else R.string.screen_assistant_voice_hide),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantMicrophoneButton(state: AssistantVoiceState, onMute: () -> Unit) {
+    val label = stringResource(if (state.muted) R.string.screen_assistant_voice_unmute else R.string.screen_assistant_voice_mute)
+    val enabled = state.phase == AssistantVoicePhase.Connected || state.phase == AssistantVoicePhase.Muted
+    IconButton(onClick = onMute, enabled = enabled) {
+        Icon(if (state.muted) CompoundIcons.MicOff() else CompoundIcons.MicOn(), label)
+    }
+}
+
+@Composable
+private fun AssistantAudioOutputButton(outputEnabled: Boolean?, onToggle: (() -> Unit)?) {
+    val label = stringResource(when (outputEnabled) {
+        null -> R.string.screen_assistant_voice_audio_unavailable
+        true -> R.string.screen_assistant_voice_disable_audio
+        false -> R.string.screen_assistant_voice_enable_audio
+    })
+    IconButton(onClick = { onToggle?.invoke() }, enabled = outputEnabled != null && onToggle != null) {
+        Icon(if (outputEnabled == false) CompoundIcons.VolumeOff() else CompoundIcons.VolumeOn(), label)
+    }
+}
+
+@Composable
+private fun Modifier.assistantMoveArea(onMove: ((Dp) -> Boolean)?, onDragState: (Boolean) -> Unit): Modifier {
+    if (onMove == null) return this
+    val move by rememberUpdatedState(onMove)
+    val dragState by rememberUpdatedState(onDragState)
+    val label = stringResource(R.string.a11y_assistant_move)
+    val up = stringResource(R.string.a11y_assistant_move_up)
+    val down = stringResource(R.string.a11y_assistant_move_down)
+    return pointerInput(Unit) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { dragState(true) },
+            onDragEnd = { dragState(false) },
+            onDragCancel = { dragState(false) },
+        ) { change, delta ->
+            change.consume()
+            move(-delta.y.toDp())
+        }
+    }.semantics {
+        contentDescription = label
+        customActions = listOf(
+            CustomAccessibilityAction(up) { move(56.dp) },
+            CustomAccessibilityAction(down) { move(-56.dp) },
+        )
+    }
+}
+
+@Composable
+private fun AssistantInputOutcome(outcome: TalkInputOutcome) {
+    val label = when (outcome.outcome) {
+        TalkInputOutcome.Outcome.NO_INPUT -> R.string.screen_assistant_outcome_no_input
+        TalkInputOutcome.Outcome.REJECTED -> R.string.screen_assistant_outcome_rejected
+        TalkInputOutcome.Outcome.FAILED -> R.string.screen_assistant_outcome_failed
+        else -> return
+    }
+    Text(
+        text = stringResource(label),
+        style = ElementTheme.typography.fontBodySmRegular,
+        color = ElementTheme.colors.textSecondary,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun AssistantTranscript(
+    captions: List<AssistantVoiceCaption>,
+    maxHeight: Dp,
+    scroll: ScrollState,
+    assistantName: String,
+    outcome: TalkInputOutcome?,
+    processing: Boolean,
+) {
     LaunchedEffect(scroll) {
         var previousMax = Int.MAX_VALUE
         var following = true
@@ -167,14 +298,14 @@ private fun AssistantTranscript(captions: List<AssistantVoiceCaption>) {
         }
     }
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(scroll).padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         captions.forEachIndexed { index, caption ->
             val fromUser = caption.role == AssistantVoiceCaption.Role.User
             if (captions.getOrNull(index - 1)?.role != caption.role) {
                 Text(
-                    text = stringResource(if (fromUser) R.string.screen_assistant_voice_you else R.string.screen_assistant_chat_title),
+                    text = if (fromUser) stringResource(R.string.screen_assistant_voice_you) else assistantName,
                     color = ElementTheme.colors.textSecondary,
                     style = ElementTheme.typography.fontBodySmMedium,
                 )
@@ -185,31 +316,67 @@ private fun AssistantTranscript(captions: List<AssistantVoiceCaption>) {
                 style = ElementTheme.typography.fontBodyMdRegular,
             )
         }
+        outcome?.let { AssistantInputOutcome(it) }
+        if (processing) {
+            val label = stringResource(R.string.screen_assistant_work_running)
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp).semantics { contentDescription = label },
+                color = ElementTheme.colors.iconPrimary,
+                strokeWidth = 2.dp,
+            )
+        }
     }
 }
 
 @Composable
-private fun VoiceLevel(state: AssistantVoiceState) {
-    val level by animateFloatAsState(state.level, label = "Voice level")
-    val colour = when {
-        state.activity?.output?.state == TalkActivity.OutputState.STREAMING -> ElementTheme.colors.bgActionPrimaryRest
-        state.activity?.input?.phase == TalkActivity.InputPhase.SPEECH -> ElementTheme.colors.textPrimary
-        else -> ElementTheme.colors.textSecondary
-    }
-    Canvas(Modifier.size(width = 36.dp, height = 28.dp)) {
-        val heights = listOf(0.4f, 0.7f, 1f, 0.7f, 0.4f)
-        heights.forEachIndexed { index, factor ->
-            val x = size.width * (index + 0.5f) / heights.size
+private fun VoiceLevel(inputLevel: Float, signalColour: Color) {
+    val level by animateFloatAsState(inputLevel, label = "Voice level")
+    val colour = lerp(ElementTheme.colors.textSecondary, signalColour, 0.50f)
+    Canvas(Modifier.size(20.dp)) {
+        for (index in 0..4) {
+            val factor = 1f - 0.3f * kotlin.math.abs(2 - index)
+            val x = size.width * (index + 0.5f) / 5f
             val halfHeight = size.height * factor * (0.13f + level * 0.33f)
             drawLine(
                 color = colour,
                 start = Offset(x, center.y - halfHeight),
                 end = Offset(x, center.y + halfHeight),
-                strokeWidth = 2.dp.toPx(),
+                strokeWidth = 1.5.dp.toPx(),
                 cap = StrokeCap.Round,
             )
         }
     }
+}
+
+private fun Modifier.assistantOutline(colour: State<Color>, fade: State<Float>, lift: State<Float>, radius: Dp): Modifier = drawWithCache {
+    val stroke = Stroke(width = 1.5.dp.toPx())
+    val inset = stroke.width / 2f
+    val outlineSize = Size((size.width - stroke.width).coerceAtLeast(0f), (size.height - stroke.width).coerceAtLeast(0f))
+    val corner = CornerRadius((radius.toPx() - inset).coerceAtLeast(0f))
+    val tint = colour.value
+    val brush = Brush.horizontalGradient(
+        0f to tint.copy(alpha = 0.65f),
+        0.24f to tint,
+        0.76f to tint,
+        1f to tint.copy(alpha = 0.65f),
+        endX = size.width,
+    )
+    onDrawWithContent {
+        drawContent()
+        val opacity = fade.value + (1f - fade.value) * lift.value
+        drawRoundRect(brush, topLeft = Offset(inset, inset), size = outlineSize, cornerRadius = corner, alpha = opacity, style = stroke)
+    }
+}
+
+@Composable
+private fun AssistantVoiceSignal.colour(): Color = when (this) {
+    AssistantVoiceSignal.Connecting -> Color(0xFFE7AD29)
+    AssistantVoiceSignal.Ready -> Color(0xFF37B879)
+    AssistantVoiceSignal.Input -> Color(0xFF529DFF)
+    AssistantVoiceSignal.Work -> Color(0xFF9275E8)
+    AssistantVoiceSignal.Output -> if (ElementTheme.isLightTheme) Color(0xFF8E9FB4) else Color(0xFFE8F1FF)
+    AssistantVoiceSignal.Ended -> Color(0xFFEB576B)
+    AssistantVoiceSignal.Neutral -> ElementTheme.colors.textSecondary
 }
 
 private fun AssistantVoicePhase.label() = when (this) {
@@ -217,6 +384,7 @@ private fun AssistantVoicePhase.label() = when (this) {
     AssistantVoicePhase.Connected -> R.string.screen_assistant_voice_connected
     AssistantVoicePhase.Muted -> R.string.screen_assistant_voice_muted
     AssistantVoicePhase.Ended -> R.string.screen_assistant_voice_ended
+    AssistantVoicePhase.NoSpeech -> R.string.screen_assistant_voice_no_speech
     AssistantVoicePhase.OpenChat -> R.string.screen_assistant_chat_ready
     AssistantVoicePhase.NotConfigured -> R.string.screen_assistant_chat_not_configured
     AssistantVoicePhase.Locked -> R.string.screen_assistant_chat_locked
@@ -242,7 +410,7 @@ private fun AssistantVoicePreview(@PreviewParameter(AssistantVoicePreviewStates:
 @Composable
 private fun AssistantVoiceTranscriptPreview() = ElementPreview {
     AssistantVoiceBar(
-        state = AssistantVoiceState(AssistantVoicePhase.Connected),
+        state = AssistantVoiceState(AssistantVoicePhase.Connected, assistantName = "Avery"),
         captions = listOf(
             AssistantVoiceCaption(1, AssistantVoiceCaption.Role.User, "What can I make with carrots and potatoes?"),
             AssistantVoiceCaption(2, AssistantVoiceCaption.Role.Assistant, "You could make a simple soup with both."),
@@ -251,6 +419,25 @@ private fun AssistantVoiceTranscriptPreview() = ElementPreview {
         onHangUp = {},
         onHide = {},
         onOpenChat = {},
+        audioOutputEnabled = true,
+        onToggleAudioOutput = {},
+    )
+}
+
+@PreviewsDayNight
+@Composable
+private fun AssistantCompactVoicePreview() = ElementPreview {
+    AssistantVoiceBar(
+        state = AssistantVoiceState(AssistantVoicePhase.Connected, assistantName = "Avery"),
+        captions = emptyList(),
+        onMute = {},
+        onHangUp = {},
+        onHide = {},
+        onOpenChat = {},
+        compact = true,
+        transparency = 35,
+        audioOutputEnabled = false,
+        onToggleAudioOutput = {},
     )
 }
 

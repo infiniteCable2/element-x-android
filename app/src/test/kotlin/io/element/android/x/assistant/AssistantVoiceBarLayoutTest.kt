@@ -1,0 +1,288 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+@file:OptIn(ExperimentalTestApi::class)
+
+package io.element.android.x.assistant
+
+import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.dp
+import com.google.common.truth.Truth.assertThat
+import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.callnative.impl.AssistantVoiceCaption
+import io.element.android.features.callnative.impl.TalkActivity
+import io.element.android.features.callnative.impl.TalkInputOutcome
+import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.element.android.tests.testutils.setSafeContent
+import io.element.android.x.R
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+@Config(application = Application::class, qualifiers = "w360dp-h700dp")
+class AssistantVoiceBarLayoutTest : RobolectricTest() {
+    @Test
+    fun `speaker and microphone are separate controls in both overlay sizes`() = runAndroidComposeUiTest {
+        val compact = mutableStateOf(false)
+        val output = mutableStateOf<Boolean?>(null)
+        val changing = mutableStateOf(false)
+        var micPresses = 0
+        var speakerPresses = 0
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantVoiceBar(
+                    state = AssistantVoiceState(AssistantVoicePhase.Connected),
+                    captions = emptyList(),
+                    onMute = { micPresses++ },
+                    onHangUp = {},
+                    onHide = {},
+                    onOpenChat = {},
+                    compact = compact.value,
+                    audioOutputEnabled = output.value,
+                    onToggleAudioOutput = if (changing.value) null else ({ speakerPresses++ }),
+                )
+            }
+        }
+        val context = requireNotNull(activity)
+        val speakerOn = context.getString(R.string.screen_assistant_voice_disable_audio)
+        val speakerOff = context.getString(R.string.screen_assistant_voice_enable_audio)
+        val audioUnavailable = context.getString(R.string.screen_assistant_voice_audio_unavailable)
+        val mic = context.getString(R.string.screen_assistant_voice_mute)
+        val hangup = context.getString(R.string.screen_assistant_voice_hang_up)
+        onNodeWithContentDescription(audioUnavailable).assertIsNotEnabled()
+        val initialControl = onNodeWithContentDescription(hangup).fetchSemanticsNode().boundsInRoot.left
+        onNodeWithContentDescription(mic).performClick()
+        runOnIdle { compact.value = true }
+        onNodeWithContentDescription(audioUnavailable).assertIsNotEnabled()
+        assertThat(onNodeWithContentDescription(hangup).fetchSemanticsNode().boundsInRoot.left).isEqualTo(initialControl)
+        runOnIdle { output.value = true }
+        onNodeWithContentDescription(speakerOn).assertExists()
+        runOnIdle { compact.value = false }
+        onNodeWithContentDescription(speakerOn).performClick()
+        runOnIdle {
+            assertThat(speakerPresses).isEqualTo(1)
+            assertThat(micPresses).isEqualTo(1)
+            output.value = false
+            changing.value = true
+            compact.value = true
+        }
+        onNodeWithContentDescription(speakerOff).assertIsNotEnabled()
+        onNodeWithContentDescription(mic).performClick()
+        runOnIdle {
+            assertThat(micPresses).isEqualTo(2)
+            changing.value = false
+        }
+        onNodeWithContentDescription(speakerOff).performClick()
+        runOnIdle { assertThat(speakerPresses).isEqualTo(2) }
+    }
+
+    @Test
+    fun `holding the header moves the whole overlay in both sizes`() = runAndroidComposeUiTest {
+        val position = AssistantOverlayPosition()
+        val compact = mutableStateOf(true)
+        var panelTop = 0.dp
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                val density = LocalDensity.current
+                AssistantOverlayPlacement(position = position, modifier = Modifier.fillMaxSize()) { panelModifier, limit, move ->
+                    AssistantVoiceBar(
+                        state = AssistantVoiceState(AssistantVoicePhase.Connected),
+                        captions = emptyList(),
+                        onMute = {},
+                        onHangUp = {},
+                        onHide = {},
+                        onOpenChat = {},
+                        compact = compact.value,
+                        onMove = move,
+                        maxTranscriptHeight = limit,
+                        modifier = panelModifier.onGloballyPositioned {
+                            panelTop = with(density) { it.positionInRoot().y.toDp() }
+                        },
+                    )
+                }
+            }
+        }
+        val header = onNodeWithContentDescription(requireNotNull(activity).getString(R.string.a11y_assistant_move))
+        val initialTop = runOnIdle { panelTop.value }
+        header.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -50.dp.toPx()))
+            up()
+        }
+        runOnIdle { assertThat(panelTop.value).isWithin(1f).of(initialTop) }
+        header.performTouchInput { down(center) }
+        mainClock.advanceTimeBy(600)
+        header.performTouchInput {
+            moveBy(Offset(0f, -50.dp.toPx()))
+            moveBy(Offset(0f, -50.dp.toPx()))
+            up()
+        }
+        runOnIdle {
+            assertThat(panelTop.value).isLessThan(initialTop - 70f)
+            compact.value = false
+        }
+        val raisedExpandedTop = runOnIdle { panelTop.value }
+        header.performTouchInput { down(center) }
+        mainClock.advanceTimeBy(600)
+        header.performTouchInput {
+            moveBy(Offset(0f, 40.dp.toPx()))
+            up()
+        }
+        runOnIdle {
+            assertThat(panelTop.value).isGreaterThan(raisedExpandedTop)
+            compact.value = true
+            position.reset()
+        }
+        runOnIdle { assertThat(panelTop.value).isWithin(1f).of(initialTop) }
+    }
+
+    @Test
+    fun `locked calls can expand and collapse while keeping the transcript private`() = runAndroidComposeUiTest {
+        val compact = mutableStateOf(true)
+        val caption = AssistantVoiceCaption(1, AssistantVoiceCaption.Role.Assistant, "Sample private transcript")
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantVoiceBar(
+                    state = AssistantVoiceState(
+                        phase = AssistantVoicePhase.Connected,
+                        assistantName = "Avery",
+                        inputOutcome = TalkInputOutcome("capture", TalkInputOutcome.Scope.CAPTURE, TalkInputOutcome.Outcome.REJECTED, null),
+                    ),
+                    captions = listOf(caption),
+                    onMute = {},
+                    onHangUp = {},
+                    onHide = { compact.value = true },
+                    onOpenChat = {},
+                    compact = compact.value,
+                    onExpand = { compact.value = false },
+                    lockscreen = true,
+                    onMove = { true },
+                )
+            }
+        }
+        val context = requireNotNull(activity)
+        val expand = context.getString(R.string.screen_assistant_voice_expand)
+        val hide = context.getString(R.string.screen_assistant_voice_hide)
+        val move = context.getString(R.string.a11y_assistant_move)
+        assertThat(onNodeWithContentDescription(move).fetchSemanticsNode().boundsInRoot.right)
+            .isAtMost(onNodeWithContentDescription(expand).fetchSemanticsNode().boundsInRoot.left)
+        onNodeWithContentDescription(expand).performClick()
+        onNodeWithContentDescription(hide).assertExists()
+        assertThat(onNodeWithContentDescription(move).fetchSemanticsNode().boundsInRoot.right)
+            .isAtMost(onNodeWithContentDescription(hide).fetchSemanticsNode().boundsInRoot.left)
+        onNodeWithContentDescription(context.getString(R.string.screen_assistant_voice_hang_up)).assertExists()
+        onNodeWithText("Avery").assertDoesNotExist()
+        onNodeWithText(caption.text).assertDoesNotExist()
+        onNodeWithText(context.getString(R.string.screen_assistant_outcome_rejected)).assertDoesNotExist()
+        onNodeWithContentDescription(hide).performClick()
+        onNodeWithContentDescription(expand).assertExists()
+    }
+
+    @Test
+    fun `compact is one row and expansion grows with the current transcript`() = runAndroidComposeUiTest {
+        val compact = mutableStateOf(false)
+        val talk = TalkActivity(
+            TalkActivity.Connection.READY,
+            TalkActivity.Input(TalkActivity.InputPhase.LISTENING, true, 0, null, null),
+            TalkActivity.Work(0, 0, 0),
+            TalkActivity.Output(0, TalkActivity.OutputState.IDLE, null),
+        )
+        val voice = mutableStateOf(AssistantVoiceState(AssistantVoicePhase.Connected, assistantName = "Avery", activity = talk))
+        val caption = AssistantVoiceCaption(1, AssistantVoiceCaption.Role.User, "How long does it take?")
+        val captions = mutableStateOf(listOf(caption))
+        var panelHeight = 0.dp
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    val density = LocalDensity.current
+                    AssistantVoiceBar(
+                        state = voice.value,
+                        captions = captions.value,
+                        onMute = {},
+                        onHangUp = {},
+                        onHide = { compact.value = true },
+                        onOpenChat = {},
+                        compact = compact.value,
+                        onExpand = { compact.value = false },
+                        modifier = Modifier.onGloballyPositioned { panelHeight = with(density) { it.size.height.toDp() } },
+                    )
+                }
+            }
+        }
+        val hide = requireNotNull(activity).getString(R.string.screen_assistant_voice_hide)
+        val expand = requireNotNull(activity).getString(R.string.screen_assistant_voice_expand)
+        val initialHeight = runOnIdle { panelHeight.value }
+        onNodeWithContentDescription(hide).performClick()
+        onNodeWithText("Avery").assertExists()
+        onNodeWithText(requireNotNull(activity).getString(R.string.screen_assistant_voice_ready)).assertExists()
+        onNodeWithText(caption.text).assertDoesNotExist()
+        runOnIdle {
+            assertThat(panelHeight.value).isWithin(1f).of(48f)
+            voice.value = voice.value.copy(activity = talk.copy(work = TalkActivity.Work(1, 0, 1)))
+            captions.value = listOf(caption) + (2L..14L).map {
+                AssistantVoiceCaption(it, AssistantVoiceCaption.Role.Assistant, "This line adds another piece of the answer.")
+            }
+        }
+        onNodeWithText(requireNotNull(activity).getString(R.string.screen_assistant_compact_working)).assertExists()
+        onNodeWithContentDescription(expand).performClick()
+        onNodeWithText(requireNotNull(activity).getString(R.string.screen_assistant_compact_working)).assertExists()
+        val expandedHeight = runOnIdle { panelHeight.value }
+        assertThat(expandedHeight).isGreaterThan(initialHeight + 100f)
+
+    }
+
+    @Test
+    fun `only expanded Talk processing shows activity in the transcript before a caption arrives`() = runAndroidComposeUiTest {
+        val compact = mutableStateOf(false)
+        val ready = TalkActivity(
+            TalkActivity.Connection.READY,
+            TalkActivity.Input(TalkActivity.InputPhase.LISTENING, true, 0, null, null),
+            TalkActivity.Work(0, 0, 0),
+            TalkActivity.Output(0, TalkActivity.OutputState.IDLE, null),
+        )
+        val talk = mutableStateOf(ready)
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantVoiceBar(
+                    state = AssistantVoiceState(AssistantVoicePhase.Connected, activity = talk.value),
+                    captions = emptyList(),
+                    onMute = {},
+                    onHangUp = {},
+                    onHide = { compact.value = true },
+                    onOpenChat = {},
+                    onExpand = { compact.value = false },
+                    compact = compact.value,
+                    animateBand = false,
+                )
+            }
+        }
+        val context = requireNotNull(activity)
+        val indicator = onNodeWithContentDescription(context.getString(R.string.screen_assistant_work_running))
+        indicator.assertDoesNotExist()
+        runOnIdle { talk.value = ready.copy(work = TalkActivity.Work(0, 0, 1)) }
+        indicator.assertExists()
+        onNodeWithContentDescription(context.getString(R.string.screen_assistant_voice_hide)).performClick()
+        indicator.assertDoesNotExist()
+        onNodeWithContentDescription(context.getString(R.string.screen_assistant_voice_expand)).performClick()
+        indicator.assertExists()
+        runOnIdle { talk.value = ready }
+        indicator.assertDoesNotExist()
+    }
+}

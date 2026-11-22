@@ -39,10 +39,27 @@ plugins {
     // alias(libs.plugins.gms.google.services)
 }
 
+// The private prototype bundle is provided locally with -PassistantWakeWordBundle=<directory>.
+val assistantWakeWordBundle = providers.gradleProperty("assistantWakeWordBundle").orNull?.let(::file)
+assistantWakeWordBundle?.let {
+    require(it.resolve("lib/arm64-v8a/libwakeprobe.so").isFile && it.resolve("assets/wakeword.tflite").isFile) {
+        "The assistant wake-word bundle needs the ARM64 engine and the model asset."
+    }
+}
+
 android {
     namespace = "io.element.android.x"
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     defaultConfig {
+        buildConfigField("boolean", "HAS_ASSISTANT_WAKE_WORD", (assistantWakeWordBundle != null).toString())
+        val wakeWordCutoffFile = assistantWakeWordBundle?.resolve("assets/wakeword-cutoff.txt")?.takeIf { it.isFile }
+        val wakeWordCutoff = wakeWordCutoffFile?.let {
+            requireNotNull(it.readText().trim().toDoubleOrNull()?.takeIf { cutoff -> cutoff > 0.0 && cutoff <= 1.0 }) {
+                "Wake-word cutoff must be greater than 0 and at most 1."
+            }
+        } ?: 0.80
+        buildConfigField("double", "ASSISTANT_WAKE_WORD_CUTOFF", wakeWordCutoff.toString())
         applicationId = BuildTimeConfig.APPLICATION_ID
         targetSdk = Versions.TARGET_SDK
         versionCode = Versions.VERSION_CODE
@@ -78,6 +95,13 @@ android {
 
         androidResources {
             localeFilters += locales
+        }
+    }
+
+    assistantWakeWordBundle?.let {
+        sourceSets.named("main") {
+            jniLibs.srcDir(it.resolve("lib"))
+            assets.srcDir(it.resolve("assets"))
         }
     }
 
@@ -308,6 +332,7 @@ dependencies {
     implementation(libs.network.okhttp.logging)
 
     testCommonDependencies(libs)
+    testImplementation(libs.androidx.compose.ui.test.junit)
     testImplementation(projects.libraries.matrix.test)
     testImplementation(projects.services.toolbox.test)
 }

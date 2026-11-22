@@ -96,7 +96,7 @@ Please ensure that you're using the project formatting rules (which are in the p
 
 ### Compilation
 
-This project should compile without any special action. Just clone it and open it with Android Studio, or compile from command line using `gradlew`.
+Follow the [build instructions](README.md#build-instructions) to initialise the shared network node library before building with Android Studio or `gradlew`.
 
 ### Strings
 

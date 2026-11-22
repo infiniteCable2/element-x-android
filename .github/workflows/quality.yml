@@ -27,9 +27,11 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'element-hq/element-x-android' }}
         with:
           ssh-private-key: ${{ secrets.ELEMENT_ENTERPRISE_DEPLOY_KEY }}
-      - name: Clone submodules
+      - name: Check out the shared network node library
+        run: git submodule update --init -- third_party/openclaw-devices
+      - name: Clone enterprise submodules
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'element-hq/element-x-android' }}
-        run: git submodule update --init --recursive
+        run: git submodule update --init --recursive -- enterprise
       - name: Run code quality check suite
         run: ./tools/check/check_code_quality.sh
 

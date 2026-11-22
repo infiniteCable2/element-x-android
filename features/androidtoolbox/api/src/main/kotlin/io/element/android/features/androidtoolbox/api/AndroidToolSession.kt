@@ -18,15 +18,19 @@ import kotlinx.serialization.json.JsonObject
 class AndroidToolSession(
     private val toolbox: AndroidToolbox,
     private val launcher: AndroidToolLauncher,
+    private val allowedCommands: Set<String>? = null,
     private val currentGrants: suspend () -> Set<String>,
 ) {
     private val mutex = Mutex()
     private val operations = mutableMapOf<String, Operation>()
 
-    suspend fun catalog(): List<AndroidToolDefinition> = toolbox.catalog(launcher, currentGrants())
+    suspend fun catalog(): List<AndroidToolDefinition> = toolbox.catalog(launcher, currentGrants()).filter { allows(it.command) }
 
     suspend fun execute(operationId: String, command: String, params: JsonObject): AndroidToolResult = mutex.withLock {
         if (operationId.isBlank()) return@withLock failure("An operation ID is required.")
+        if (!allows(command)) {
+            return@withLock AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "This assistant session does not allow the command.")
+        }
         val previous = operations[operationId]
         if (previous != null) {
             return@withLock if (previous.command == command && previous.params == params) previous.result else failure("The operation ID was already used.")
@@ -36,7 +40,9 @@ class AndroidToolSession(
         val operation = Operation(command, params, failure("The operation was interrupted; do not retry it with a new ID."))
         operations[operationId] = operation
         try {
-            toolbox.execute(command, params, launcher, currentGrants).also { operation.result = it }
+            toolbox.execute(command, params, launcher, currentGrants).also {
+                operation.result = if (it is AndroidToolResult.Success && it.canDisclose != null) privateReadingAlreadyDelivered else it
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -45,6 +51,8 @@ class AndroidToolSession(
     }
 
     private data class Operation(val command: String, val params: JsonObject, var result: AndroidToolResult)
+
+    private fun allows(command: String) = allowedCommands == null || command in allowedCommands
 
     private fun failure(message: String) = AndroidToolResult.Failure(AndroidToolResult.Reason.EXECUTION_FAILED, message)
 

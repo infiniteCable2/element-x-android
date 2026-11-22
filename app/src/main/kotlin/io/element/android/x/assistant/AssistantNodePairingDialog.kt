@@ -3,7 +3,7 @@
  * Please see LICENSE files in the repository root for full details.
  */
 
-package io.element.android.features.roomdetails.impl
+package io.element.android.x.assistant
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,10 +14,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -37,17 +37,32 @@ import io.element.android.libraries.designsystem.theme.components.Surface
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
+import io.element.android.features.androidtoolbox.api.AssistantNodePairing
+import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.x.R
+import kotlinx.coroutines.launch
 
-enum class AssistantNodePairingState { Idle, Working, Paired, InvalidSetup, UnverifiedChat, Failed }
+private enum class AssistantNodePairingState { Idle, Working, Paired, InvalidSetup, UnverifiedChat, Failed }
 
 @Composable
-internal fun AssistantNodePairingDialog(state: AssistantNodePairingState, eventSink: (RoomDetailsEvent) -> Unit, onDismiss: () -> Unit) {
-    DisposableEffect(Unit) {
-        onDispose { eventSink(RoomDetailsEvent.CancelAssistantNodePairing) }
-    }
+internal fun AssistantNodePairingDialog(chat: AssistantChat, pairing: AssistantNodePairing, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf(AssistantNodePairingState.Idle) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-        PairingContent(state, onSubmit = { device, code -> eventSink(RoomDetailsEvent.PairAssistantNode(device, code)) }, onDismiss)
+        PairingContent(state, onSubmit = { device, code ->
+            if (state != AssistantNodePairingState.Working) {
+                state = AssistantNodePairingState.Working
+                scope.launch {
+                    state = when (pairing.pair(chat.sessionId.value, chat.roomId.value, device, code)) {
+                        AssistantNodePairing.Outcome.Paired -> AssistantNodePairingState.Paired
+                        AssistantNodePairing.Outcome.InvalidSetup -> AssistantNodePairingState.InvalidSetup
+                        AssistantNodePairing.Outcome.UnverifiedChat -> AssistantNodePairingState.UnverifiedChat
+                        AssistantNodePairing.Outcome.Failed -> AssistantNodePairingState.Failed
+                    }
+                }
+            }
+        }, onDismiss = onDismiss)
     }
 }
 

@@ -25,6 +25,9 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantToolApp
+import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
+import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.preferences.api.store.NotificationSound.Companion.toStored
 import io.element.android.libraries.preferences.api.store.NotificationSoundChannelConfig
@@ -40,9 +43,25 @@ private val themeKey = stringPreferencesKey("theme")
 private val hideInviteAvatarsKey = booleanPreferencesKey("hideInviteAvatars")
 private val otherAccountsExpandedKey = booleanPreferencesKey("otherAccountsExpanded")
 private val assistantChatSessionKey = stringPreferencesKey("assistantChatSession")
+private val assistantWakeWordKey = booleanPreferencesKey("assistantWakeWord")
+private val assistantWakeWordWhileLockedKey = booleanPreferencesKey("assistantWakeWordWhileLocked")
+private val assistantOverlayTransparencyKey = intPreferencesKey("assistantOverlayTransparency")
+private val assistantOverlayFontSizeKey = intPreferencesKey("assistantOverlayFontSize")
+private val assistantSpeechTimeoutKey = intPreferencesKey("assistantSpeechTimeout")
 private val assistantChatRoomKey = stringPreferencesKey("assistantChatRoom")
 private val assistantVoiceEnabledKey = booleanPreferencesKey("assistantVoiceEnabled")
 private val assistantToolCapabilitiesKey = stringSetPreferencesKey("assistantToolCapabilities")
+private val assistantMapsNavigationHistoryKey = booleanPreferencesKey("assistantMapsNavigationHistory")
+private val assistantToolDefaultsKey = stringSetPreferencesKey("assistantToolDefaults")
+private val assistantToolAppsKey = stringSetPreferencesKey("assistantToolApps")
+private val assistantToolAppActionsKey = stringSetPreferencesKey("assistantToolAppActions")
+private val assistantDisabledToolAppsKey = stringSetPreferencesKey("assistantDisabledToolApps")
+private val assistantToolCalendarsKey = stringSetPreferencesKey("assistantToolCalendars")
+private val assistantGoEChargerKey = stringPreferencesKey("assistantGoECharger")
+private val assistantGoEChargersKey = stringSetPreferencesKey("assistantGoEChargers")
+private val assistantNetworkNodeEnabledKey = booleanPreferencesKey("assistantNetworkNodeEnabled")
+private val assistantWifiAccessPointsKey = stringSetPreferencesKey("assistantWifiAccessPoints")
+private val assistantWifiAccessPointBandsKey = stringSetPreferencesKey("assistantWifiAccessPointBands")
 private val timelineMediaPreviewValueKey = stringPreferencesKey("timelineMediaPreviewValue")
 private val liveLocationMinimumDistanceUpdateKey = intPreferencesKey("liveLocationMinimumDistanceUpdate")
 private val logLevelKey = stringPreferencesKey("logLevel")
@@ -66,6 +85,34 @@ class DefaultAppPreferencesStore(
 ) : AppPreferencesStore {
     private val store = preferenceDataStoreFactory.create("elementx_preferences")
 
+    override fun getAssistantWakeWordEnabledFlow(): Flow<Boolean> = store.data.map { it[assistantWakeWordKey] ?: false }.distinctUntilChanged()
+
+    override suspend fun setAssistantWakeWordEnabled(enabled: Boolean) {
+        store.edit { it[assistantWakeWordKey] = enabled }
+    }
+
+    override fun getAssistantOverlayTransparencyFlow(): Flow<Int> =
+        store.data.map { (it[assistantOverlayTransparencyKey] ?: 0).coerceIn(0, 60) }.distinctUntilChanged()
+
+    override suspend fun setAssistantOverlayTransparency(percent: Int) {
+        store.edit { it[assistantOverlayTransparencyKey] = percent.coerceIn(0, 60) }
+    }
+
+    override fun getAssistantVoiceOptionsFlow(): Flow<AssistantVoiceOptions> = store.data.map {
+        AssistantVoiceOptions(
+            fontPercent = it[assistantOverlayFontSizeKey] ?: 100,
+            speechTimeoutSeconds = it[assistantSpeechTimeoutKey] ?: 0,
+        ).normalised()
+    }.distinctUntilChanged()
+
+    override suspend fun setAssistantOverlayFontSize(percent: Int) {
+        store.edit { it[assistantOverlayFontSizeKey] = percent.coerceIn(AssistantVoiceOptions.fontSizes) }
+    }
+
+    override suspend fun setAssistantSpeechTimeout(seconds: Int) {
+        store.edit { it[assistantSpeechTimeoutKey] = AssistantVoiceOptions(speechTimeoutSeconds = seconds).normalised().speechTimeoutSeconds }
+    }
+
     override fun getAssistantChatFlow(): Flow<AssistantChat?> = store.data.map { prefs ->
         val sessionId = prefs[assistantChatSessionKey] ?: return@map null
         val roomId = prefs[assistantChatRoomKey] ?: return@map null
@@ -75,6 +122,27 @@ class DefaultAppPreferencesStore(
                 roomId = RoomId(roomId),
                 voiceEnabled = prefs[assistantVoiceEnabledKey] == true,
                 toolCapabilities = prefs[assistantToolCapabilitiesKey].orEmpty(),
+                wakeWordWhileLocked = prefs[assistantWakeWordWhileLockedKey] == true,
+                mapsNavigationHistoryEnabled = prefs[assistantMapsNavigationHistoryKey] == true,
+                toolDefaultAppAliases = prefs[assistantToolDefaultsKey].orEmpty().mapNotNull { encoded ->
+                    val split = encoded.indexOf('=')
+                    if (split in 1 until encoded.lastIndex) encoded.take(split) to encoded.substring(split + 1) else null
+                }.toMap(),
+                toolApps = prefs[assistantToolAppsKey].orEmpty().mapNotNull { stored ->
+                    val parts = stored.split('|')
+                    if (parts.size != 3) return@mapNotNull null
+                    val (category, alias, packageName) = parts
+                    val prefix = "$category|$alias|"
+                    val actions = prefs[assistantToolAppActionsKey].orEmpty().filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
+                    category to AssistantToolApp(alias, packageName, actions, "$category|$alias" !in prefs[assistantDisabledToolAppsKey].orEmpty())
+                }.groupBy({ it.first }, { it.second }),
+                toolCalendarIds = prefs[assistantToolCalendarsKey].orEmpty().mapNotNull(String::toLongOrNull).filter { it > 0 }.toSet(),
+                goEChargerSerials = prefs.goEChargerSerials(),
+                networkNodeEnabled = prefs[assistantNetworkNodeEnabledKey] == true,
+                approvedWifiAccessPoints = prefs[assistantWifiAccessPointsKey].orEmpty().mapNotNull { entry ->
+                    val separator = entry.indexOf('=')
+                    if (separator <= 0) null else entry.substring(0, separator) to entry.substring(separator + 1)
+                }.toMap(),
             )
         }.getOrNull()
     }.distinctUntilChanged()
@@ -86,6 +154,18 @@ class DefaultAppPreferencesStore(
                 if (!sameTarget) {
                     prefs.remove(assistantVoiceEnabledKey)
                     prefs.remove(assistantToolCapabilitiesKey)
+                    prefs.remove(assistantWakeWordWhileLockedKey)
+                    prefs.remove(assistantMapsNavigationHistoryKey)
+                    prefs.remove(assistantToolDefaultsKey)
+                    prefs.remove(assistantToolAppsKey)
+                    prefs.remove(assistantToolAppActionsKey)
+                    prefs.remove(assistantDisabledToolAppsKey)
+                    prefs.remove(assistantToolCalendarsKey)
+                    prefs.remove(assistantGoEChargerKey)
+                    prefs.remove(assistantGoEChargersKey)
+                    prefs.remove(assistantNetworkNodeEnabledKey)
+                    prefs.remove(assistantWifiAccessPointsKey)
+                    prefs.remove(assistantWifiAccessPointBandsKey)
                 }
                 prefs[assistantChatSessionKey] = chat.sessionId.value
                 prefs[assistantChatRoomKey] = chat.roomId.value
@@ -94,13 +174,39 @@ class DefaultAppPreferencesStore(
                 prefs.remove(assistantChatRoomKey)
                 prefs.remove(assistantVoiceEnabledKey)
                 prefs.remove(assistantToolCapabilitiesKey)
+                prefs.remove(assistantWakeWordWhileLockedKey)
+                prefs.remove(assistantMapsNavigationHistoryKey)
+                prefs.remove(assistantToolDefaultsKey)
+                prefs.remove(assistantToolAppsKey)
+                prefs.remove(assistantToolAppActionsKey)
+                prefs.remove(assistantDisabledToolAppsKey)
+                prefs.remove(assistantToolCalendarsKey)
+                prefs.remove(assistantGoEChargerKey)
+                prefs.remove(assistantGoEChargersKey)
+                prefs.remove(assistantNetworkNodeEnabledKey)
+                prefs.remove(assistantWifiAccessPointsKey)
+                prefs.remove(assistantWifiAccessPointBandsKey)
             }
         }
     }
 
     override suspend fun setAssistantVoiceEnabled(chat: AssistantChat, enabled: Boolean) {
         store.edit { prefs ->
-            if (prefs.matchesAssistantChat(chat)) prefs[assistantVoiceEnabledKey] = enabled
+            if (prefs.matchesAssistantChat(chat)) {
+                prefs[assistantVoiceEnabledKey] = enabled
+                if (!enabled) {
+                    prefs.remove(assistantWakeWordWhileLockedKey)
+                    prefs.remove(assistantMapsNavigationHistoryKey)
+                }
+            }
+        }
+    }
+
+    override suspend fun setAssistantWakeWordWhileLocked(chat: AssistantChat, enabled: Boolean) {
+        store.edit { prefs ->
+            if (prefs.matchesAssistantChat(chat) && prefs[assistantVoiceEnabledKey] == true) {
+                prefs[assistantWakeWordWhileLockedKey] = enabled
+            }
         }
     }
 
@@ -113,8 +219,116 @@ class DefaultAppPreferencesStore(
         }
     }
 
+    override suspend fun setAssistantMapsNavigationHistoryEnabled(chat: AssistantChat, enabled: Boolean) {
+        store.edit { prefs ->
+            if (prefs.matchesAssistantChat(chat) && prefs[assistantVoiceEnabledKey] == true) {
+                prefs[assistantMapsNavigationHistoryKey] = enabled
+            }
+        }
+    }
+
+    override suspend fun setAssistantToolDefaultApp(chat: AssistantChat, category: String, alias: String?) {
+        requireSettingToken(category)
+        alias?.let(::requireSettingToken)
+        store.edit { prefs ->
+            if (!prefs.matchesAssistantChat(chat)) return@edit
+            if (alias != null && prefs[assistantToolAppsKey].orEmpty().none { it.startsWith("$category|$alias|") }) return@edit
+            val remaining = prefs[assistantToolDefaultsKey].orEmpty().filterNot { it.startsWith("$category=") }.toSet()
+            prefs[assistantToolDefaultsKey] = if (alias == null) remaining else remaining + "$category=$alias"
+        }
+    }
+
+    override suspend fun setAssistantToolApp(chat: AssistantChat, category: String, app: AssistantToolApp, enabled: Boolean) {
+        listOf(category, app.alias, app.packageName).forEach(::requireSettingToken)
+        store.edit { prefs ->
+            if (!prefs.matchesAssistantChat(chat)) return@edit
+            val apps = prefs[assistantToolAppsKey].orEmpty()
+            val prefix = "$category|${app.alias}|"
+            val entry = prefix + app.packageName
+            val disabled = prefs[assistantDisabledToolAppsKey].orEmpty()
+            val disabledEntry = "$category|${app.alias}"
+            if (enabled && entry !in apps) {
+                if (apps.any { it.startsWith(prefix) || it.startsWith("$category|") && it.endsWith("|${app.packageName}") }) return@edit
+                prefs[assistantToolAppsKey] = apps + entry
+            }
+            if (enabled) prefs[assistantDisabledToolAppsKey] = disabled - disabledEntry
+            else if (entry in apps) prefs[assistantDisabledToolAppsKey] = disabled + disabledEntry
+        }
+    }
+
+    override suspend fun setAssistantToolAppAction(chat: AssistantChat, category: String, alias: String, command: String, enabled: Boolean) {
+        listOf(category, alias, command).forEach(::requireSettingToken)
+        store.edit { prefs ->
+            val prefix = "$category|$alias|"
+            if (!prefs.matchesAssistantChat(chat) || prefs[assistantToolAppsKey].orEmpty().none { it.startsWith(prefix) }) return@edit
+            val current = prefs[assistantToolAppActionsKey].orEmpty()
+            prefs[assistantToolAppActionsKey] = if (enabled) current + (prefix + command) else current - (prefix + command)
+        }
+    }
+
+    private fun requireSettingToken(value: String) = require(value.length in 1..250 && value.all { it.isLetterOrDigit() || it in "._-" })
+
+    override suspend fun setAssistantToolCalendar(chat: AssistantChat, calendarId: Long, enabled: Boolean) {
+        require(calendarId > 0)
+        store.edit { prefs ->
+            if (!prefs.matchesAssistantChat(chat)) return@edit
+            val current = prefs[assistantToolCalendarsKey].orEmpty()
+            prefs[assistantToolCalendarsKey] = if (enabled) current + calendarId.toString() else current - calendarId.toString()
+        }
+    }
+
     private fun Preferences.matchesAssistantChat(chat: AssistantChat): Boolean =
         this[assistantChatSessionKey] == chat.sessionId.value && this[assistantChatRoomKey] == chat.roomId.value
+
+    private fun Preferences.goEChargerSerials(): Set<String> =
+        (this[assistantGoEChargersKey] ?: setOfNotNull(this[assistantGoEChargerKey])).filterTo(mutableSetOf(), ::isGoEChargerSerial)
+
+    private fun isGoEChargerSerial(serial: String) = serial.length == 6 && serial.all { it in '0'..'9' }
+
+    override suspend fun setAssistantGoECharger(chat: AssistantChat, serial: String, enabled: Boolean) {
+        require(isGoEChargerSerial(serial))
+        store.edit { prefs ->
+            if (!prefs.matchesAssistantChat(chat)) return@edit
+            val serials = prefs.goEChargerSerials()
+            prefs[assistantGoEChargersKey] = if (enabled) serials + serial else serials - serial
+            prefs.remove(assistantGoEChargerKey)
+        }
+    }
+
+    override suspend fun setAssistantNetworkNodeEnabled(chat: AssistantChat, enabled: Boolean) {
+        store.edit { prefs ->
+            if (prefs.matchesAssistantChat(chat)) prefs[assistantNetworkNodeEnabledKey] = enabled
+        }
+    }
+
+    override suspend fun setAssistantWifiAccessPoint(chat: AssistantChat, key: String, label: String?) {
+        require(key.length == 64 && key.all { it in '0'..'9' || it in 'a'..'f' })
+        store.edit { prefs ->
+            if (!prefs.matchesAssistantChat(chat)) return@edit
+            val entries = prefs[assistantWifiAccessPointsKey].orEmpty().filterNot { it.startsWith("$key=") }.toSet()
+            prefs[assistantWifiAccessPointsKey] = if (label == null) entries else entries + "$key=$label"
+            if (label == null) {
+                prefs[assistantWifiAccessPointBandsKey] = prefs[assistantWifiAccessPointBandsKey].orEmpty()
+                    .filterNot { it.startsWith("$key=") }.toSet()
+            }
+        }
+    }
+
+    override fun getAssistantWifiAccessPointBandsFlow(chat: AssistantChat): Flow<Map<String, AssistantWifiBand>> = store.data.map { prefs ->
+        if (!prefs.matchesAssistantChat(chat)) return@map emptyMap()
+        prefs[assistantWifiAccessPointBandsKey].orEmpty().mapNotNull { entry ->
+            val key = entry.substringBefore('=')
+            AssistantWifiBand.entries.find { it.storageValue == entry.substringAfter('=', missingDelimiterValue = "") }?.let { key to it }
+        }.toMap()
+    }.distinctUntilChanged()
+
+    override suspend fun rememberAssistantWifiAccessPointBand(chat: AssistantChat, key: String, band: AssistantWifiBand) {
+        store.edit { prefs ->
+            if (!prefs.matchesAssistantChat(chat) || prefs[assistantWifiAccessPointsKey].orEmpty().none { it.startsWith("$key=") }) return@edit
+            val entries = prefs[assistantWifiAccessPointBandsKey].orEmpty().filterNot { it.startsWith("$key=") }.toSet()
+            prefs[assistantWifiAccessPointBandsKey] = entries + "$key=${band.storageValue}"
+        }
+    }
 
     override suspend fun setDeveloperModeEnabled(enabled: Boolean) {
         store.edit { prefs ->

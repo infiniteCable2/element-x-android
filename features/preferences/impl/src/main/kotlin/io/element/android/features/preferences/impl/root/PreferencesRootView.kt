@@ -82,6 +82,8 @@ fun PreferencesRootView(
     onSignOutClick: () -> Unit,
     onDeactivateClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAssistantSettings: (() -> Unit)? = null,
+    onOpenNetworkSettings: (() -> Unit)? = null,
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
 
@@ -132,6 +134,8 @@ fun PreferencesRootView(
             // 'App settings' section
             AppSettingsSection(
                 state = state,
+                onOpenAssistantSettings = onOpenAssistantSettings,
+                onOpenNetworkSettings = onOpenNetworkSettings,
                 onOpenLockScreenSettings = onOpenLockScreenSettings,
                 onOpenMediaSettings = onOpenMediaSettings,
                 onOpenLocationSettings = onOpenLocationSettings,
@@ -211,6 +215,8 @@ private fun ColumnScope.MultiAccountSection(
 @Composable
 private fun AppSettingsSection(
     state: PreferencesRootState,
+    onOpenAssistantSettings: (() -> Unit)?,
+    onOpenNetworkSettings: (() -> Unit)?,
     onOpenLockScreenSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenMediaSettings: () -> Unit,
@@ -242,6 +248,20 @@ private fun AppSettingsSection(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Image())),
             onClick = onOpenMediaSettings,
         )
+        if (onOpenAssistantSettings != null) {
+            ListItem(
+                content = { Text(stringResource(R.string.screen_preferences_assistant)) },
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Chat())),
+                onClick = onOpenAssistantSettings,
+            )
+        }
+        if (onOpenNetworkSettings != null) {
+            ListItem(
+                content = { Text(stringResource(R.string.screen_preferences_network)) },
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Devices())),
+                onClick = onOpenNetworkSettings,
+            )
+        }
         ListItem(
             content = { Text(stringResource(id = CommonStrings.common_screen_lock)) },
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Lock())),

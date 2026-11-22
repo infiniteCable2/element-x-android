@@ -31,7 +31,9 @@ class OpenClawNodeTools(
     private val catalogSession: AndroidToolSession = session,
 ) {
     private val mutex = Mutex()
-    private val requests = mutableMapOf<String, Pair<JsonObject, JsonObject>>()
+    private val requests = mutableMapOf<String, CompletedRequest>()
+
+    private data class CompletedRequest(val request: JsonObject, val reply: JsonObject, val canDisclose: (suspend () -> Boolean)? = null)
 
     init {
         require(nodeId.isNotBlank())
@@ -78,7 +80,7 @@ class OpenClawNodeTools(
                 ("sessionKey" in request && request.text("sessionKey") == null)
             if (invalid) return@withLock result(id, failure("INVALID_REQUEST", "Invalid native node invocation."))
             // Reserve before dispatch: a cancelled handoff must not become an automatic retry.
-            requests[id] = request to result(id, failure("UNAVAILABLE", "The operation was interrupted; its outcome is unknown."))
+            requests[id] = CompletedRequest(request, result(id, failure("UNAVAILABLE", "The operation was interrupted; its outcome is unknown.")))
             try {
                 val remaining = listOfNotNull(
                     timeout?.takeIf { it > 0 }?.let { (it - received.elapsedNow().inWholeMilliseconds).coerceAtLeast(0) },
@@ -95,12 +97,41 @@ class OpenClawNodeTools(
                         put("payload", execution.payload)
                     }
                     is AndroidToolResult.Failure -> failure(execution.reason.name, execution.message)
-                    null -> failure("TIMEOUT", "The invocation deadline expired; do not assume the app action completed.")
+                    null -> if (remaining == 0L) {
+                        failure("DEADLINE_EXPIRED", "Android did not perform the action because the request expired before execution.")
+                    } else {
+                        failure("TIMEOUT", "The request expired during execution. The outcome is unknown.")
+                    }
                 }
-                result(id, response).also { requests[id] = request to it }
+                val reply = result(id, response)
+                val canDisclose = (execution as? AndroidToolResult.Success)?.canDisclose
+                val savedReply = if (canDisclose == null) reply else {
+                    result(id, failure(privateReadingAlreadyDelivered.reason.name, privateReadingAlreadyDelivered.message))
+                }
+                requests[id] = CompletedRequest(request, savedReply, canDisclose)
+                reply
             } catch (error: CancellationException) {
                 throw error
             }
+        }
+    }
+
+    /** Recheck private readings after checking the peer and immediately before the transport handoff. */
+    internal suspend fun authorizeReply(reply: JsonObject): JsonObject {
+        if (reply["ok"] != JsonPrimitive(true)) return reply
+        val id = checkNotNull(reply.text("id"))
+        val canDisclose = mutex.withLock { requests[id]?.canDisclose }
+        val authorized = try {
+            canDisclose?.invoke() != false
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            false
+        }
+        return if (!authorized) {
+            result(id, failure("NOT_AUTHORIZED", "This reading is no longer authorized for delivery."))
+        } else {
+            reply
         }
     }
 
