@@ -217,6 +217,7 @@ private class AssistantVoiceSession(
                             onOpenChat = { openChat(attempt) },
                             audioOutputEnabled = state.audioOutput?.available,
                             onToggleAudioOutput = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
+                            spokenCaptionSequence = presentation.spokenCaptionSequence,
                             confirmation = {
                                 chargerStop?.let { request ->
                                     ChargerStopPrompt(request.deviceKey) { approved ->

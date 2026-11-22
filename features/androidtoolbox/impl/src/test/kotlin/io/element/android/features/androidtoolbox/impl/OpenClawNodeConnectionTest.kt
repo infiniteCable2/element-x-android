@@ -123,6 +123,30 @@ class OpenClawNodeConnectionTest {
     }
 
     @Test
+    fun `the native catalog exposes history with the status grant and withdraws them together`() = runTest {
+        val fixture = Fixture(this)
+        fixture.store.entry = savedGrant()
+        fixture.wifiReady = true
+        val node = fixture.node(setup = false)
+        val read = JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_READ_V2)
+        val history = JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_HISTORY)
+        val stop = JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_STOP)
+
+        node.receive(challenge())
+        val commands = fixture.sent.last().params().getValue("commands").jsonArray
+        assertThat(commands).containsAtLeast(read, history)
+        assertThat(commands).doesNotContain(stop)
+        node.receive(fixture.response(hello()))
+        node.receive(fixture.response(json("{}")))
+
+        fixture.disableChargerStatus = true
+        node.refreshNetworkTool()
+        val published = fixture.sent.last().params().getValue("tools").jsonArray.map { it.jsonObject["command"] }
+        assertThat(published).containsNoneOf(read, history, stop)
+        assertThat(published).contains(JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_READ))
+    }
+
+    @Test
     fun `private result is checked after peer validation and replay never returns the reading`() = runTest {
         val fixture = Fixture(this)
         fixture.store.entry = savedGrant()
@@ -248,6 +272,7 @@ class OpenClawNodeConnectionTest {
         var current = true
         var wifiReady = false
         var grantChargerActions = false
+        var disableChargerStatus = false
         var claim: OpenClawDeviceAuthClaim? = null
         var afterSign: () -> Unit = {}
         var beforePeerCheck: () -> Unit = {}
@@ -273,10 +298,8 @@ class OpenClawNodeConnectionTest {
                     if (!current) emptySet() else buildSet {
                         add("maps")
                         add(AndroidToolCapabilities.NETWORK)
-                        if (grantChargerActions) {
-                            add(AndroidToolCapabilities.NETWORK_DEVICE_HISTORY)
-                            add(AndroidToolCapabilities.NETWORK_DEVICE_STOP)
-                        }
+                        if (grantChargerActions) add(AndroidToolCapabilities.NETWORK_DEVICE_STOP)
+                        if (disableChargerStatus) add("${AndroidToolCapabilities.NETWORK_DEVICE_READ_V2}.disabled")
                     }
                 })
             }, if (setup) OpenClawNodeSetup.parse(code).getOrThrow() else null, {

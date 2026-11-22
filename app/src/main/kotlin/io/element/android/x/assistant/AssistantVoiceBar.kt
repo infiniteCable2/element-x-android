@@ -13,10 +13,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,9 +26,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +95,7 @@ internal fun AssistantVoiceBar(
     modifier: Modifier = Modifier,
     audioOutputEnabled: Boolean? = null,
     onToggleAudioOutput: (() -> Unit)? = null,
+    spokenCaptionSequence: Long? = null,
     confirmation: (@Composable () -> Unit)? = null,
 ) {
     val phase = state.phase
@@ -111,7 +115,7 @@ internal fun AssistantVoiceBar(
     }
     val radius = if (compact) 16.dp else 28.dp
     val title = state.assistantName?.takeUnless { lockscreen } ?: stringResource(R.string.screen_assistant_chat_title)
-    val scroll = rememberScrollState()
+    val scroll = rememberLazyListState()
     val transcriptHeight = minOf(240.dp, maxTranscriptHeight)
     var dragging by remember { mutableStateOf(false) }
     val lift = animateFloatAsState(if (dragging) 1f else 0f, animationSpec = tween(160), label = "Assistant drag lift")
@@ -140,7 +144,10 @@ internal fun AssistantVoiceBar(
             if (!compact && !lockscreen && callActive && transcriptHeight > 0.dp &&
                 (captions.isNotEmpty() || state.inputOutcome != null || state.isProcessingSpeech)
             ) {
-                AssistantTranscript(captions, transcriptHeight, scroll, title, state.inputOutcome, state.isProcessingSpeech)
+                AssistantTranscript(
+                    captions, transcriptHeight, scroll, title, state.inputOutcome, state.isProcessingSpeech,
+                    spokenCaptionSequence, automaticScroll = audioOutputEnabled != false,
+                )
             } else if (!compact && !lockscreen && phase == AssistantVoicePhase.OpenChat) {
                 TextButton(
                     text = stringResource(R.string.screen_assistant_chat_open),
@@ -280,52 +287,70 @@ private fun AssistantInputOutcome(outcome: TalkInputOutcome) {
 private fun AssistantTranscript(
     captions: List<AssistantVoiceCaption>,
     maxHeight: Dp,
-    scroll: ScrollState,
+    scroll: LazyListState,
     assistantName: String,
     outcome: TalkInputOutcome?,
     processing: Boolean,
+    spokenSequence: Long?,
+    automaticScroll: Boolean,
 ) {
+    var following by remember(scroll) { mutableStateOf(true) }
+    var dragging by remember(scroll) { mutableStateOf(false) }
     LaunchedEffect(scroll) {
-        var previousMax = Int.MAX_VALUE
-        var following = true
-        snapshotFlow { Triple(scroll.value, scroll.maxValue, scroll.isScrollInProgress) }.collect { (position, max, scrolling) ->
-            if (max == Int.MAX_VALUE) return@collect
-            if (max != previousMax && following && !scrolling) {
-                scroll.scrollTo(max)
-                following = scroll.value == scroll.maxValue
-            } else {
-                following = position == max
+        scroll.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    dragging = true
+                    following = false
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> dragging = false
+                else -> Unit
             }
-            previousMax = max
         }
     }
-    Column(
-        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 8.dp),
+    LaunchedEffect(scroll) {
+        snapshotFlow { !dragging && !scroll.isScrollInProgress && !scroll.canScrollForward }.collect { atEnd ->
+            if (atEnd) following = true
+        }
+    }
+    // A matching audio cue follows that sentence. Otherwise follow newly available text, never a guessed playback time.
+    val target = captions.indexOfFirst { it.sequence == spokenSequence }.takeIf { it >= 0 } ?: captions.lastIndex
+    LaunchedEffect(scroll, automaticScroll, following, target, captions.getOrNull(target)?.sequence) {
+        if (automaticScroll && following && target >= 0) scroll.scrollToItem(target)
+    }
+    LazyColumn(
+        state = scroll,
+        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        captions.forEachIndexed { index, caption ->
+        itemsIndexed(captions, key = { _, caption -> caption.sequence }) { index, caption ->
             val fromUser = caption.role == AssistantVoiceCaption.Role.User
-            if (captions.getOrNull(index - 1)?.role != caption.role) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (captions.getOrNull(index - 1)?.role != caption.role) {
+                    Text(
+                        text = if (fromUser) stringResource(R.string.screen_assistant_voice_you) else assistantName,
+                        color = ElementTheme.colors.textSecondary,
+                        style = ElementTheme.typography.fontBodySmMedium,
+                    )
+                }
                 Text(
-                    text = if (fromUser) stringResource(R.string.screen_assistant_voice_you) else assistantName,
-                    color = ElementTheme.colors.textSecondary,
-                    style = ElementTheme.typography.fontBodySmMedium,
+                    text = caption.text,
+                    color = if (fromUser) ElementTheme.colors.textSecondary else ElementTheme.colors.textPrimary,
+                    style = ElementTheme.typography.fontBodyMdRegular,
                 )
             }
-            Text(
-                text = caption.text,
-                color = if (fromUser) ElementTheme.colors.textSecondary else ElementTheme.colors.textPrimary,
-                style = ElementTheme.typography.fontBodyMdRegular,
-            )
         }
-        outcome?.let { AssistantInputOutcome(it) }
+        if (outcome != null) item { AssistantInputOutcome(outcome) }
         if (processing) {
-            val label = stringResource(R.string.screen_assistant_work_running)
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp).semantics { contentDescription = label },
-                color = ElementTheme.colors.iconPrimary,
-                strokeWidth = 2.dp,
-            )
+            item {
+                val label = stringResource(R.string.screen_assistant_work_running)
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp).semantics { contentDescription = label },
+                    color = ElementTheme.colors.iconPrimary,
+                    strokeWidth = 2.dp,
+                )
+            }
         }
     }
 }

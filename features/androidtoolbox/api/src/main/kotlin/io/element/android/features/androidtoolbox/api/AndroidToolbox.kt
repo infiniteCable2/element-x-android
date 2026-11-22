@@ -22,8 +22,13 @@ data class AndroidToolDefinition(
     val requiresForeground: Boolean = true,
     val enabledWithLegacyGroup: Boolean = false,
     val requiresTargetApp: Boolean = false,
+    private val selectionCommand: String? = null,
 ) {
-    val selectionKey: String get() = if (enabledWithLegacyGroup) "$command.disabled" else command
+    val selectionKey: String
+        get() {
+            val selected = selectionCommand ?: command
+            return if (enabledWithLegacyGroup) "$selected.disabled" else selected
+        }
     fun isSelected(grants: Set<String>): Boolean = (selectionKey in grants) != enabledWithLegacyGroup
 }
 

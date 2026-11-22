@@ -35,7 +35,7 @@ data class AssistantVoiceAudioOutput(val peer: AssistantVoicePeer, val available
 
 interface AssistantVoiceAttempt : AutoCloseable {
     val readyPeers: StateFlow<Set<AssistantVoicePeer>>
-    val captions: StateFlow<List<AssistantVoiceCaption>>
+    val transcript: StateFlow<AssistantVoiceTranscript>
     val talkStates: StateFlow<Map<AssistantVoicePeer, TalkSessionState>>
     val presentation: StateFlow<AssistantVoicePresentation>
     suspend fun toggleAudioOutput(peer: AssistantVoicePeer)
@@ -44,6 +44,8 @@ interface AssistantVoiceAttempt : AutoCloseable {
 data class AssistantVoiceCaption(val sequence: Long, val role: Role, val text: String) {
     enum class Role { User, Assistant }
 }
+
+data class AssistantVoiceTranscript(val captions: List<AssistantVoiceCaption> = emptyList(), val spokenSequence: Long? = null)
 
 /**
  * Adds the Assistant Voice presentation marker to the native default-room membership.
@@ -76,7 +78,7 @@ internal class AssistantRtcStateEvents(
             attempt.caller = caller
             attempt.mutableReadyPeers.value = emptySet()
             attempt.captionDevices = emptySet()
-            attempt.clearCaptions()
+            attempt.updateCaptionSessions(emptyMap(), resetCaptions = true)
             attempt.talk.clear()
             attempt.updateAudioOffers(emptyMap())
             attempt.publishPresentation()
@@ -133,8 +135,11 @@ internal class AssistantRtcStateEvents(
             )
         }
         val captionDevices = ready.filter { (_, offersCaptions, _) -> offersCaptions }.mapTo(mutableSetOf()) { (peer, _, _) -> peer.deviceId }
-        if (!captionDevices.containsAll(attempt.captionDevices)) attempt.clearCaptions()
+        val lostCaptionDevice = !captionDevices.containsAll(attempt.captionDevices)
         attempt.captionDevices = captionDevices
+        attempt.updateCaptionSessions(ready.mapNotNull { (peer, captions, session) ->
+            session?.takeIf { captions }?.let { peer.deviceId to it }
+        }.toMap(), resetCaptions = lostCaptionDevice)
         attempt.talk.updateOffers(
             ready.mapNotNull { (peer, _, session) -> session?.let { peer to it } }.toMap(),
         )
@@ -165,11 +170,15 @@ internal class AssistantRtcStateEvents(
             return
         }
         if (event.eventType == ASSISTANT_MEDIA_EVENT_TYPE) {
-            attempt.receiveAudioOutput(deviceId, payload)
+            if (payload.string("type") == "caption_progress") {
+                attempt.receiveCaptionProgress(deviceId, payload)
+            } else {
+                attempt.receiveAudioOutput(deviceId, payload)
+            }
             return
         }
         if (attempt.readyPeers.value.any { it.deviceId == deviceId } && deviceId !in attempt.captionDevices) return
-        val sequence = payload.unsigned("seq")?.takeIf { it in 1uL..Long.MAX_VALUE.toULong() }?.toLong() ?: return
+        val sequence = payload.captionSequence("seq") ?: return
         val role = when (payload.string("role")) {
             "user" -> AssistantVoiceCaption.Role.User
             "assistant" -> AssistantVoiceCaption.Role.Assistant
@@ -183,7 +192,7 @@ internal class AssistantRtcStateEvents(
     private fun end(attempt: Attempt) {
         if (current === attempt) current = null
         attempt.mutableReadyPeers.value = emptySet()
-        attempt.clearCaptions()
+        attempt.updateCaptionSessions(emptyMap(), resetCaptions = true)
         attempt.talk.clear()
         attempt.updateAudioOffers(emptyMap())
         attempt.publishPresentation()
@@ -192,6 +201,8 @@ internal class AssistantRtcStateEvents(
     private data class ReadyPeer(val peer: AssistantVoicePeer, val captions: Boolean, val talkSessionId: String?, val audioControl: Boolean)
 
     private data class AudioChange(val sessionId: String, val generation: Long, val available: Boolean)
+
+    private data class ScopedCaption(val deviceId: String, val talkSessionId: String?, val caption: AssistantVoiceCaption)
 
     private inner class Attempt(
         val roomId: String,
@@ -273,11 +284,23 @@ internal class AssistantRtcStateEvents(
             if (payload["generation"] != JsonPrimitive(expected.generation) || payload["available"] != JsonPrimitive(expected.available)) return
             audioChanges.remove(peer)
             audioOutputs[peer] = AssistantVoiceAudioOutput(peer, expected.available)
+            if (!expected.available) {
+                pendingProgress.removeAll { it.first == deviceId }
+                if (spokenCaption?.first == deviceId) {
+                    spokenCaption = null
+                    publishCaptions()
+                }
+            }
             publishPresentation()
         }
         var captionDevices: Set<String> = emptySet()
-        private val mutableCaptions = MutableStateFlow<List<AssistantVoiceCaption>>(emptyList())
-        override val captions = mutableCaptions.asStateFlow()
+        private val mutableTranscript = MutableStateFlow(AssistantVoiceTranscript())
+        override val transcript = mutableTranscript.asStateFlow()
+        private var captionSessions: Map<String, String> = emptyMap()
+        private val publishedCaptions = sortedMapOf<Long, ScopedCaption>()
+        private val pendingProgress = ArrayDeque<Pair<String, Long>>()
+        private var spokenCaption: Pair<String, Long>? = null
+        private var lastSpokenSequence = 0L
 
         // The membership update and the first Olm message can reach sync in either order.
         private val pending = ArrayDeque<Pair<String, AssistantVoiceCaption>>()
@@ -288,20 +311,55 @@ internal class AssistantRtcStateEvents(
             publishCaptions()
         }
 
-        fun publishCaptions() {
-            val existing = mutableCaptions.value
-            val bySequence = existing.associateByTo(sortedMapOf()) { it.sequence }
-            pending.removeAll { (deviceId, caption) ->
-                if (deviceId !in captionDevices) return@removeAll readyPeers.value.any { it.deviceId == deviceId }
-                bySequence.putIfAbsent(caption.sequence, caption)
-                true
+        fun updateCaptionSessions(sessions: Map<String, String>, resetCaptions: Boolean) {
+            if (resetCaptions) {
+                clearCaptions()
+            } else {
+                pendingProgress.removeAll { (device, _) -> sessions[device] != captionSessions[device] }
+                if (spokenCaption?.first?.let { sessions[it] != captionSessions[it] } == true) spokenCaption = null
             }
-            mutableCaptions.value = bySequence.values.toList().takeLast(MAX_CAPTIONS)
+            captionSessions = sessions
         }
 
-        fun clearCaptions() {
+        fun receiveCaptionProgress(deviceId: String, payload: JsonObject) {
+            if (payload.string("direction") != "output" || payload.string("medium") != "audio") return
+            val session = captionSessions[deviceId] ?: return
+            if (payload.string("talk_session_id") != session || audioOutputs.any { it.key.deviceId == deviceId && !it.value.available }) return
+            val sequence = payload.captionSequence("caption_seq") ?: return
+            if (sequence <= lastSpokenSequence || (deviceId to sequence) in pendingProgress) return
+            if (pendingProgress.size == MAX_PENDING_PROGRESS) pendingProgress.removeFirst()
+            pendingProgress.addLast(deviceId to sequence)
+            publishCaptions()
+        }
+
+        fun publishCaptions() {
+            pending.removeAll { (deviceId, caption) ->
+                if (deviceId !in captionDevices) return@removeAll readyPeers.value.any { it.deviceId == deviceId }
+                publishedCaptions.putIfAbsent(caption.sequence, ScopedCaption(deviceId, captionSessions[deviceId], caption))
+                true
+            }
+            while (publishedCaptions.size > MAX_CAPTIONS) publishedCaptions.remove(publishedCaptions.firstKey())
+            pendingProgress.removeAll { (deviceId, sequence) ->
+                val (sender, session, caption) = publishedCaptions[sequence] ?: return@removeAll false
+                if (sender == deviceId && session != null && session == captionSessions[deviceId] &&
+                    caption.role == AssistantVoiceCaption.Role.Assistant && sequence > lastSpokenSequence
+                ) {
+                    lastSpokenSequence = sequence
+                    spokenCaption = deviceId to sequence
+                }
+                true
+            }
+            val sequence = spokenCaption?.second?.takeIf { it in publishedCaptions }
+            mutableTranscript.value = AssistantVoiceTranscript(publishedCaptions.values.map { it.caption }, sequence)
+        }
+
+        private fun clearCaptions() {
             pending.clear()
-            mutableCaptions.value = emptyList()
+            publishedCaptions.clear()
+            pendingProgress.clear()
+            spokenCaption = null
+            lastSpokenSequence = 0L
+            mutableTranscript.value = AssistantVoiceTranscript()
         }
 
         override fun close() = end(this)
@@ -316,6 +374,7 @@ private const val CAPTION_TYPE = "$NAMESPACE.caption"
 private const val TALK_TYPE = "$NAMESPACE.talk"
 internal const val ASSISTANT_MEDIA_EVENT_TYPE = "$NAMESPACE.media"
 private const val MAX_CAPTIONS = 128
+private const val MAX_PENDING_PROGRESS = 32
 private const val MAX_CAPTION_CHARS = 2_048
 private const val MAX_CAPTION_JSON = 16_384
 
@@ -335,6 +394,8 @@ private fun JsonObject.string(key: String): String? =
 
 private fun JsonObject.unsigned(key: String): ULong? =
     (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toULongOrNull()
+
+private fun JsonObject.captionSequence(key: String): Long? = unsigned(key)?.takeIf { it in 1uL..Long.MAX_VALUE.toULong() }?.toLong()
 
 private fun parseObject(contentJson: String): JsonObject? = try {
     Json.parseToJsonElement(contentJson) as? JsonObject

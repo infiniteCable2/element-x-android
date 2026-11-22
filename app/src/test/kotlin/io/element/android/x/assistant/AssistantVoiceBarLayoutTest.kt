@@ -18,11 +18,16 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
@@ -38,6 +43,63 @@ import org.robolectric.annotation.Config
 
 @Config(application = Application::class, qualifiers = "w360dp-h700dp")
 class AssistantVoiceBarLayoutTest : RobolectricTest() {
+    @Test
+    fun `caption text is immediate and only audible output allows automatic following`() = runAndroidComposeUiTest {
+        val full = (1L..18L).map { sequence ->
+            AssistantVoiceCaption(sequence, AssistantVoiceCaption.Role.Assistant, "Sentence $sequence. Here is a second line for the transcript.")
+        }
+        val captions = mutableStateOf(full.take(1))
+        val spoken = mutableStateOf<Long?>(null)
+        val audio = mutableStateOf(true)
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantVoiceBar(
+                    state = AssistantVoiceState(AssistantVoicePhase.Connected),
+                    captions = captions.value,
+                    onMute = {},
+                    onHangUp = {},
+                    onHide = {},
+                    onOpenChat = {},
+                    maxTranscriptHeight = 120.dp,
+                    audioOutputEnabled = audio.value,
+                    spokenCaptionSequence = spoken.value,
+                )
+            }
+        }
+        onNodeWithText(full.first().text).assertIsDisplayed()
+        runOnIdle {
+            spoken.value = 1L
+            captions.value = full
+        }
+        onNodeWithText(full.first().text).assertIsDisplayed()
+        onNodeWithText(full.last().text).assertIsNotDisplayed()
+        runOnIdle { spoken.value = 9L }
+        onNodeWithText(full[8].text).assertIsDisplayed()
+        onNodeWithText(full.last().text).assertIsNotDisplayed()
+
+        runOnIdle { audio.value = false }
+        onNodeWithText(full[8].text).assertIsDisplayed()
+        onNodeWithText(full.last().text).assertIsNotDisplayed()
+        val next = AssistantVoiceCaption(19, AssistantVoiceCaption.Role.Assistant, "A new sentence while reading earlier text.")
+        runOnIdle {
+            captions.value = full + next
+            spoken.value = next.sequence
+        }
+        onNodeWithText(full[8].text).assertIsDisplayed()
+        onNodeWithText(next.text).assertIsNotDisplayed()
+        onNode(hasScrollAction()).performScrollToIndex(full.size)
+        onNodeWithText(next.text).assertIsDisplayed()
+
+        runOnIdle { audio.value = true }
+        onNode(hasScrollAction()).performTouchInput { swipeDown(durationMillis = 500) }
+        val last = AssistantVoiceCaption(20, AssistantVoiceCaption.Role.Assistant, "A further spoken sentence.")
+        runOnIdle {
+            captions.value = full + next + last
+            spoken.value = last.sequence
+        }
+        onNodeWithText(last.text).assertIsNotDisplayed()
+    }
+
     @Test
     fun `speaker and microphone are separate controls in both overlay sizes`() = runAndroidComposeUiTest {
         val compact = mutableStateOf(false)

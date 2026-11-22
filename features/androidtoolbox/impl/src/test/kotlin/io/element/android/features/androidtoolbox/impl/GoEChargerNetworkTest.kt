@@ -38,6 +38,42 @@ import java.net.SocketTimeoutException
 
 class GoEChargerNetworkTest {
     @Test
+    fun `history uses the status grant and checks the same assigned device and WLAN`() = runTest {
+        val chat = AssistantChat(
+            SessionId("@sample:example.org"),
+            RoomId("!sample:example.org"),
+            voiceEnabled = true,
+            toolCapabilities = setOf(AndroidToolCapabilities.NETWORK),
+            goEChargerSerials = setOf("000123"),
+            networkNodeEnabled = true,
+            approvedWifiAccessPoints = mapOf("sample-approved-wifi" to "Sample WLAN"),
+        )
+        val selected = MutableStateFlow<AssistantChat?>(chat)
+        val connected = ApprovedWifiAccess.Connection(mockk<Network>(), ApprovedWifiAccess.AccessPoint("sample-other-wifi", "Other WLAN"))
+        val wifi = mockk<ApprovedWifiAccess> { every { current() } returns connected }
+        val network = mockk<GoEChargerNetwork> { every { this@mockk.wifi } returns wifi }
+        val preferences = mockk<AppPreferencesStore> { every { getAssistantChatFlow() } returns selected }
+        val module = GoEChargerToolModule(network, preferences)
+        val launcher = RecordingAndroidToolLauncher()
+
+        suspend fun history(deviceKey: String) = module.execute(
+            AndroidToolCapabilities.NETWORK_DEVICE_HISTORY,
+            buildJsonObject {
+                put("plugin", "go-e")
+                put("deviceKey", deviceKey)
+                put("limit", 3)
+            },
+            launcher,
+        ) { chat.toolCapabilities } as AndroidToolResult.Failure
+
+        assertThat(history("000123").reason).isEqualTo(Reason.GO_E_WIFI_NOT_APPROVED)
+        assertThat(history("000124").reason).isEqualTo(Reason.GO_E_DEVICE_NOT_APPROVED)
+
+        selected.value = chat.copy(toolCapabilities = chat.toolCapabilities + "${AndroidToolCapabilities.NETWORK_DEVICE_READ_V2}.disabled")
+        assertThat(history("000123").reason).isEqualTo(Reason.NOT_AUTHORIZED)
+    }
+
+    @Test
     fun `bands describe observed frequencies without becoming part of the approved link`() {
         val link = ApprovedWifiAccess.Connection(mockk<Network>(), ApprovedWifiAccess.AccessPoint("sample-key", "Example WLAN"))
         val band24 = ApprovedWifiAccess.BandObservation(link, checkNotNull(wifiBand(2412)))

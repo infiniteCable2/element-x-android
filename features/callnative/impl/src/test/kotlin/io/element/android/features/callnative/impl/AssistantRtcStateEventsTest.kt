@@ -13,9 +13,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import org.junit.Test
 import org.matrix.rtc.FfiEventEncryption
 import org.matrix.rtc.FfiEventIn
@@ -60,6 +62,9 @@ class AssistantRtcStateEventsTest {
 
         events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true, offersTalk = "session", offersAudioOutput = true)))
         assertThat(attempt.presentation.value.audioOutputs[peer]?.available).isTrue()
+        events.receivedToDevice(caption(id, 1, "assistant", "Text before audio is muted."))
+        events.receivedToDevice(captionProgress(id, 1, session = "session"))
+        assertThat(attempt.transcript.value.spokenSequence).isEqualTo(1L)
         val mute = launch { attempt.toggleAudioOutput(peer) }
         val (target, request) = requests.receive()
         assertThat(target).isEqualTo(peer)
@@ -75,8 +80,11 @@ class AssistantRtcStateEventsTest {
         mute.join()
         assertThat(attempt.presentation.value.audioOutputs[peer]).isEqualTo(AssistantVoiceAudioOutput(peer, available = false))
 
-        events.receivedToDevice(caption(id, 1, "assistant", "Text continues while muted."))
-        assertThat(attempt.captions.value).hasSize(1)
+        assertThat(attempt.transcript.value.spokenSequence).isNull()
+        events.receivedToDevice(caption(id, 2, "assistant", "Text continues while muted."))
+        events.receivedToDevice(captionProgress(id, 2, session = "session"))
+        assertThat(attempt.transcript.value.captions).hasSize(2)
+        assertThat(attempt.transcript.value.spokenSequence).isNull()
         val unmute = launch { attempt.toggleAudioOutput(peer) }
         val (_, nextRequest) = requests.receive()
         assertThat(nextRequest.getValue("available")).isEqualTo(JsonPrimitive(true))
@@ -87,6 +95,8 @@ class AssistantRtcStateEventsTest {
         events.receivedToDevice(audioApplied(nextRequest))
         unmute.join()
         assertThat(attempt.presentation.value.audioOutputs[peer]).isEqualTo(AssistantVoiceAudioOutput(peer))
+        events.receivedToDevice(captionProgress(id, 1, session = "session"))
+        assertThat(attempt.transcript.value.spokenSequence).isNull()
         events.received(ROOM, MEMBER_TYPE, emptyList())
         assertThat(attempt.presentation.value.audioOutputs).isEmpty()
     }
@@ -137,17 +147,70 @@ class AssistantRtcStateEventsTest {
         val id = requestId()
         val answer = caption(id, 2, "assistant", "A simple soup.")
         events.receivedToDevice(answer)
-        assertThat(attempt.captions.value).isEmpty()
+        assertThat(attempt.transcript.value.captions).isEmpty()
 
         events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true)))
         events.receivedToDevice(caption(id, 1, "user", "What should I cook?"))
         events.receivedToDevice(answer)
-        assertThat(attempt.captions.value).containsExactly(
+        assertThat(attempt.transcript.value.captions).containsExactly(
             AssistantVoiceCaption(1, AssistantVoiceCaption.Role.User, "What should I cook?"),
             AssistantVoiceCaption(2, AssistantVoiceCaption.Role.Assistant, "A simple soup."),
         ).inOrder()
         attempt.close()
-        assertThat(attempt.captions.value).isEmpty()
+        assertThat(attempt.transcript.value.captions).isEmpty()
+    }
+
+    @Test
+    fun `available assistant text is independent of audio and a matching handoff only advances its cue`() {
+        val attempt = checkNotNull(events.begin(ROOM, PEER))
+        val id = requestId()
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true, offersTalk = "caption-session")))
+        events.receivedToDevice(caption(id, 1, "assistant", "The first visible sentence."))
+        events.receivedToDevice(caption(id, 2, "user", "The question."))
+        val captions = attempt.transcript.value.captions
+        assertThat(captions.map { it.sequence }).containsExactly(1L, 2L).inOrder()
+        assertThat(attempt.transcript.value.spokenSequence).isNull()
+
+        events.receivedToDevice(captionProgress(id, 2))
+        assertThat(attempt.transcript.value.spokenSequence).isNull()
+        events.receivedToDevice(captionProgress(id, 1))
+        assertThat(attempt.transcript.value).isEqualTo(AssistantVoiceTranscript(captions, 1L))
+
+        events.receivedToDevice(captionProgress(id, 3))
+        assertThat(attempt.transcript.value.spokenSequence).isEqualTo(1L)
+        events.receivedToDevice(caption(id, 3, "assistant", "The next visible sentence."))
+        assertThat(attempt.transcript.value.spokenSequence).isEqualTo(3L)
+        events.receivedToDevice(captionProgress(id, 1))
+        assertThat(attempt.transcript.value.spokenSequence).isEqualTo(3L)
+    }
+
+    @Test
+    fun `a caption handoff cannot cross the offered talk session or answering device`() {
+        val attempt = checkNotNull(events.begin(ROOM, PEER))
+        val id = requestId()
+        val ready = reply(id, offersCaptions = true, offersTalk = "caption-session")
+        events.received(ROOM, MEMBER_TYPE, listOf(ready))
+        events.receivedToDevice(caption(id, 1, "assistant", "A visible sentence."))
+        val valid = captionProgress(id, 1)
+        listOf(
+            captionProgress(id, 1, session = "old-session"),
+            captionProgress("old-request", 1),
+            valid.copy(encryption = valid.encryption.copy(senderDeviceId = "OTHERDEVICE")),
+            valid.copy(encryption = valid.encryption.copy(senderConfirmed = false)),
+        ).forEach(events::receivedToDevice)
+        assertThat(attempt.transcript.value.spokenSequence).isNull()
+        assertThat(attempt.transcript.value.captions).hasSize(1)
+
+        events.receivedToDevice(valid)
+        assertThat(attempt.transcript.value.spokenSequence).isEqualTo(1L)
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true, offersTalk = "new-session")))
+        events.receivedToDevice(valid)
+        events.receivedToDevice(captionProgress(id, 1, session = "new-session"))
+        assertThat(attempt.transcript.value.spokenSequence).isNull()
+        assertThat(attempt.transcript.value.captions).hasSize(1)
+        events.receivedToDevice(caption(id, 2, "assistant", "Text from the new Talk session."))
+        events.receivedToDevice(captionProgress(id, 2, session = "new-session"))
+        assertThat(attempt.transcript.value.spokenSequence).isEqualTo(2L)
     }
 
     @Test
@@ -165,7 +228,7 @@ class AssistantRtcStateEventsTest {
             caption("prior-request", 1, "assistant", text),
             caption(id, 1, "assistant", text, room = OTHER_ROOM),
         ).forEach(events::receivedToDevice)
-        assertThat(attempt.captions.value).isEmpty()
+        assertThat(attempt.transcript.value.captions).isEmpty()
     }
 
     @Test
@@ -175,15 +238,15 @@ class AssistantRtcStateEventsTest {
         events.received(ROOM, MEMBER_TYPE, listOf(reply(id)))
         events.receivedToDevice(caption(id, 1, "assistant", "Hello"))
         assertThat(attempt.readyPeers.value).isNotEmpty()
-        assertThat(attempt.captions.value).isEmpty()
+        assertThat(attempt.transcript.value.captions).isEmpty()
 
         events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true)))
-        assertThat(attempt.captions.value).isEmpty()
+        assertThat(attempt.transcript.value.captions).isEmpty()
         events.receivedToDevice(caption(id, 2, "assistant", "Text offered"))
-        assertThat(attempt.captions.value).hasSize(1)
+        assertThat(attempt.transcript.value.captions).hasSize(1)
         events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = false)))
         assertThat(attempt.readyPeers.value).isNotEmpty()
-        assertThat(attempt.captions.value).isEmpty()
+        assertThat(attempt.transcript.value.captions).isEmpty()
     }
 
     @Test
@@ -317,6 +380,22 @@ class AssistantRtcStateEventsTest {
         sender = PEER,
         eventType = ASSISTANT_MEDIA_EVENT_TYPE,
         contentJson = JsonObject(request + ("type" to JsonPrimitive("applied"))).toString(),
+        encryption = FfiEventEncryption(encrypted = true, senderDeviceId = PEER_DEVICE, senderConfirmed = true),
+    )
+
+    private fun captionProgress(request: String, sequence: Long, session: String = "caption-session") = FfiToDeviceMessageIn(
+        sender = PEER,
+        eventType = ASSISTANT_MEDIA_EVENT_TYPE,
+        contentJson = buildJsonObject {
+            put("version", 1)
+            put("room_id", ROOM)
+            put("request_id", request)
+            put("talk_session_id", session)
+            put("type", "caption_progress")
+            put("direction", "output")
+            put("medium", "audio")
+            put("caption_seq", sequence)
+        }.toString(),
         encryption = FfiEventEncryption(encrypted = true, senderDeviceId = PEER_DEVICE, senderConfirmed = true),
     )
 

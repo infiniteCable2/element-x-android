@@ -80,8 +80,6 @@
     <string name="screen_network_settings_go_e">go-e-Wallbox</string>
     <string name="screen_assistant_go_e_stop_prompt">Ladevorgang an der go-e-Wallbox mit der Seriennummer %1$s stoppen?</string>
     <string name="screen_assistant_go_e_stop_confirm">Ladevorgang stoppen</string>
-    <string name="screen_network_settings_go_e_history">Ladehistorie freigeben</string>
-    <string name="screen_network_settings_go_e_history_description">Abgeschlossene Ladevorgänge über den Exportdienst von go-e abrufen.</string>
     <string name="screen_network_settings_go_e_stop">Anfragen zum Ladestopp zulassen</string>
     <string name="screen_network_settings_go_e_stop_description">Jeden Ladestopp im sichtbaren Assistentenfenster bei entsperrtem Telefon bestätigen.</string>
     <string name="screen_network_settings_wifi_with_band">%1$s · %2$s</string>

@@ -50,7 +50,9 @@ class GoEChargerToolModule @Inject constructor(
         deviceDefinition(
             GoEChargeOperations.HISTORY_COMMAND,
             "Read a page of completed charging sessions for an explicitly approved go-e device.",
+            legacyGroup = true,
             history = true,
+            selectionCommand = AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
         ),
         deviceDefinition(
             GoEChargeOperations.STOP_COMMAND,
@@ -69,7 +71,7 @@ class GoEChargerToolModule @Inject constructor(
     ): AndroidToolResult {
         val legacy = command == AndroidToolCapabilities.NETWORK_DEVICE_READ
         val history = command == GoEChargeOperations.HISTORY_COMMAND
-        val requiresExplicitGrant = history || command == GoEChargeOperations.STOP_COMMAND
+        val definition = definitions.firstOrNull { it.command == command } ?: return invalidParams()
         val historyRequest = try {
             if (history) GoEChargeOperations.parseHistoryRequest(params.primitiveFields()) else null
         } catch (_: IllegalArgumentException) {
@@ -88,15 +90,15 @@ class GoEChargerToolModule @Inject constructor(
         val selections = preferences.getAssistantChatFlow()
         val chat = selections.first()
             ?: return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
-        if (!chat.voiceEnabled || !chat.networkNodeEnabled || AndroidToolCapabilities.NETWORK !in chat.toolCapabilities) {
+        fun granted(values: Set<String>) = AndroidToolCapabilities.allows(capability, definition, values)
+        if (!chat.voiceEnabled || !chat.networkNodeEnabled || !granted(chat.toolCapabilities)) {
             return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
         }
         val serial = requested ?: chat.goEChargerSerials.singleOrNull()
         if (serial == null || validGoESerial(serial) != serial) return goEFailure(AndroidToolResult.Reason.GO_E_TARGET_REQUIRED)
         if (serial !in chat.goEChargerSerials) return goEFailure(AndroidToolResult.Reason.GO_E_DEVICE_NOT_APPROVED)
         fun hasDeviceGrant(selection: AssistantChat?) = selection?.hasSameTargetAs(chat) == true && selection.voiceEnabled &&
-            selection.networkNodeEnabled && AndroidToolCapabilities.NETWORK in selection.toolCapabilities &&
-            (!requiresExplicitGrant || command in selection.toolCapabilities) &&
+            selection.networkNodeEnabled && granted(selection.toolCapabilities) &&
             serial in selection.goEChargerSerials && (!legacy || selection.goEChargerSerials.size == 1)
         if (!hasDeviceGrant(chat)) return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
         val connection = network.wifi.current()
@@ -106,7 +108,7 @@ class GoEChargerToolModule @Inject constructor(
         val link = GoEChargerNetwork.Binding(serial, connection)
         fun isConfigured(selection: AssistantChat?) = hasDeviceGrant(selection) && accessPoint.key in selection?.approvedWifiAccessPoints.orEmpty()
         suspend fun revocation(): AndroidToolResult.Failure? {
-            if (AndroidToolCapabilities.NETWORK !in grants() || !isConfigured(selections.first())) {
+            if (!granted(grants()) || !isConfigured(selections.first())) {
                 return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
             }
             return if (network.isCurrent(link)) null else network.availabilityFailure() ?: goEFailure(AndroidToolResult.Reason.GO_E_WIFI_CHANGED)
@@ -150,7 +152,13 @@ class GoEChargerToolModule @Inject constructor(
     )
 }
 
-private fun deviceDefinition(command: String, description: String, legacyGroup: Boolean = false, history: Boolean = false) = AndroidToolDefinition(
+private fun deviceDefinition(
+    command: String,
+    description: String,
+    legacyGroup: Boolean = false,
+    history: Boolean = false,
+    selectionCommand: String? = null,
+) = AndroidToolDefinition(
     command,
     description,
     buildJsonObject {
@@ -176,6 +184,7 @@ private fun deviceDefinition(command: String, description: String, legacyGroup: 
         })
     },
     enabledWithLegacyGroup = legacyGroup,
+    selectionCommand = selectionCommand,
 )
 
 private fun integerRange(minimum: Long, maximum: Long) = buildJsonObject {

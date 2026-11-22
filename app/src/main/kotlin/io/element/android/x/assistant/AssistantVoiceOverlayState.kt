@@ -15,6 +15,7 @@ internal class AssistantVoiceOverlayState {
         val attemptId: String? = null,
         val voice: AssistantVoiceState = AssistantVoiceState(),
         val captions: List<AssistantVoiceCaption> = emptyList(),
+        val spokenCaptionSequence: Long? = null,
     )
 
     private val mutablePresentation = MutableStateFlow(Presentation())

@@ -80,8 +80,6 @@
     <string name="screen_network_settings_go_e">go-e Charger</string>
     <string name="screen_assistant_go_e_stop_prompt">Stop charging on the go-e Charger with serial number %1$s?</string>
     <string name="screen_assistant_go_e_stop_confirm">Stop charging</string>
-    <string name="screen_network_settings_go_e_history">Allow charging history</string>
-    <string name="screen_network_settings_go_e_history_description">Fetch completed charging sessions through the go-e export service.</string>
     <string name="screen_network_settings_go_e_stop">Allow requests to stop charging</string>
     <string name="screen_network_settings_go_e_stop_description">Confirm each stop in the visible assistant window while the phone is unlocked.</string>
     <string name="screen_network_settings_wifi_with_band">%1$s · %2$s</string>

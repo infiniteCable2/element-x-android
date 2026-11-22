@@ -160,7 +160,7 @@ class AssistantVoiceController(
     internal fun hangUp(attemptId: String, phase: AssistantVoicePhase = AssistantVoicePhase.Ended) {
         if (activeAttempt.value != attemptId) return
         overlay.update(attemptId) {
-            it.copy(voice = AssistantVoiceState(phase, assistantName = it.voice.assistantName), captions = emptyList())
+            it.copy(voice = AssistantVoiceState(phase, assistantName = it.voice.assistantName), captions = emptyList(), spokenCaptionSequence = null)
         }
         mutableAttempt.value = null
         if (preparedAttempt?.id == attemptId) preparedAttempt = null else callJob?.cancel()
@@ -263,8 +263,10 @@ class AssistantVoiceController(
                 call.followAssistantAudioRoute(roomId)
             }
             val captionJob = scope.launch(Dispatchers.Main.immediate) {
-                if (!restricted) attempt.captions.collect { captions ->
-                    if (activeAttempt.value == attemptId) overlay.update(attemptId) { it.copy(captions = captions) }
+                if (!restricted) attempt.transcript.collect { transcript ->
+                    if (activeAttempt.value == attemptId) {
+                        overlay.update(attemptId) { it.copy(captions = transcript.captions, spokenCaptionSequence = transcript.spokenSequence) }
+                    }
                 }
             }
             val speechTimeoutJob = scope.launch(Dispatchers.Main.immediate) {
@@ -348,7 +350,7 @@ class AssistantVoiceController(
             audioToggleJob?.cancel()
             voiceAttempt = null
             attempt.close()
-            overlay.update(attemptId) { it.copy(captions = emptyList()) }
+            overlay.update(attemptId) { it.copy(captions = emptyList(), spokenCaptionSequence = null) }
             val snapshot = call.state.value
             if (snapshot == null || snapshot.callData === callData) {
                 call.setMaximized(false)
