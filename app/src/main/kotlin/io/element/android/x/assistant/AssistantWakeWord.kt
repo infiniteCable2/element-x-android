@@ -110,7 +110,7 @@ internal object AssistantWakeWord {
             val handle = AssistantWakeWordNative.open(input.absolutePath)
             check(handle != 0L)
             try {
-                return capture(handle, canContinue)
+                return capture(context, handle, canContinue)
             } finally {
                 AssistantWakeWordNative.close(handle)
             }
@@ -119,12 +119,16 @@ internal object AssistantWakeWord {
         }
     }
 
-    private suspend fun capture(handle: Long, canContinue: suspend () -> Boolean): Boolean {
+    private suspend fun capture(context: Context, handle: Long, canContinue: suspend () -> Boolean): Boolean {
         val rate = 16_000
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minimum = AudioRecord.getMinBufferSize(rate, channel, encoding)
         check(minimum > 0)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            mutableStatus.value = Status.Unavailable
+            return false
+        }
         val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, channel, encoding, maxOf(minimum, 2_560))
         try {
             check(recorder.state == AudioRecord.STATE_INITIALIZED)
