@@ -73,7 +73,7 @@ class ToolboxCalendars(@ApplicationContext private val context: Context, private
 class CalendarReadToolModule @Inject constructor(private val calendars: ToolboxCalendars, private val targets: AndroidToolTargets) : AndroidToolModule {
     override val capability = AndroidToolCapabilities.CALENDAR
     override val definitions = listOf(AndroidToolDefinition(
-        "calendar.events.list", "Read occurrences in calendars individually selected by the user. The range uses milliseconds since the Unix epoch.",
+        "calendar.events.list", "Approved events (Unix ms)",
         parameterSchema(mapOf("startMs" to integerSchema(1, MAX_CALENDAR_TIME), "endMs" to integerSchema(1, MAX_CALENDAR_TIME),
             "limit" to integerSchema(1, 40)), "startMs", "endMs"),
     ))

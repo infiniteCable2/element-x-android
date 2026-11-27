@@ -66,7 +66,7 @@ class AppNotificationToolModule @Inject constructor(
 ) : AndroidToolModule {
     override val capability = AndroidToolCapabilities.NOTIFICATIONS
     override val definitions = listOf(AndroidToolDefinition(
-        "android.notifications.read", "Read active notifications from one approved app.",
+        "android.notifications.read", "Approved app notifications",
         parameterSchema(mapOf("app" to appAliasSchema, "limit" to integerSchema(1, 8))), requiresTargetApp = true,
     ))
     override fun isAvailable(launcher: AndroidToolLauncher) = true

@@ -25,8 +25,7 @@ class MapsNavigationStatusToolModule(private val status: MapsNavigationStatus) :
     override val definitions = listOf(
         AndroidToolDefinition(
             capability,
-            "Report the Maps notification. navigationActive is true when observed, false after a successful check with none, or null when unknown. " +
-                "Progress is reported bar data in metres. Stops and remaining distance are unknown.",
+            "Nav true/false/null; bar metres only",
             buildJsonObject {
                 put("type", "object")
                 put("additionalProperties", false)

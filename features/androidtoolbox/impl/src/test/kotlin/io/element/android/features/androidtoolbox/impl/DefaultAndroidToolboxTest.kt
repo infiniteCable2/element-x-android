@@ -7,13 +7,18 @@ package io.element.android.features.androidtoolbox.impl
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
+import io.element.android.features.androidtoolbox.api.AndroidToolDefinition
+import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
+import io.element.android.features.androidtoolbox.api.AndroidToolModule
 import io.element.android.features.androidtoolbox.api.AndroidToolResult
+import io.element.android.features.androidtoolbox.api.AndroidToolSession
 import io.element.android.features.androidtoolbox.test.RecordingAndroidToolLauncher
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Test
 
@@ -29,6 +34,47 @@ class DefaultAndroidToolboxTest {
         assertThat(toolbox.catalog(launcher, grants).map { it.command }).containsExactly("maps.search", "maps.directions", "maps.navigate")
         launcher.availablePackages.clear()
         assertThat(toolbox.catalog(launcher, grants)).isEmpty()
+    }
+
+    @Test
+    fun `standalone scope reads only opted in headless tools and explains unavailable location without reading it`() = runTest {
+        val reads = mutableListOf<String>()
+        fun module(capability: String, vararg commands: String) = object : AndroidToolModule {
+            override val capability = capability
+            override val definitions = commands.map { AndroidToolDefinition(it, "Sample", JsonObject(emptyMap())) }
+            override fun isAvailable(launcher: AndroidToolLauncher) = true
+            override suspend fun execute(
+                command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>,
+            ): AndroidToolResult {
+                reads.add(command)
+                return AndroidToolResult.Success(JsonObject(emptyMap()))
+            }
+        }
+        val status = "device.status"
+        val location = "location.get"
+        val read = AndroidToolCapabilities.NETWORK_DEVICE_READ_V2
+        val stop = AndroidToolCapabilities.NETWORK_DEVICE_STOP
+        val modules = setOf(
+            module(AndroidToolCapabilities.DEVICE, status),
+            module(AndroidToolCapabilities.LOCATION, location),
+            module(AndroidToolCapabilities.NETWORK, read, stop),
+            GoogleMapsToolModule(),
+        )
+        var activeGrants = modules.map { it.capability }.toSet() + setOf(status, location, read, stop)
+        val toolbox = DefaultAndroidToolbox(modules, testCoroutineDispatchers())
+        val background = StandaloneAndroidToolLauncher
+        val session = AndroidToolSession(toolbox, background, background.advertisedCommands) { activeGrants }
+        val params = JsonObject(emptyMap())
+        assertThat(session.catalog().map { it.command }).containsExactly(status, location, read)
+        assertThat(session.execute("status", status, params)).isInstanceOf(AndroidToolResult.Success::class.java)
+        assertThat(session.execute("read", read, params)).isInstanceOf(AndroidToolResult.Success::class.java)
+        assertThat(session.execute("location", location, params).reason()).isEqualTo(AndroidToolResult.Reason.PERMISSION_REQUIRED)
+        assertThat(session.execute("stop", stop, params).reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        assertThat(session.execute("maps", "maps.search", query).reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        assertThat(background.isInteractive()).isFalse()
+        activeGrants = activeGrants - AndroidToolCapabilities.NETWORK
+        assertThat(session.execute("revoked", read, params).reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        assertThat(reads).containsExactly(status, read).inOrder()
     }
 
     @Test

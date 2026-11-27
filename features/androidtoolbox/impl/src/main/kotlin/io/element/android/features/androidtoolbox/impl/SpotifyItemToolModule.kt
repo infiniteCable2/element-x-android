@@ -24,7 +24,7 @@ import kotlinx.serialization.json.put
 class SpotifyItemToolModule @Inject constructor(private val targets: AndroidToolTargets) : AndroidToolModule {
     override val capability = AndroidToolCapabilities.MEDIA
     override val definitions = listOf(AndroidToolDefinition(
-        "media.item.open", "Open a known Spotify track or playlist in the approved app. The result confirms handoff only.",
+        "media.item.open", "Spotify handoff",
         parameterSchema(mapOf("app" to appAliasSchema, "uri" to buildJsonObject { put("type", "string"); put("maxLength", 256) }), "uri"),
         requiresTargetApp = true,
     ))

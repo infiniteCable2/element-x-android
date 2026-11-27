@@ -97,6 +97,7 @@ internal fun AssistantVoiceBar(
     onToggleAudioOutput: (() -> Unit)? = null,
     spokenCaptionSequence: Long? = null,
     confirmation: (@Composable () -> Unit)? = null,
+    toolboxReadOnly: Boolean = false,
 ) {
     val phase = state.phase
     val callActive = phase.isOngoing
@@ -141,6 +142,14 @@ internal fun AssistantVoiceBar(
                 onToggleAudioOutput = onToggleAudioOutput,
             )
             if (!lockscreen && callActive) confirmation?.invoke()
+            if (toolboxReadOnly && callActive) {
+                Text(
+                    text = stringResource(R.string.screen_assistant_toolbox_read_only_call),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                    color = ElementTheme.colors.textSecondary,
+                    style = ElementTheme.typography.fontBodySmRegular,
+                )
+            }
             if (!compact && !lockscreen && callActive && transcriptHeight > 0.dp &&
                 (captions.isNotEmpty() || state.inputOutcome != null || state.isProcessingSpeech)
             ) {

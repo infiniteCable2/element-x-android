@@ -12,9 +12,12 @@ import io.element.android.appnav.session.FIRST_RESTART_DELAY
 import io.element.android.appnav.session.RESTART_BACKOFF_DELAYS
 import io.element.android.appnav.session.RESTART_BACKOFF_RESET_DELAY
 import io.element.android.appnav.session.SyncOrchestrator
+import io.element.android.appnav.session.ToolboxSyncRequest
 import io.element.android.features.networkmonitor.api.NetworkStatus
 import io.element.android.features.networkmonitor.test.FakeNetworkMonitor
 import io.element.android.libraries.matrix.api.sync.SyncState
+import io.element.android.libraries.matrix.test.A_SESSION_ID
+import io.element.android.libraries.matrix.test.A_SESSION_ID_2
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.sync.FakeSyncService
 import io.element.android.services.analytics.test.FakeAnalyticsService
@@ -524,6 +527,47 @@ class SyncOrchestratorTest {
     }
 
     @Test
+    fun `toolbox keeps sync running only for its own account and allows it to stop on release`() = runTest {
+        val toolboxSyncRequest = ToolboxSyncRequest().apply { update(A_SESSION_ID) }
+        val ownerStop = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        val otherStop = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        val foreground = FakeAppForegroundStateService(initialForegroundValue = false)
+        for ((sessionId, recorder) in listOf(A_SESSION_ID to ownerStop, A_SESSION_ID_2 to otherStop)) {
+            val syncService = FakeSyncService(initialSyncState = SyncState.Running).apply { stopSyncLambda = recorder }
+            createSyncOrchestrator(
+                matrixClient = FakeMatrixClient(sessionId = sessionId, syncService = syncService),
+                appForegroundStateService = foreground,
+                toolboxSyncRequest = toolboxSyncRequest,
+            ).observeStates()
+        }
+        advanceTimeBy(5.seconds)
+        ownerStop.assertions().isNeverCalled()
+        otherStop.assertions().isCalledOnce()
+        toolboxSyncRequest.update(null)
+        advanceTimeBy(5.seconds)
+        ownerStop.assertions().isCalledOnce()
+    }
+
+    @Test
+    fun `toolbox sync restarts in background once the network returns`() = runTest {
+        val restart = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
+        val syncService = FakeSyncService(initialSyncState = SyncState.Error).apply { startSyncLambda = restart }
+        val network = FakeNetworkMonitor(initialStatus = NetworkStatus.Disconnected)
+        val toolboxSyncRequest = ToolboxSyncRequest().apply { update(A_SESSION_ID) }
+        createSyncOrchestrator(
+            matrixClient = FakeMatrixClient(sessionId = A_SESSION_ID, syncService = syncService),
+            networkMonitor = network,
+            appForegroundStateService = FakeAppForegroundStateService(initialForegroundValue = false),
+            toolboxSyncRequest = toolboxSyncRequest,
+        ).observeStates()
+        advanceTimeBy(5.seconds)
+        restart.assertions().isNeverCalled()
+        network.connectivity.value = NetworkStatus.Connected
+        advanceTimeBy(FIRST_RESTART_DELAY + 500.milliseconds)
+        restart.assertions().isCalledOnce()
+    }
+
+    @Test
     fun `when the sync service is in error but there is no network, it is not restarted`() = runTest {
         val startSyncRecorder = lambdaRecorder<Result<Unit>> { Result.success(Unit) }
         val syncService = FakeSyncService(initialSyncState = SyncState.Error).apply {
@@ -546,6 +590,7 @@ class SyncOrchestratorTest {
         matrixClient: FakeMatrixClient = FakeMatrixClient(),
         networkMonitor: FakeNetworkMonitor = FakeNetworkMonitor(),
         appForegroundStateService: FakeAppForegroundStateService = FakeAppForegroundStateService(),
+        toolboxSyncRequest: ToolboxSyncRequest = ToolboxSyncRequest(),
     ) = SyncOrchestrator(
         matrixClient = matrixClient,
         sessionCoroutineScope = backgroundScope,
@@ -553,5 +598,6 @@ class SyncOrchestratorTest {
         appForegroundStateService = appForegroundStateService,
         dispatchers = testCoroutineDispatchers(),
         analyticsService = FakeAnalyticsService(),
+        toolboxSyncRequest = toolboxSyncRequest,
     )
 }

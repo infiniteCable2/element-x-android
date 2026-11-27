@@ -120,6 +120,12 @@
     <string name="screen_assistant_toolbox_connection_connected">Toolbox verbunden</string>
     <string name="screen_assistant_toolbox_connection_rejected">Das Gateway hat den letzten Verbindungsversuch abgelehnt.</string>
     <string name="screen_assistant_toolbox_connection_timeout">Der letzte Verbindungsversuch hat zu lange gedauert.</string>
+    <string name="screen_assistant_toolbox_standalone">Außerhalb von Anrufen verbinden</string>
+    <string name="screen_assistant_toolbox_standalone_description">Gerätestatus und freigegebene Wallboxen auslesen. Die Verbindung pausiert während eines Anrufs und wird danach fortgesetzt, solange sie aktiviert ist. Standort und App-Aktionen brauchen den Anrufmodus.</string>
+    <string name="screen_assistant_toolbox_standalone_notification">Toolbox-Verbindung außerhalb von Anrufen</string>
+    <string name="screen_assistant_toolbox_standalone_stop">Verbindung trennen</string>
+    <string name="screen_assistant_toolbox_standalone_failed">Android Toolbox konnte außerhalb von Anrufen nicht gestartet werden.</string>
+    <string name="screen_assistant_toolbox_read_only_call">Android Toolbox in diesem Anruf nur für Lesezugriffe</string>
     <string name="screen_assistant_toolbox_connection_failed">Die Toolbox-Verbindung konnte nicht aufgebaut werden oder wurde unterbrochen.</string>
     <string name="screen_room_details_node_description">Trage die Gerätekennung und den einmaligen Einrichtungscode von deinem Assistenten-Administrator ein. Dafür ist ein persönlich verifizierter, verschlüsselter Einzelchat nötig. Den App-Zugriff erlaubst du separat darunter.</string>
     <string name="screen_room_details_node_device">Gerätekennung des Assistenten</string>

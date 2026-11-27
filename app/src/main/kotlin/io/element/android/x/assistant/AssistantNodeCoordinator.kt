@@ -9,6 +9,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.element.android.appnav.session.ToolboxSyncRequest
 import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolSession
@@ -24,6 +25,7 @@ import io.element.android.features.androidtoolbox.api.OpenClawNodeConnection
 import io.element.android.features.androidtoolbox.api.OpenClawNodeSetup
 import io.element.android.features.androidtoolbox.api.OpenClawNodeTools
 import io.element.android.features.androidtoolbox.impl.ApprovedWifiAccess
+import io.element.android.features.androidtoolbox.impl.StandaloneAndroidToolLauncher
 import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -33,28 +35,37 @@ import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFact
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceMessage
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
+import io.element.android.libraries.matrix.api.exception.isNetworkError
+import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.x.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
 /** One exact verified Matrix peer plus one native node grant. Pairing never grants foreground app-control rights. */
@@ -72,10 +83,33 @@ class AssistantNodeCoordinator(
     private val surface: AssistantToolSurface,
     private val clock: AssistantNodeClock,
     private val wifi: ApprovedWifiAccess,
+    private val toolboxSyncRequest: ToolboxSyncRequest,
 ) : AssistantNodePairing {
     private val active = Mutex()
     private val pairingRevision = MutableStateFlow(0L)
     private val liveStatus = MutableStateFlow<LiveStatus?>(null)
+    private val standaloneTarget = MutableStateFlow<Pair<String, String>?>(null)
+    private val admission = Any()
+    private val callRequests = MutableStateFlow(0)
+    private var standaloneRequest: StandaloneRequest? = null
+    // Turning off the service does not turn off the gateway's cross-channel setting.
+    private var foregroundScopeBinding: OpenClawNodeBinding? = null
+
+    private class StandaloneRequest(val binding: OpenClawNodeBinding) {
+        var link: Job? = null
+        var pausedLink: Job? = null
+        var callScopeConfirmed: Boolean? = null
+        // Accessed only by the current transport owner under active.
+        val pendingCloses = ArrayDeque<String>()
+    }
+
+    private class ForegroundScopeUnconfirmed : IllegalStateException()
+    private class TransportInterrupted(cause: Throwable? = null) : IOException(cause)
+    private enum class SessionEnd { Terminal, TransportInterrupted }
+
+    internal fun observeStandalone(chat: AssistantChat) = standaloneTarget.map {
+        it == (chat.sessionId.value to chat.roomId.value)
+    }
 
     internal fun observeStatus(chat: AssistantChat) = combine(
         pairingRevision.map { bindings.load() },
@@ -120,8 +154,134 @@ class AssistantNodeCoordinator(
         sessionId: String,
         roomId: String,
         lockscreenNavigationOnly: Boolean = false,
+        onReadOnlyLink: () -> Unit = {},
         isInvocationCurrent: (String, String) -> Boolean,
     ) {
+        var readLink: Job? = null
+        var previousBinding: OpenClawNodeBinding? = null
+        var requireCallScope = false
+        var pendingCloses: ArrayDeque<String>? = null
+        val admitted = synchronized(admission) {
+            val reader = standaloneRequest
+            if (reader?.link != null &&
+                (reader.callScopeConfirmed == false || reader.binding.sessionId != sessionId || reader.binding.roomId != roomId)
+            ) {
+                false
+            } else {
+                callRequests.value++
+                requireCallScope = foregroundScopeBinding?.let { it.sessionId == sessionId && it.roomId == roomId } == true
+                if (reader != null && reader.binding.sessionId == sessionId && reader.binding.roomId == roomId) {
+                    readLink = reader.link
+                    previousBinding = reader.binding
+                    reader.pausedLink = readLink
+                    pendingCloses = reader.pendingCloses
+                }
+                true
+            }
+        }
+        if (!admitted) {
+            onReadOnlyLink()
+            return
+        }
+        try {
+            readLink?.cancel()
+            runSession(
+                sessionId,
+                roomId,
+                lockscreenNavigationOnly = lockscreenNavigationOnly,
+                expectedBinding = previousBinding,
+                requireCallScope = requireCallScope,
+                pendingCloses = pendingCloses,
+                onCallScopeUnavailable = onReadOnlyLink,
+                isInvocationCurrent = isInvocationCurrent,
+            )
+        } finally {
+            synchronized(admission) { callRequests.value-- }
+        }
+    }
+
+    internal suspend fun runStandalone(sessionId: String, roomId: String) = coroutineScope {
+        val owner = currentCoroutineContext().job
+        val saved = bindings.load().getOrNull()?.takeIf { it.sessionId == sessionId && it.roomId == roomId } ?: return@coroutineScope
+        if (peers.resolve(sessionId, roomId, saved.peerDeviceId)?.second != saved) return@coroutineScope
+        val request = StandaloneRequest(saved)
+        synchronized(admission) {
+            if (standaloneRequest != null) return@coroutineScope
+            standaloneRequest = request
+            standaloneTarget.value = sessionId to roomId
+            foregroundScopeBinding = saved
+            toolboxSyncRequest.update(SessionId(sessionId))
+        }
+        try {
+            var retryCount = 0
+            while (owner.isActive) {
+                callRequests.first { it == 0 }
+                var end: SessionEnd? = null
+                var connectedAtMs: Long? = null
+                val link = launch(start = CoroutineStart.LAZY) {
+                    end = runSession(
+                        sessionId,
+                        roomId,
+                        standalone = true,
+                        expectedBinding = saved,
+                        recoveringTransport = retryCount > 0,
+                        pendingCloses = request.pendingCloses,
+                        onCallScope = { confirmed ->
+                            connectedAtMs = clock.elapsedRealtimeMs()
+                            synchronized(admission) { request.callScopeConfirmed = confirmed }
+                        },
+                    ) { _, _ -> owner.isActive }
+                }
+                val admitted = synchronized(admission) {
+                    if (callRequests.value != 0) false else {
+                        request.callScopeConfirmed = null
+                        request.link = link
+                        true
+                    }
+                }
+                if (!admitted) {
+                    link.cancel()
+                    continue
+                }
+                link.start()
+                link.join()
+                val pausedByCall = synchronized(admission) {
+                    request.link = null
+                    (request.pausedLink === link).also { request.pausedLink = null }
+                }
+                when (end) {
+                    SessionEnd.Terminal -> break
+                    SessionEnd.TransportInterrupted -> {
+                        if (connectedAtMs?.let { clock.elapsedRealtimeMs() - it >= STABLE_LINK.inWholeMilliseconds } == true) retryCount = 0
+                        val backoff = TRANSPORT_RETRY_DELAYS.getOrNull(retryCount) ?: break
+                        retryCount++
+                        delay(backoff)
+                    }
+                    null -> if (!pausedByCall) break
+                }
+            }
+        } finally {
+            synchronized(admission) {
+                standaloneRequest = null
+                standaloneTarget.value = null
+                toolboxSyncRequest.update(null)
+            }
+        }
+    }
+
+    private suspend fun runSession(
+        sessionId: String,
+        roomId: String,
+        lockscreenNavigationOnly: Boolean = false,
+        standalone: Boolean = false,
+        expectedBinding: OpenClawNodeBinding? = null,
+        requireCallScope: Boolean = false,
+        recoveringTransport: Boolean = false,
+        pendingCloses: ArrayDeque<String>? = null,
+        onCallScope: (Boolean) -> Unit = {},
+        onCallScopeUnavailable: () -> Unit = {},
+        isInvocationCurrent: (String, String) -> Boolean,
+    ): SessionEnd {
         // A quick redial can be ready while the previous Node sends its bounded close.
         active.lock()
         var binding: OpenClawNodeBinding? = null
@@ -135,9 +295,11 @@ class AssistantNodeCoordinator(
             }
         }
         try {
-            val selected = bindings.load().getOrThrow()?.takeIf { it.sessionId == sessionId && it.roomId == roomId } ?: return
+            val selected = bindings.load().getOrThrow()?.takeIf {
+                it.sessionId == sessionId && it.roomId == roomId && (expectedBinding == null || expectedBinding == it)
+            } ?: return SessionEnd.Terminal
             binding = selected
-            if (!isInvocationCurrent(selected.peerUserId, selected.peerDeviceId)) return
+            if (!isInvocationCurrent(selected.peerUserId, selected.peerDeviceId)) return SessionEnd.Terminal
             val previousFailure = liveStatus.value?.takeIf { it.binding == selected }?.status?.lastFailure
             setStatus(selected, AssistantToolboxStatus.Connection.Connecting, previousFailure)
             while (isInvocationCurrent(selected.peerUserId, selected.peerDeviceId)) {
@@ -148,8 +310,15 @@ class AssistantNodeCoordinator(
                         surface.launcher,
                         pairingOnly = false,
                         lockscreenNavigationOnly = lockscreenNavigationOnly,
+                        standalone = standalone,
+                        requireCallScope = requireCallScope,
+                        recoveringTransport = recoveringTransport,
+                        pendingCloses = pendingCloses,
                         useWifiObservation = ::useWifiObservation,
-                        onReady = { setStatus(selected, AssistantToolboxStatus.Connection.Connected) },
+                        onReady = { confirmed ->
+                            onCallScope(confirmed)
+                            setStatus(selected, AssistantToolboxStatus.Connection.Connected)
+                        },
                     ) {
                         isInvocationCurrent(selected.peerUserId, selected.peerDeviceId)
                     }
@@ -165,15 +334,17 @@ class AssistantNodeCoordinator(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            if (error is ForegroundScopeUnconfirmed) onCallScopeUnavailable()
             // Toolbox failure does not end a healthy voice call or invent a Talk status.
             binding?.takeIf { isInvocationCurrent(it.peerUserId, it.peerDeviceId) }?.let {
-                val failure = if (error is OpenClawNodeConnection.ConnectionRejected) {
-                    AssistantToolboxStatus.Failure.Rejected
-                } else {
-                    AssistantToolboxStatus.Failure.Unavailable
+                val failure = when (error) {
+                    is OpenClawNodeConnection.ConnectionRejected -> AssistantToolboxStatus.Failure.Rejected
+                    is OpenClawNodeConnection.CatalogUpdateTimedOut -> AssistantToolboxStatus.Failure.TimedOut
+                    else -> AssistantToolboxStatus.Failure.Unavailable
                 }
                 setStatus(it, AssistantToolboxStatus.Connection.Idle, failure)
             }
+            if (standalone && error is TransportInterrupted) return SessionEnd.TransportInterrupted
         } finally {
             wifiObservation?.close()
             val live = liveStatus.value
@@ -182,6 +353,7 @@ class AssistantNodeCoordinator(
             }
             active.unlock()
         }
+        return SessionEnd.Terminal
     }
 
     private fun setStatus(binding: OpenClawNodeBinding, connection: AssistantToolboxStatus.Connection, failure: AssistantToolboxStatus.Failure? = null) {
@@ -194,24 +366,41 @@ class AssistantNodeCoordinator(
         launcher: AndroidToolLauncher,
         pairingOnly: Boolean,
         lockscreenNavigationOnly: Boolean = false,
+        standalone: Boolean = false,
+        requireCallScope: Boolean = false,
+        recoveringTransport: Boolean = false,
+        pendingCloses: ArrayDeque<String>? = null,
         useWifiObservation: (Boolean) -> Unit = {},
-        onReady: () -> Unit = {},
+        onReady: (Boolean) -> Unit = {},
         isInvocationCurrent: () -> Boolean,
     ) = coroutineScope {
         suspend fun selected() = peers.resolve(binding.sessionId, binding.roomId, binding.peerDeviceId)?.takeIf { it.second == binding }
         check(selected() != null && isInvocationCurrent())
         val client = clients.getOrRestore(SessionId(binding.sessionId)).getOrThrow()
+        if (standalone) check(!client.isShuttingDown)
+        val sync = if (standalone) client.syncService else null
+        fun syncOffline() = sync?.syncState?.value == SyncState.Offline
+        sync?.startSync()?.getOrElse { throw it.asTransportError(syncOffline()) }
         val room = client.getJoinedRoom(RoomId(binding.roomId)) ?: error("The assistant room is unavailable.")
         try {
             val peer = MatrixDevicePeer(UserId(binding.peerUserId), DeviceId(binding.peerDeviceId), requireVerified = true)
             val channel = channels.create(client, peer, setOf(MatrixNodeCarrier.EVENT_TYPE))
             suspend fun current() = selected() != null && isInvocationCurrent() && channel.isActive
             val carrier = MatrixNodeCarrier(binding.roomId, clock::elapsedRealtimeMs)
+            suspend fun send(content: String) {
+                channel.send(MatrixNodeCarrier.EVENT_TYPE, content).getOrElse {
+                    throw it.asTransportError(syncOffline() && channel.isActive)
+                }
+            }
             var executing = false
             var invokeDeadline: OpenClawInvokeDeadline? = null
             fun canHandoff() = executing && !pairingOnly && isInvocationCurrent() && channel.isActive && (invokeDeadline?.remainingMs() ?: 0) > 0
-            val executionLauncher = surface.forInvocation(lockscreenNavigationOnly, ::canHandoff)
-            val allowedCommands = if (lockscreenNavigationOnly) setOf("maps.navigate") else null
+            val executionLauncher = if (standalone) StandaloneAndroidToolLauncher else surface.forInvocation(lockscreenNavigationOnly, ::canHandoff)
+            val allowedCommands = when {
+                standalone -> StandaloneAndroidToolLauncher.advertisedCommands
+                lockscreenNavigationOnly -> setOf("maps.navigate")
+                else -> null
+            }
             // Catalog describes opted-in installed tools. Execution independently needs this live assistant attempt.
             val catalogSession = AndroidToolSession(toolbox, launcher, allowedCommands) {
                 val chat = selected()?.first
@@ -241,7 +430,8 @@ class AssistantNodeCoordinator(
                 tools = { id -> OpenClawNodeTools(id, executeSession, catalogSession) },
                 setup = setup,
                 isCurrent = ::current,
-                send = { frame -> channel.send(MatrixNodeCarrier.EVENT_TYPE, carrier.frame(frame)).getOrThrow() },
+                send = { frame -> send(carrier.frame(frame)) },
+                elapsedRealtimeMs = clock::elapsedRealtimeMs,
                 onPaired = {
                     if (setup != null) {
                         bindings.save(binding).getOrThrow()
@@ -255,9 +445,18 @@ class AssistantNodeCoordinator(
             val subscription = CoroutineScope(coroutineContext + Job())
             val incoming = channel.messages.produceIn(subscription)
             val connectionMessages = Mutex()
+            var callScopeConfirmed = false
             suspend fun receiveFrame() {
                 val frame = incoming.nextFrame(carrier)
                 connectionMessages.withLock {
+                    // Drain any queued frames without using a detached channel; its failure follows them.
+                    if (!channel.isActive) return@withLock
+                    if (connection.phase.value == OpenClawNodeConnection.Phase.AwaitingChallenge) {
+                        // The ordered carrier requires a challenge from the pinned peer as its first frame.
+                        val payload = frame.value["payload"] as? JsonObject
+                        callScopeConfirmed = payload?.get("matrixForegroundCallsOnly") == JsonPrimitive(true)
+                        if (requireCallScope && !callScopeConfirmed) throw ForegroundScopeUnconfirmed()
+                    }
                     invokeDeadline = frame.deadline
                     try {
                         connection.receive(frame.value, frame.deadline)
@@ -269,8 +468,9 @@ class AssistantNodeCoordinator(
             val watchdog = launch {
                 while (true) {
                     delay(1.seconds)
-                    check(current()) { "The assistant selection or verification changed." }
-                    connectionMessages.withLock { connection.refreshNetworkTool() }
+                    check(selected() != null && isInvocationCurrent()) { "The assistant selection or verification changed." }
+                    // The receive flow owns the reason for detachment, including verification loss.
+                    if (channel.isActive) connectionMessages.withLock { connection.refreshNetworkTool() }
                 }
             }
             val trust = launch {
@@ -281,17 +481,25 @@ class AssistantNodeCoordinator(
                 }
             }
             try {
-                withTimeout(90.seconds) {
-                    channel.awaitReady()
-                    check(current())
-                    channel.send(MatrixNodeCarrier.EVENT_TYPE, carrier.open()).getOrThrow()
-                    while (connection.phase.value != OpenClawNodeConnection.Phase.Ready) {
-                        receiveFrame()
+                try {
+                    withTimeout(if (recoveringTransport) 20.seconds else 90.seconds) {
+                        channel.awaitReady()
+                        check(current())
+                        // A lost receive channel may have left an old link registered with the gateway.
+                        pendingCloses?.forEach { send(it) }
+                        send(carrier.open())
+                        while (connection.phase.value != OpenClawNodeConnection.Phase.Ready) {
+                            receiveFrame()
+                        }
+                        pendingCloses?.clear()
                     }
+                } catch (error: TimeoutCancellationException) {
+                    if (recoveringTransport || syncOffline()) throw TransportInterrupted(error)
+                    throw error
                 }
                 executing = !pairingOnly
                 if (!pairingOnly) {
-                    onReady()
+                    onReady(callScopeConfirmed)
                     while (true) receiveFrame()
                 }
             } finally {
@@ -301,7 +509,13 @@ class AssistantNodeCoordinator(
                 try {
                     withContext(NonCancellable) {
                         connectionMessages.withLock { connection.close() }
-                        runCatching { withTimeout(3.seconds) { carrier.close()?.let { channel.send(MatrixNodeCarrier.EVENT_TYPE, it) } } }
+                        carrier.close()?.let { close ->
+                            pendingCloses?.let {
+                                if (it.size == MAX_PENDING_CLOSES) it.removeFirst()
+                                it.addLast(close)
+                            }
+                            runCatching { withTimeout(3.seconds) { channel.send(MatrixNodeCarrier.EVENT_TYPE, close) } }
+                        }
                     }
                 } finally {
                     subscription.cancel()
@@ -316,12 +530,27 @@ class AssistantNodeCoordinator(
         carrier: MatrixNodeCarrier,
     ): MatrixNodeCarrier.Incoming.Frame {
         while (true) {
-            when (val message = carrier.receive(receive().contentJson)) {
+            val received = receiveCatching()
+            val content = received.getOrNull()?.contentJson
+                ?: throw (received.exceptionOrNull()?.asTransportError() ?: TransportInterrupted())
+            when (val message = carrier.receive(content)) {
                 is MatrixNodeCarrier.Incoming.Frame -> return message
                 MatrixNodeCarrier.Incoming.Ignored -> Unit
                 else -> error("The verified native node link ended.")
             }
         }
+    }
+
+    private fun Throwable.asTransportError(offline: Boolean = false): Throwable = when {
+        this is CancellationException -> this
+        this is IOException || isNetworkError() || offline -> TransportInterrupted(this)
+        else -> this
+    }
+
+    private companion object {
+        val TRANSPORT_RETRY_DELAYS = listOf(2.seconds, 5.seconds)
+        val STABLE_LINK = 30.seconds
+        const val MAX_PENDING_CLOSES = 4
     }
 }
 

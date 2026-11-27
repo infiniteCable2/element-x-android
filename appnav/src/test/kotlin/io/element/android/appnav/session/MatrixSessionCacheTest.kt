@@ -176,6 +176,7 @@ class MatrixSessionCacheTest {
                     networkMonitor = FakeNetworkMonitor(),
                     dispatchers = dispatchers,
                     analyticsService = FakeAnalyticsService(),
+                    toolboxSyncRequest = ToolboxSyncRequest(),
                 )
             }
         }

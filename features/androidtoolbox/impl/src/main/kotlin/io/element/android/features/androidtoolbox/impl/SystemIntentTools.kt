@@ -190,13 +190,13 @@ private fun normaliseNumber(number: String?) = number?.replace(Regex("[ ()-]"), 
 private val intentActions = mapOf(
     Capabilities.CLOCK to listOf(
         IntentRoute(
-            "clock.alarm.set", "Submit an alarm in the phone's local time.",
+            "clock.alarm.set", "Submit local alarm",
             Intent(AlarmClock.ACTION_SET_ALARM), label + mapOf("hour" to int(0, 23), "minute" to int(0, 59)), setOf("hour", "minute"),
         ) { intent, p -> intent.putExtra(AlarmClock.EXTRA_HOUR, p.number("hour").toInt()).putExtra(AlarmClock.EXTRA_MINUTES, p.number("minute").toInt())
             .putExtra(AlarmClock.EXTRA_MESSAGE, p.textField("label")).putExtra(AlarmClock.EXTRA_SKIP_UI, false) },
-        IntentRoute("clock.alarm.show", "Open the clock app's alarm screen.", Intent(AlarmClock.ACTION_SHOW_ALARMS)),
+        IntentRoute("clock.alarm.show", "Show alarms", Intent(AlarmClock.ACTION_SHOW_ALARMS)),
         IntentRoute(
-            "clock.alarm.dismiss", "Dismiss the ringing or next alarm, or an alarm by label.",
+            "clock.alarm.dismiss", "Dismiss alarm",
             Intent(AlarmClock.ACTION_DISMISS_ALARM), label,
         ) { intent, p ->
             val message = p.textField("label")
@@ -204,20 +204,20 @@ private val intentActions = mapOf(
             intent.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, mode).putExtra(AlarmClock.EXTRA_MESSAGE, message)
         },
         IntentRoute(
-            "clock.alarm.snooze", "Snooze a ringing alarm for optional minutes.",
+            "clock.alarm.snooze", "Snooze alarm",
             Intent(AlarmClock.ACTION_SNOOZE_ALARM), mapOf("minutes" to int(1, 60)),
         ) { intent, p -> intent.apply { p.integerField("minutes")?.let { putExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, it.toInt()) } } },
         IntentRoute(
-            "clock.timer.set", "Submit a timer in seconds.", Intent(AlarmClock.ACTION_SET_TIMER),
+            "clock.timer.set", "Submit timer", Intent(AlarmClock.ACTION_SET_TIMER),
             label + ("seconds" to int(1, 86_400)), setOf("seconds"),
         ) { intent, p -> intent.putExtra(AlarmClock.EXTRA_LENGTH, p.number("seconds").toInt())
             .putExtra(AlarmClock.EXTRA_MESSAGE, p.textField("label")).putExtra(AlarmClock.EXTRA_SKIP_UI, false) },
-        IntentRoute("clock.timer.show", "Open the clock app's timer screen.", Intent(AlarmClock.ACTION_SHOW_TIMERS)),
-        IntentRoute("clock.timer.dismiss", "Ask Android to dismiss expired timers.",
+        IntentRoute("clock.timer.show", "Show timers", Intent(AlarmClock.ACTION_SHOW_TIMERS)),
+        IntentRoute("clock.timer.dismiss", "Clear expired",
             Intent(AlarmClock.ACTION_DISMISS_TIMER)),
     ),
     Capabilities.CALENDAR to listOf(IntentRoute(
-        "calendar.event.draft", "Draft an event. startMs is Unix time in milliseconds.",
+        "calendar.event.draft", "Event draft (Unix ms)",
         Intent(Intent.ACTION_INSERT).setDataAndType(CalendarContract.Events.CONTENT_URI, "vnd.android.cursor.dir/event"),
         mapOf("title" to text(240), "startMs" to int(1, MAX_CALENDAR_TIME), "durationMinutes" to int(1, 1440),
             "location" to text(240), "description" to text(2000)),
@@ -228,13 +228,13 @@ private val intentActions = mapOf(
         .putExtra(CalendarContract.Events.EVENT_LOCATION, p.textField("location"))
         .putExtra(CalendarContract.Events.DESCRIPTION, p.textField("description")) }),
     Capabilities.SMS to listOf(IntentRoute(
-        "messages.sms.draft", "Open an SMS draft for review.", Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+        "messages.sms.draft", "SMS draft only", Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
         mapOf("to" to text(40), "body" to text(2000)), setOf("to"),
     ) { intent, p -> normaliseNumber(p.textField("to"))?.let { to ->
         intent.setData(Uri.fromParts("smsto", to, null)).putExtra("sms_body", p.textField("body"))
     } }),
     Capabilities.EMAIL to listOf(IntentRoute(
-        "messages.email.draft", "Open an email draft for review.", Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")),
+        "messages.email.draft", "Email draft only", Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")),
         mapOf("to" to text(254), "subject" to text(240), "body" to text(2000)), setOf("to"),
     ) { intent, p -> p.textField("to")?.takeIf(email::matches)?.let { to ->
         val query = listOf("subject", "body").mapNotNull { field -> p.textField(field)?.let { "$field=${Uri.encode(it)}" } }.joinToString("&")
@@ -242,7 +242,7 @@ private val intentActions = mapOf(
         intent.setData(Uri.parse(data))
     } }),
     Capabilities.PHONE to listOf(IntentRoute(
-        "phone.dial", "Prepare a number in the dialler.", Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
+        "phone.dial", "Open dialler only", Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
         mapOf("number" to text(40)), setOf("number"),
     ) { intent, p -> normaliseNumber(p.textField("number"))?.let { intent.setData(Uri.fromParts("tel", it, null)) } }),
 )

@@ -30,12 +30,16 @@ class OpenClawNodeConnection(
     setup: OpenClawNodeSetup?,
     private val isCurrent: suspend () -> Boolean,
     private val send: suspend (JsonObject) -> Unit,
+    private val elapsedRealtimeMs: () -> Long,
     private val onPaired: suspend () -> Unit,
 ) {
     enum class Phase { AwaitingChallenge, Authenticating, PublishingTools, Ready, Closed }
 
     class ConnectionRejected : IllegalStateException("The native node connection was rejected.")
+    class CatalogUpdateTimedOut : IllegalStateException("The gateway did not acknowledge the tool catalog update.")
     class NetworkToolRequiresReconnect : IllegalStateException("The network tool is now available.")
+
+    private data class CatalogUpdate(val tools: JsonArray, val sentAtMs: Long)
 
     private val mutablePhase = MutableStateFlow(Phase.AwaitingChallenge)
     val phase = mutablePhase.asStateFlow()
@@ -43,7 +47,8 @@ class OpenClawNodeConnection(
     private val initialSetup = setup != null
     private var identity: OpenClawDeviceIdentity? = null
     private var nodeTools: OpenClawNodeTools? = null
-    private var publishedTools = JsonArray(emptyList())
+    private var acknowledgedTools = JsonArray(emptyList())
+    private var pendingCatalog: CatalogUpdate? = null
     private var declaredNetworkTools = emptySet<String>()
     private var previousToken: String? = null
     private val pending = mutableMapOf<String, String>()
@@ -54,11 +59,14 @@ class OpenClawNodeConnection(
             "event" -> when (frame.text("event")) {
                 "connect.challenge" -> connect(frame["payload"] as? JsonObject ?: fail())
                 "node.invoke.request" -> {
-                    check(!initialSetup && mutablePhase.value == Phase.Ready) { "The node is not ready to invoke tools." }
+                    val phase = mutablePhase.value
+                    check(!initialSetup && (phase == Phase.Ready || phase == Phase.PublishingTools)) { "The node has not authenticated." }
+                    val catalogReady = phase == Phase.Ready && pendingCatalog == null
                     check(deadline != null) { "The original invocation deadline is unavailable." }
                     val tools = checkNotNull(nodeTools)
-                    val result = tools.invoke(frame["payload"] as? JsonObject ?: fail(), deadline) ?: fail()
-                    request("node.invoke.result", result, tools::authorizeReply)
+                    val result = tools.invoke(frame["payload"] as? JsonObject ?: fail(), deadline, catalogReady) ?: fail()
+                    // The temporary failure needs no acknowledgement to advance the handshake.
+                    request("node.invoke.result", result, trackResponse = catalogReady, authorize = tools::authorizeReply)
                 }
                 else -> Unit // Native tick and other unsolicited events carry no tool authority.
             }
@@ -72,19 +80,23 @@ class OpenClawNodeConnection(
         previousToken = null
         pending.clear()
         nodeTools = null
-        publishedTools = JsonArray(emptyList())
+        acknowledgedTools = JsonArray(emptyList())
+        pendingCatalog = null
         mutablePhase.value = Phase.Closed
     }
 
     /** The verified link owner serializes this with receive, including each invoke and result. */
     suspend fun refreshNetworkTool() {
         if (initialSetup || mutablePhase.value != Phase.Ready) return
+        pendingCatalog?.let { update ->
+            if (elapsedRealtimeMs() - update.sentAtMs >= CATALOG_ACK_TIMEOUT_MS) throw CatalogUpdateTimedOut()
+            return
+        }
         val current = checkNotNull(nodeTools).catalog().getValue("tools") as JsonArray
         val networkTools = current.filter(::isNetworkTool)
         if (networkTools.any { toolCommand(it) !in declaredNetworkTools }) throw NetworkToolRequiresReconnect()
-        if (publishedTools.filter(::isNetworkTool) == networkTools) return
-        publishedTools = JsonArray(publishedTools.filterNot(::isNetworkTool) + networkTools)
-        request("node.pluginTools.update", buildJsonObject { put("tools", publishedTools) })
+        if (acknowledgedTools.filter(::isNetworkTool) == networkTools) return
+        publishCatalog(JsonArray(acknowledgedTools.filterNot(::isNetworkTool) + networkTools))
     }
 
     private fun toolCommand(entry: JsonElement) = (entry as? JsonObject)?.text("command")
@@ -173,22 +185,33 @@ class OpenClawNodeConnection(
                     mutablePhase.value = Phase.PublishingTools
                     val catalog = checkNotNull(nodeTools).catalog()
                     val tools = catalog.getValue("tools") as JsonArray
-                    publishedTools = JsonArray(tools.filter { !isNetworkTool(it) || toolCommand(it) in declaredNetworkTools })
-                    request("node.pluginTools.update", buildJsonObject { put("tools", publishedTools) })
+                    publishCatalog(JsonArray(tools.filter { !isNetworkTool(it) || toolCommand(it) in declaredNetworkTools }))
                 }
             }
             "node.pluginTools.update" -> {
+                acknowledgedTools = checkNotNull(pendingCatalog).tools
+                pendingCatalog = null
                 if (mutablePhase.value == Phase.PublishingTools) mutablePhase.value = Phase.Ready
             }
         }
     }
 
-    private suspend fun request(method: String, params: JsonObject, authorize: suspend (JsonObject) -> JsonObject = { it }) {
+    private suspend fun publishCatalog(tools: JsonArray) {
+        request("node.pluginTools.update", buildJsonObject { put("tools", tools) })
+        pendingCatalog = CatalogUpdate(tools, elapsedRealtimeMs())
+    }
+
+    private suspend fun request(
+        method: String,
+        params: JsonObject,
+        trackResponse: Boolean = true,
+        authorize: suspend (JsonObject) -> JsonObject = { it },
+    ) {
         checkCurrent()
-        check(pending.size < 16) { "Too many outstanding node requests." }
+        check(!trackResponse || pending.size < 16) { "Too many outstanding node requests." }
         val id = UUID.randomUUID().toString()
         val authorizedParams = authorize(params)
-        pending[id] = method
+        if (trackResponse) pending[id] = method
         send(buildJsonObject {
             put("type", "req")
             put("id", id)
@@ -207,6 +230,7 @@ class OpenClawNodeConnection(
 
     private companion object {
         const val CLIENT_ID = "node-host"
+        const val CATALOG_ACK_TIMEOUT_MS = 30_000L
         val NETWORK_COMMANDS = setOf(
             AndroidToolCapabilities.NETWORK_DEVICE_READ,
             AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,

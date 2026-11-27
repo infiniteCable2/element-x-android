@@ -256,7 +256,21 @@ class AssistantSettingsActivity : ComponentActivity() {
                             var showPairing by rememberSaveable { mutableStateOf(false) }
                             val status by remember(chat.sessionId, chat.roomId) { nodes.observeStatus(chat) }
                                 .collectAsState(initial = AssistantToolboxStatus())
-                            AssistantToolboxConnectionSettings(status) { showPairing = true }
+                            val standalone by remember(chat.sessionId, chat.roomId) { nodes.observeStandalone(chat) }
+                                .collectAsState(initial = false)
+                            AssistantToolboxConnectionSettings(
+                                status = status,
+                                standalone = standalone,
+                                onStandaloneChanged = { enabled ->
+                                    if (!enabled) {
+                                        AssistantToolboxService.stop(this@AssistantSettingsActivity)
+                                    } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                                        !AssistantToolboxService.start(this@AssistantSettingsActivity, chat)
+                                    ) {
+                                        Toast.makeText(this@AssistantSettingsActivity, R.string.screen_assistant_toolbox_standalone_failed, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                            ) { showPairing = true }
                             if (showPairing) AssistantNodePairingDialog(chat, nodes, onDismiss = { showPairing = false })
                         }
                         AssistantToolboxSettings(

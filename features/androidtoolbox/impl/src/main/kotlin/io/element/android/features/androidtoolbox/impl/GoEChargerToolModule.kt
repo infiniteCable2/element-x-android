@@ -34,7 +34,7 @@ class GoEChargerToolModule @Inject constructor(
     override val definitions = listOf(
         AndroidToolDefinition(
             AndroidToolCapabilities.NETWORK_DEVICE_READ,
-            "Find the go-e charger approved in Element on the current Wi-Fi network and read its address and charging status.",
+            "Find charger; read IP/status",
             buildJsonObject {
                 put("type", "object")
                 put("additionalProperties", false)
@@ -44,19 +44,19 @@ class GoEChargerToolModule @Inject constructor(
         ),
         deviceDefinition(
             AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
-            "Read charging status for an explicitly approved go-e device key in the current approved Wi-Fi network.",
+            "Charger status",
             legacyGroup = true,
         ),
         deviceDefinition(
             GoEChargeOperations.HISTORY_COMMAND,
-            "Read a page of completed charging sessions for an explicitly approved go-e device.",
+            "Completed charges",
             legacyGroup = true,
             history = true,
             selectionCommand = AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
         ),
         deviceDefinition(
             GoEChargeOperations.STOP_COMMAND,
-            "Request a charging stop for an explicitly approved go-e device. An unlocked user must confirm it on the phone.",
+            "Stop request; confirm on unlocked phone",
         ),
     )
 

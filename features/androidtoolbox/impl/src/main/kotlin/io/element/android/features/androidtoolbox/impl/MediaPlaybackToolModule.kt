@@ -67,7 +67,7 @@ class ToolboxMediaSessions(@ApplicationContext private val context: Context) {
 class MediaPlaybackToolModule @Inject constructor(private val sessions: ToolboxMediaSessions, private val targets: AndroidToolTargets) : AndroidToolModule {
     override val capability = AndroidToolCapabilities.MEDIA
     override val definitions = listOf("status", "play", "pause", "next", "previous").map { action ->
-        val description = if (action == "status") "Read state from the approved active media session." else "Submit $action to the approved media app."
+        val description = if (action == "status") "Media state" else "Request $action"
         AndroidToolDefinition("media.playback.$action", description, parameterSchema(mapOf("app" to appAliasSchema)), requiresTargetApp = true)
     }
     override fun isAvailable(launcher: AndroidToolLauncher) = true

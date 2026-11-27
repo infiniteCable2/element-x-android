@@ -6,6 +6,7 @@
 package io.element.android.x.assistant
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.appnav.session.ToolboxSyncRequest
 import io.element.android.features.androidtoolbox.api.AndroidAppLaunch
 import io.element.android.features.androidtoolbox.api.AndroidToolDefinition
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
@@ -34,21 +35,26 @@ import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFact
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceMessage
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
 import io.element.android.libraries.matrix.api.room.JoinedRoom
+import io.element.android.libraries.matrix.api.sync.SyncService
+import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -61,8 +67,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Test
+import java.io.IOException
 import java.util.Base64
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AssistantNodeCoordinatorTest {
     @Test
     fun `settings pairing stores the binding on the strict targeted channel without publishing a catalog`() = runTest {
@@ -288,6 +296,330 @@ class AssistantNodeCoordinatorTest {
         }
     }
 
+    @Test
+    fun `legacy gateway keeps the read link and does not open foreground tools`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        fixture.deviceStatusEnabled = true
+        val running = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
+        runCurrent()
+        assertThat(fixture.gateway.announcedCommands).containsExactly(JsonPrimitive("device.status"))
+        assertThat(fixture.gateway.openCount).isEqualTo(1)
+        assertThat(fixture.syncStarts).isEqualTo(1)
+        var reportedReadOnly = false
+        withTimeout(500) {
+            fixture.coordinator.runAssistant(
+                fixture.binding.sessionId, fixture.binding.roomId, onReadOnlyLink = { reportedReadOnly = true },
+            ) { _, _ -> true }
+        }
+        assertThat(reportedReadOnly).isTrue()
+        assertThat(fixture.gateway.openCount).isEqualTo(1)
+        fixture.gateway.invocation(command = "device.status", params = "{}")
+        assertThat(withTimeout(5_000) { fixture.gateway.result.await() }["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+        running.cancelAndJoin()
+        assertThat(fixture.gateway.closed).isTrue()
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isFalse()
+    }
+
+    @Test
+    fun `independent link ends when the saved peer can no longer be verified`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        val running = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
+        fixture.current = false
+        withTimeout(5_000) { running.join() }
+        assertThat(fixture.gateway.closed).isTrue()
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isFalse()
+    }
+
+    @Test
+    fun `sync may recover in place and a detached reader reopens with the same pinned node`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+            deviceStatusEnabled = true
+        }
+        val original = fixture.gateway
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { original.catalogPublished.await() }
+        val replacement = fixture.nextGateway().apply { requireRetirementOf = original }
+        fixture.syncState.value = SyncState.Offline
+        advanceTimeBy(3_000)
+        fixture.syncState.value = SyncState.Running
+        runCurrent()
+        assertThat(replacement.opened.isCompleted).isFalse()
+        assertThat(original.isActive).isTrue()
+
+        original.disconnect()
+        withTimeout(500) { original.detached.await() }
+        assertThat(replacement.opened.isCompleted).isFalse()
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+        assertThat(fixture.toolboxSyncRequest.session.value).isEqualTo(fixture.chat.sessionId)
+        withTimeout(5_000) { replacement.catalogPublished.await() }
+        assertThat(replacement.peer).isEqualTo(original.peer)
+        assertThat(replacement.connectNodeId).isEqualTo(original.connectNodeId)
+        assertThat(original.closed).isTrue()
+        assertThat(replacement.announcedCommands).containsExactly(JsonPrimitive("device.status"))
+        replacement.invocation(command = "device.status", params = "{}")
+        assertThat(withTimeout(500) { replacement.result.await() }["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.syncStarts).isEqualTo(2)
+        reading.cancelAndJoin()
+        assertThat(fixture.toolboxSyncRequest.session.value).isNull()
+    }
+
+    @Test
+    fun `stop binding revocation and lost verification prevent retry after a transport failure`() = runTest {
+        val withdraw = listOf<(Fixture) -> Unit>(
+            { },
+            { it.bindingSaved = false },
+            { it.current = false },
+        )
+        for ((index, revoke) in withdraw.withIndex()) {
+            val fixture = Fixture(this).apply {
+                bindingSaved = true
+                deviceToken = "saved-device-token"
+            }
+            val original = fixture.gateway
+            val reading = backgroundScope.launch {
+                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            }
+            withTimeout(5_000) { original.catalogPublished.await() }
+            val replacement = fixture.nextGateway()
+            original.disconnect(IOException("Synthetic network interruption"))
+            runCurrent()
+            assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+            if (index == 0) reading.cancel() else revoke(fixture)
+            withTimeout(3_000) { reading.join() }
+            assertThat(replacement.opened.isCompleted).isFalse()
+            assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isFalse()
+            assertThat(fixture.toolboxSyncRequest.session.value).isNull()
+        }
+    }
+
+    @Test
+    fun `gateway rejection during recovery stops reconnecting`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+        }
+        val original = fixture.gateway
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { original.catalogPublished.await() }
+        val rejected = fixture.nextGateway().apply { rejectConnect = true }
+        original.disconnect(IOException("Synthetic network interruption"))
+        withTimeout(3_000) { reading.join() }
+        assertThat(rejected.openCount).isEqualTo(1)
+        assertThat(rejected.catalogPublished.isCompleted).isFalse()
+        assertThat(fixture.status().lastFailure).isEqualTo(AssistantToolboxStatus.Failure.Rejected)
+        assertThat(fixture.toolboxSyncRequest.session.value).isNull()
+    }
+
+    @Test
+    fun `explicit peer close and typed verification loss are terminal even while sync is offline`() = runTest {
+        val endLink = listOf<suspend (Gateway) -> Unit>(
+            { it.closeFromPeer() },
+            { it.disconnect(IllegalStateException("Synthetic verification loss")) },
+        )
+        for (end in endLink) {
+            val fixture = Fixture(this).apply {
+                bindingSaved = true
+                deviceToken = "saved-device-token"
+            }
+            val original = fixture.gateway
+            val reading = backgroundScope.launch {
+                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            }
+            withTimeout(5_000) { original.catalogPublished.await() }
+            val replacement = fixture.nextGateway()
+            fixture.syncState.value = SyncState.Offline
+            end(original)
+            withTimeout(500) { reading.join() }
+            assertThat(replacement.opened.isCompleted).isFalse()
+        }
+    }
+
+    @Test
+    fun `repeated transient sync startup failure has two delayed retries`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+            syncStartFailure = IOException("Synthetic network interruption")
+        }
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        runCurrent()
+        assertThat(fixture.syncStarts).isEqualTo(1)
+        advanceTimeBy(2_001)
+        assertThat(fixture.syncStarts).isEqualTo(2)
+        withTimeout(5_500) { reading.join() }
+        assertThat(fixture.syncStarts).isEqualTo(3)
+        assertThat(fixture.gateway.openCount).isEqualTo(0)
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isFalse()
+    }
+
+    @Test
+    fun `a read link armed during a call starts after the foreground link closes`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        fixture.deviceStatusEnabled = true
+        val foreground = fixture.gateway
+        val call = backgroundScope.launch {
+            fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
+        }
+        withTimeout(5_000) { foreground.catalogPublished.await() }
+        val reader = fixture.nextGateway()
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        runCurrent()
+        assertThat(reader.opened.isCompleted).isFalse()
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+        foreground.invocation()
+        assertThat(withTimeout(5_000) { foreground.result.await() }["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.actions).hasSize(1)
+        call.cancelAndJoin()
+        withTimeout(5_000) { reader.catalogPublished.await() }
+        assertThat(foreground.closed).isTrue()
+        assertThat(reader.announcedCommands).containsExactly(JsonPrimitive("device.status"))
+        reading.cancelAndJoin()
+    }
+
+    @Test
+    fun `read link yields to the verified call and resumes with the same node identity`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        fixture.deviceStatusEnabled = true
+        val reader = fixture.gateway.apply {
+            foregroundScopeProof = JsonPrimitive(true)
+            blockClose = true
+        }
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { reader.catalogPublished.await() }
+        runCurrent()
+        assertThat(reader.announcedCommands).containsExactly(JsonPrimitive("device.status"))
+        val foreground = fixture.nextGateway().apply { foregroundScopeProof = JsonPrimitive(true) }
+        val call = backgroundScope.launch {
+            fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
+        }
+        withTimeout(500) { reader.closeRequested.await() }
+        assertThat(foreground.opened.isCompleted).isFalse()
+        reader.allowClose.complete(Unit)
+        withTimeout(5_000) { foreground.catalogPublished.await() }
+        assertThat(reader.closed).isTrue()
+        assertThat(foreground.announcedCommands).contains(JsonPrimitive("maps.search"))
+        foreground.invocation()
+        assertThat(withTimeout(5_000) { foreground.result.await() }["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.actions).hasSize(1)
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+
+        val resumed = fixture.nextGateway()
+        call.cancelAndJoin()
+        withTimeout(5_000) { resumed.catalogPublished.await() }
+        assertThat(foreground.closed).isTrue()
+        assertThat(resumed.announcedCommands).containsExactly(JsonPrimitive("device.status"))
+        assertThat(setOf(reader.connectNodeId, foreground.connectNodeId, resumed.connectNodeId)).containsExactly(JsonPrimitive("sample-node"))
+        assertThat(setOf(reader.peer, foreground.peer, resumed.peer)).hasSize(1)
+        reading.cancelAndJoin()
+    }
+
+    @Test
+    fun `call must receive fresh boolean gateway proof before sending its commands`() = runTest {
+        for (invalidProof in listOf(null, JsonPrimitive("true"))) {
+            val fixture = Fixture(this)
+            fixture.bindingSaved = true
+            fixture.deviceToken = "saved-device-token"
+            fixture.deviceStatusEnabled = true
+            val reader = fixture.gateway.apply { foregroundScopeProof = JsonPrimitive(true) }
+            val reading = backgroundScope.launch {
+                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            }
+            withTimeout(5_000) { reader.catalogPublished.await() }
+            runCurrent()
+            val foreground = fixture.nextGateway().apply {
+                foregroundScopeProof = invalidProof
+                answerOpen = false
+            }
+            val limited = CompletableDeferred<Unit>()
+            val call = backgroundScope.launch {
+                fixture.coordinator.runAssistant(
+                    fixture.binding.sessionId, fixture.binding.roomId, onReadOnlyLink = { limited.complete(Unit) },
+                ) { _, _ -> true }
+            }
+            withTimeout(500) { foreground.opened.await() }
+            val resumed = fixture.nextGateway()
+            foreground.challenge()
+            // The rejected foreground link must not send even the initial connect command list.
+            withTimeout(500) { limited.await() }
+            assertThat(reader.closed).isTrue()
+            assertThat(foreground.connectAuth).isNull()
+            assertThat(foreground.catalogPublished.isCompleted).isFalse()
+            assertThat(fixture.actions).isEmpty()
+            call.join()
+            withTimeout(5_000) { resumed.catalogPublished.await() }
+            assertThat(foreground.closed).isTrue()
+            assertThat(resumed.announcedCommands).containsExactly(JsonPrimitive("device.status"))
+            reading.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `stop or pairing revocation during the transition prevents reopening the read link`() = runTest {
+        for (stop in listOf(true, false)) {
+            val fixture = Fixture(this)
+            fixture.bindingSaved = true
+            fixture.deviceToken = "saved-device-token"
+            val reader = fixture.gateway.apply {
+                foregroundScopeProof = JsonPrimitive(true)
+                blockClose = true
+            }
+            val reading = backgroundScope.launch {
+                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            }
+            withTimeout(5_000) { reader.catalogPublished.await() }
+            runCurrent()
+            val foreground = fixture.nextGateway().apply { foregroundScopeProof = JsonPrimitive(true) }
+            val call = backgroundScope.launch {
+                fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
+            }
+            withTimeout(500) { reader.closeRequested.await() }
+            if (stop) {
+                reading.cancel()
+            } else {
+                fixture.bindingSaved = false
+            }
+            reader.allowClose.complete(Unit)
+            if (stop) {
+                withTimeout(5_000) { foreground.catalogPublished.await() }
+            } else {
+                withTimeout(500) { call.join() }
+                assertThat(foreground.opened.isCompleted).isFalse()
+            }
+            val resumed = fixture.nextGateway()
+            call.cancelAndJoin()
+            withTimeout(500) { reading.join() }
+            assertThat(resumed.opened.isCompleted).isFalse()
+            assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isFalse()
+        }
+    }
+
     private enum class LocationDisplay { Element, OtherApp, Hidden, LockScreen }
 
     private class Fixture(private val scope: TestScope) {
@@ -300,6 +632,11 @@ class AssistantNodeCoordinatorTest {
         var mapsEnabled = true
         var locationEnabled = false
         var locationReads = 0
+        var deviceStatusEnabled = false
+        var syncStarts = 0
+        val syncState = MutableStateFlow(SyncState.Running)
+        val toolboxSyncRequest = ToolboxSyncRequest()
+        var syncStartFailure: Throwable? = null
         var elapsed = 0L
         var selectionReadsBeforeExpiry: Int? = null
         val actions = mutableListOf<AndroidAppLaunch>()
@@ -311,7 +648,15 @@ class AssistantNodeCoordinatorTest {
             every { identityStateChangesFlow } returns emptyFlow()
         }
         private val client = mockk<MatrixClient> {
+            every { isShuttingDown } returns false
             coEvery { getJoinedRoom(RoomId(binding.roomId)) } returns room
+            every { syncService } returns mockk<SyncService> {
+                every { syncState } returns this@Fixture.syncState
+                coEvery { startSync() } answers {
+                    syncStarts++
+                    syncStartFailure?.let { Result.failure(it) } ?: Result.success(Unit)
+                }
+            }
         }
         private val peers = mockk<AssistantNodePeerResolver> {
             coEvery { resolve(binding.sessionId, binding.roomId, binding.peerDeviceId) } answers {
@@ -333,6 +678,7 @@ class AssistantNodeCoordinatorTest {
                     toolCapabilities = buildSet {
                         if (mapsEnabled) add("maps")
                         if (locationEnabled) addAll(listOf("location", "location.get"))
+                        if (deviceStatusEnabled) addAll(listOf("device", "device.status"))
                     },
                 ) to binding
                 }
@@ -392,6 +738,14 @@ class AssistantNodeCoordinatorTest {
                 return AndroidToolResult.Success(JsonObject(emptyMap()))
             }
         }
+        private val deviceStatus = object : AndroidToolModule {
+            override val capability = "device"
+            override val definitions = listOf(AndroidToolDefinition("device.status", "Read device status", JsonObject(emptyMap())))
+            override fun isAvailable(launcher: AndroidToolLauncher) = true
+            override suspend fun execute(
+                command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>,
+            ) = AndroidToolResult.Success(JsonObject(emptyMap()))
+        }
 
         val coordinator = AssistantNodeCoordinator(
             peers,
@@ -404,10 +758,11 @@ class AssistantNodeCoordinatorTest {
             identities,
             tokens,
             store,
-            DefaultAndroidToolbox(setOf(GoogleMapsToolModule(), location), scope.testCoroutineDispatchers()),
+            DefaultAndroidToolbox(setOf(GoogleMapsToolModule(), location, deviceStatus), scope.testCoroutineDispatchers()),
             surface,
             mockk<AssistantNodeClock> { every { elapsedRealtimeMs() } answers { maxOf(scope.testScheduler.currentTime, elapsed) } },
             mockk(),
+            toolboxSyncRequest,
         )
 
         suspend fun status() = coordinator.observeStatus(chat).first()
@@ -423,13 +778,17 @@ class AssistantNodeCoordinatorTest {
     private class Gateway : EncryptedDeviceChannel {
         var peer: MatrixDevicePeer? = null
         var connectAuth: JsonObject? = null
+        var connectNodeId: JsonPrimitive? = null
+        var foregroundScopeProof: JsonPrimitive? = null
         var announcedCommands: JsonArray? = null
         var rejectConnect = false
         var operatorHello = false
         var skipSequence = false
         var answerOpen = true
+        var openCount = 0
         var closed = false
         var blockClose = false
+        var requireRetirementOf: Gateway? = null
         var expiresAtMs: Long? = 60_000L
         override val isActive: Boolean get() = !closed && !detached.isCompleted
         val opened = CompletableDeferred<Unit>()
@@ -453,11 +812,22 @@ class AssistantNodeCoordinatorTest {
 
         override suspend fun awaitReady() = subscribed.await()
 
+        fun disconnect(cause: Throwable? = null) {
+            input.close(cause)
+        }
+
+        suspend fun closeFromPeer() {
+            val close = JsonObject(checkNotNull(envelope) + ("kind" to JsonPrimitive("close")))
+            input.send(EncryptedDeviceMessage(MatrixNodeCarrier.EVENT_TYPE, close.toString()))
+        }
+
         override suspend fun send(eventType: String, contentJson: String): Result<Unit> {
             check(subscribed.isCompleted && eventType == MatrixNodeCarrier.EVENT_TYPE)
             val value = Json.parseToJsonElement(contentJson) as JsonObject
             when (value["kind"]) {
                 JsonPrimitive("open") -> {
+                    check(requireRetirementOf?.closed != false) { "The gateway still has the previous link." }
+                    openCount++
                     envelope = value
                     opened.complete(Unit)
                     if (answerOpen) challenge()
@@ -465,6 +835,12 @@ class AssistantNodeCoordinatorTest {
                 JsonPrimitive("close") -> {
                     yield()
                     check(isActive) { "SDK receive flow has already closed" }
+                    if (value["link_id"] != envelope?.get("link_id")) {
+                        requireRetirementOf?.let { previous ->
+                            if (value["link_id"] == previous.envelope?.get("link_id")) previous.closed = true
+                        }
+                        return Result.success(Unit)
+                    }
                     closeRequested.complete(Unit)
                     if (blockClose) allowClose.await()
                     closed = true
@@ -476,6 +852,7 @@ class AssistantNodeCoordinatorTest {
                             val params = native["params"]!!.jsonObject
                             check(params["client"]!!.jsonObject["id"] == JsonPrimitive("node-host") && params["caps"] == null)
                             connectAuth = params["auth"]!!.jsonObject
+                            connectNodeId = params["device"]!!.jsonObject["id"] as JsonPrimitive
                             announcedCommands = params["commands"] as JsonArray
                             if (skipSequence) seq++
                             ack(native, buildJsonObject {
@@ -529,6 +906,7 @@ class AssistantNodeCoordinatorTest {
             put("payload", buildJsonObject {
                 put("nonce", "sample-nonce")
                 put("ts", 1234)
+                foregroundScopeProof?.let { put("matrixForegroundCallsOnly", it) }
             })
         })
 

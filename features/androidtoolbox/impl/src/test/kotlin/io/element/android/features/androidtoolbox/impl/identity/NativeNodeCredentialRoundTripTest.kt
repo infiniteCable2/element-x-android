@@ -67,6 +67,7 @@ class NativeNodeCredentialRoundTripTest {
                 setup = if (index == 0) OpenClawNodeSetup.parse(code).getOrThrow() else null,
                 isCurrent = { true },
                 send = { sent.add(it) },
+                elapsedRealtimeMs = { 0L },
                 onPaired = {},
             )
             connection.receive(Json.parseToJsonElement(

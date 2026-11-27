@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.ListItem
@@ -17,7 +18,12 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.x.R
 
 @Composable
-internal fun AssistantToolboxConnectionSettings(status: AssistantToolboxStatus, onPair: () -> Unit) {
+internal fun AssistantToolboxConnectionSettings(
+    status: AssistantToolboxStatus,
+    standalone: Boolean = false,
+    onStandaloneChanged: (Boolean) -> Unit = {},
+    onPair: () -> Unit,
+) {
     val pairingLabel = when (status.pairing) {
         AssistantToolboxStatus.Pairing.Loading -> R.string.screen_assistant_toolbox_pairing_loading
         AssistantToolboxStatus.Pairing.Missing -> R.string.screen_assistant_toolbox_pairing_missing
@@ -27,7 +33,8 @@ internal fun AssistantToolboxConnectionSettings(status: AssistantToolboxStatus, 
     ListItem(content = { Text(stringResource(pairingLabel)) })
     if (status.pairing == AssistantToolboxStatus.Pairing.Saved) {
         val connectionLabel = when (status.connection) {
-            AssistantToolboxStatus.Connection.Idle -> R.string.screen_assistant_toolbox_connection_idle
+            AssistantToolboxStatus.Connection.Idle -> if (standalone) R.string.screen_assistant_toolbox_connection_connecting
+            else R.string.screen_assistant_toolbox_connection_idle
             AssistantToolboxStatus.Connection.Connecting -> R.string.screen_assistant_toolbox_connection_connecting
             AssistantToolboxStatus.Connection.Connected -> R.string.screen_assistant_toolbox_connection_connected
         }
@@ -40,6 +47,12 @@ internal fun AssistantToolboxConnectionSettings(status: AssistantToolboxStatus, 
         ListItem(
             content = { Text(stringResource(connectionLabel)) },
             supportingContent = if (failureLabel == null) null else { { Text(stringResource(failureLabel)) } },
+        )
+        PreferenceSwitch(
+            title = stringResource(R.string.screen_assistant_toolbox_standalone),
+            subtitle = stringResource(R.string.screen_assistant_toolbox_standalone_description),
+            isChecked = standalone,
+            onCheckedChange = onStandaloneChanged,
         )
     }
     if (status.pairing != AssistantToolboxStatus.Pairing.Loading) {

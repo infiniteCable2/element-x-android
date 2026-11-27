@@ -29,25 +29,25 @@ class GoogleMapsToolModule : AndroidToolModule {
     override val definitions = listOf(
         AndroidToolDefinition(
             "maps.search",
-            "Open Maps search or details for a place ID.",
+            "Search places",
             parameters("query", mapOf("query" to string(), "placeId" to string())),
             enabledWithLegacyGroup = true,
         ),
         AndroidToolDefinition(
             "maps.directions",
-            "Open a route preview with optional origin and ordered waypoints.",
+            "Route preview",
             routeParameters(directionModes),
             enabledWithLegacyGroup = true,
         ),
         AndroidToolDefinition(
             "maps.navigate",
-            "Submit navigation to a confirmed destination with ordered stops. Maps may open a preview.",
+            "Nav handoff; may preview",
             routeParameters(navigationModes),
             enabledWithLegacyGroup = true,
         ),
         AndroidToolDefinition(
             "maps.show",
-            "Open a map view with optional center, zoom and layer.",
+            "Open map",
             parameters(null, mapOf(
                 "center" to coordinates(),
                 "zoom" to number(0, 21, integer = true),
@@ -57,7 +57,7 @@ class GoogleMapsToolModule : AndroidToolModule {
         ),
         AndroidToolDefinition(
             "maps.street_view",
-            "Open Street View on this phone using viewpoint coordinates, a panorama ID, or both.",
+            "Street View",
             parameters(null, mapOf(
                 "viewpoint" to coordinates(),
                 "panoramaId" to string(),
@@ -68,7 +68,7 @@ class GoogleMapsToolModule : AndroidToolModule {
         ),
         AndroidToolDefinition(
             "maps.shortlist",
-            "Open a shortlist of Maps place IDs for review.",
+            "Place shortlist",
             parameters("placeIds", mapOf("placeIds" to array(string(), 20))),
         ),
     )

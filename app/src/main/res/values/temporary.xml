@@ -120,6 +120,12 @@
     <string name="screen_assistant_toolbox_connection_connected">Toolbox connected</string>
     <string name="screen_assistant_toolbox_connection_rejected">Last attempt was rejected by the gateway.</string>
     <string name="screen_assistant_toolbox_connection_timeout">Last attempt timed out.</string>
+    <string name="screen_assistant_toolbox_standalone">Connect outside calls</string>
+    <string name="screen_assistant_toolbox_standalone_description">Read device status and approved chargers. This connection pauses during a call and resumes afterward if still enabled. Location and app actions require call mode.</string>
+    <string name="screen_assistant_toolbox_standalone_notification">Toolbox connection outside calls</string>
+    <string name="screen_assistant_toolbox_standalone_stop">Disconnect</string>
+    <string name="screen_assistant_toolbox_standalone_failed">Could not start Android Toolbox outside calls.</string>
+    <string name="screen_assistant_toolbox_read_only_call">Android Toolbox is read-only in this call</string>
     <string name="screen_assistant_toolbox_connection_failed">The toolbox link could not be established or was interrupted.</string>
     <string name="screen_room_details_node_description">Use the device ID and one-time setup code provided by your assistant administrator. This must be a verified, encrypted direct chat. App access is enabled separately below.</string>
     <string name="screen_room_details_node_device">Assistant device ID</string>

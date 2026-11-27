@@ -43,13 +43,18 @@ class DefaultAndroidToolbox(
             val (module, definition) = handlers[command]
                 ?: return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.UNKNOWN_COMMAND, "Unknown Android command.")
             fun allowed(current: Set<String>) = AndroidToolCapabilities.allows(module.capability, definition, current)
-            fun interactive() = !definition.requiresForeground || launcher.isInteractive()
+            val standalone = launcher === StandaloneAndroidToolLauncher
+            fun interactive() = if (standalone) StandaloneAndroidToolLauncher.allowsRead(command) else {
+                !definition.requiresForeground || launcher.isInteractive()
+            }
             if (!allowed(grants())) {
                 return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "Enable this Android action in Element first.")
             }
-            if (!interactive()) return@withContext AndroidToolResult.Failure(
-                AndroidToolResult.Reason.DEVICE_INACTIVE, "The assistant must be visible and the phone available.",
-            )
+            if (!interactive()) {
+                return@withContext if (standalone) StandaloneAndroidToolLauncher.unavailable(command) else AndroidToolResult.Failure(
+                    AndroidToolResult.Reason.DEVICE_INACTIVE, "The assistant must be visible and the phone available.",
+                )
+            }
             suspend fun liveGrants() = grants().takeIf { allowed(it) && interactive() }.orEmpty()
             try {
                 module.executionUnavailable(launcher)?.let { return@withContext it }

@@ -17,6 +17,13 @@ import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolResult
 import io.element.android.features.androidtoolbox.api.AndroidToolSession
 import io.element.android.features.androidtoolbox.api.MatrixNodeCarrier
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthClaim
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthEntry
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthStore
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentity
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentityStore
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceProof
+import io.element.android.features.androidtoolbox.api.OpenClawNodeConnection
 import io.element.android.features.androidtoolbox.api.OpenClawNodeTools
 import io.element.android.features.androidtoolbox.test.RecordingAndroidToolLauncher
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -37,6 +44,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Test
 
@@ -169,32 +178,83 @@ class ConsolidatedToolboxTest : RobolectricTest() {
     }
 
     @Test
-    fun `fully granted first wave catalog with schemas fits the actual Matrix carrier`() = runTest {
+    fun `all 33 toolbox commands fit the native Matrix connect and catalog update with headroom`() = runTest {
         every { context.getSystemService(LocationManager::class.java) } returns mockk()
+        val chargerNetwork = mockk<GoEChargerNetwork> { every { availabilityFailure() } returns null }
         val modules = setOf(
             GoogleMapsToolModule(), MapsNavigationStatusToolModule(mockk()), DeviceLocationToolModule(context), ClockIntentToolModule(targets),
             CalendarIntentToolModule(targets), CalendarReadToolModule(mockk(), targets), SmsIntentToolModule(targets), EmailIntentToolModule(targets),
             PhoneIntentToolModule(targets), MediaPlaybackToolModule(mockk(), targets), SpotifyItemToolModule(targets),
             DeviceStatusToolModule(context), DeviceSensorToolModule(mockk()), AppNotificationToolModule(mockk(), targets),
+            GoEChargerToolModule(chargerNetwork, preferences),
         )
-        val grants = modules.map { it.capability }.toSet() + modules.flatMap { it.definitions }.filterNot { it.enabledWithLegacyGroup }.map { it.command }
+        val definitions = modules.flatMap { it.definitions }
+        val grants = modules.map { it.capability }.toSet() + definitions.filterNot { it.enabledWithLegacyGroup }.map { it.command }
         val toolbox = DefaultAndroidToolbox(modules, testCoroutineDispatchers())
         val apkApps = object : AndroidToolLauncher by launcher {
             override fun isAppAvailable(packageName: String) = true
         }
-        val params = OpenClawNodeTools("sample-node", AndroidToolSession(toolbox, apkApps) { grants }).catalog()
-        assertThat(params.getValue("tools").jsonArray).hasSize(29)
-        val carrier = MatrixNodeCarrier("!example-room-with-a-long-id:sample-matrix.example.org", { 0L })
+        val roomId = "!${"r".repeat(43)}:matrix.berlin.de.regional-federation-bridge-for-private-android-toolbox.example.org"
+        assertThat(roomId.toByteArray(Charsets.UTF_8).size).isEqualTo(128)
+        val carrier = MatrixNodeCarrier(roomId, { 0L })
         carrier.open()
-        val frame = carrier.frame(buildJsonObject {
-            put("type", "req")
-            put("id", "00000000-0000-4000-8000-000000000001")
-            put("method", "node.pluginTools.update")
-            put("params", params)
+        val requests = mutableListOf<JsonObject>()
+        val identity = OpenClawDeviceIdentity("a".repeat(64), "p".repeat(43))
+        val token = "t".repeat(64)
+        val identities = mockk<OpenClawDeviceIdentityStore> {
+            coEvery { loadOrCreate() } returns Result.success(identity)
+            coEvery { signV3(any()) } answers {
+                val claim = firstArg<OpenClawDeviceAuthClaim>()
+                Result.success(OpenClawDeviceProof(identity.deviceId, identity.publicKey, "s".repeat(86), claim.signedAtMs, claim.nonce))
+            }
+        }
+        val credentials = mockk<OpenClawDeviceAuthStore> {
+            coEvery { loadEntry(any()) } returns Result.success(OpenClawDeviceAuthEntry(token, "node", emptyList(), 1))
+            coEvery { saveToken(any(), token, emptyList(), token) } returns Result.success(true)
+        }
+        val connection = OpenClawNodeConnection(
+            "sample-gateway",
+            "26.11.0.20",
+            identities,
+            credentials,
+            tools = { OpenClawNodeTools(it, AndroidToolSession(toolbox, apkApps) { grants }) },
+            setup = null,
+            isCurrent = { true },
+            send = { request ->
+                val bytes = carrier.frame(request).toByteArray(Charsets.UTF_8).size
+                println("${request.getValue("method").jsonPrimitive.content} Matrix envelope (128-byte room ID): $bytes bytes")
+                assertThat(bytes).isAtMost(MatrixNodeCarrier.MAX_BYTES - 128)
+                requests.add(request)
+            },
+            elapsedRealtimeMs = { 0L },
+            onPaired = { error("The test uses an already paired node.") },
+        )
+        connection.receive(objectFrom(
+            """{"type":"event","event":"connect.challenge","payload":{"nonce":"00000000-0000-4000-8000-000000000001","ts":1796000000000}}"""
+        ))
+        val connect = requests.single()
+        assertThat(connect["method"]).isEqualTo(JsonPrimitive("connect"))
+        val connectParams = connect.getValue("params").jsonObject
+        assertThat(connectParams.keys).containsExactly("minProtocol", "maxProtocol", "client", "role", "scopes", "commands", "auth", "device")
+        assertThat(connectParams.getValue("commands").jsonArray.map { it.jsonPrimitive.content })
+            .containsExactlyElementsIn(definitions.map { it.command })
+        suspend fun acknowledge(request: JsonObject, payload: JsonObject) = connection.receive(buildJsonObject {
+            put("type", "res")
+            put("id", request.getValue("id"))
+            put("ok", true)
+            put("payload", payload)
         })
-        val bytes = frame.toByteArray(Charsets.UTF_8).size
-        println("Fully enabled toolbox catalogue Matrix envelope: $bytes bytes")
-        assertThat(bytes).isLessThan(12 * 1024)
+        acknowledge(connect, objectFrom("""{"type":"hello-ok","protocol":4,"auth":{"role":"node","scopes":[],"deviceToken":"$token"}}"""))
+        val update = requests.last()
+        assertThat(update["method"]).isEqualTo(JsonPrimitive("node.pluginTools.update"))
+        val updateParams = update.getValue("params").jsonObject
+        assertThat(updateParams.keys).containsExactly("tools")
+        val tools = updateParams.getValue("tools").jsonArray
+        assertThat(tools).hasSize(33)
+        val schemas = tools.map { it.jsonObject }.associate { it.getValue("command").jsonPrimitive.content to it.getValue("parameters") }
+        assertThat(schemas).containsExactlyEntriesIn(definitions.associate { it.command to it.parameters })
+        acknowledge(update, objectFrom("{}"))
+        assertThat(connection.phase.value).isEqualTo(OpenClawNodeConnection.Phase.Ready)
     }
 
     private fun objectFrom(json: String) = Json.parseToJsonElement(json) as JsonObject

@@ -67,17 +67,27 @@ class OpenClawNodeConnectionTest {
     }
 
     @Test
-    fun `pinned reconnect waits for the catalog acknowledgement before handling tool requests`() = runTest {
+    fun `pinned reconnect reports an early invocation as not ready and can still finish publishing`() = runTest {
         val fixture = Fixture(this)
         fixture.store.entry = savedGrant()
         val node = fixture.node(setup = false)
         node.receive(challenge())
         node.receive(fixture.response(hello()))
         assertThat(node.phase.value).isEqualTo(OpenClawNodeConnection.Phase.PublishingTools)
-        assertThat(fixture.sent.last()["method"]).isEqualTo(JsonPrimitive("node.pluginTools.update"))
-        assertThat(runCatching { node.receive(invocation(), validDeadline()) }.isFailure).isTrue()
+        val catalogRequest = fixture.sent.last()
+        assertThat(catalogRequest["method"]).isEqualTo(JsonPrimitive("node.pluginTools.update"))
+        node.receive(invocation(), validDeadline())
+        val reply = fixture.sent.last()
+        assertThat(reply["method"]).isEqualTo(JsonPrimitive("node.invoke.result"))
+        assertThat(reply.params()["id"]).isEqualTo(JsonPrimitive("invoke-1"))
+        assertThat(reply.params()["nodeId"]).isEqualTo(JsonPrimitive("sample-node"))
+        assertThat(reply.params()["ok"]).isEqualTo(JsonPrimitive(false))
+        assertThat(reply.params()["payload"]).isNull()
+        assertThat(reply.params()["error"]?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NODE_NOT_READY"))
         assertThat(fixture.launcher.submissions).isEmpty()
-        node.receive(fixture.response(json("{}")))
+        node.receive(fixture.response(json("{}"), ok = false))
+        assertThat(node.phase.value).isEqualTo(OpenClawNodeConnection.Phase.PublishingTools)
+        node.receive(fixture.response(json("{}"), request = catalogRequest))
         assertThat(fixture.paired).isFalse()
         assertThat(node.phase.value).isEqualTo(OpenClawNodeConnection.Phase.Ready)
         node.receive(invocation(), validDeadline())
@@ -111,15 +121,56 @@ class OpenClawNodeConnectionTest {
         second.receive(challenge())
         assertThat(fixture.sent.last().params().getValue("commands").jsonArray).containsAtLeastElementsIn(networkCommands)
         second.receive(fixture.response(hello()))
+        val firstCatalogRequest = fixture.sent.last()
         second.receive(fixture.response(json("{}")))
         fixture.wifiReady = false
         second.refreshNetworkTool()
-        val tools = fixture.sent.last().params().getValue("tools").jsonArray
+        val withdrawalRequest = fixture.sent.last()
+        val tools = withdrawalRequest.params().getValue("tools").jsonArray
         assertThat(tools.map { it.jsonObject["command"] }).containsNoneIn(networkCommands)
-        second.receive(fixture.response(json("{}")))
+        second.receive(invocation(), validDeadline())
+        assertThat(fixture.sent.last().params()["error"]?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NODE_NOT_READY"))
+        assertThat(fixture.launcher.submissions).isEmpty()
         fixture.wifiReady = true
+        val sentCount = fixture.sent.size
+        repeat(3) {
+            fixture.elapsedMs += 1_000L
+            second.refreshNetworkTool()
+        }
+        second.receive(fixture.response(json("{}"), request = firstCatalogRequest))
         second.refreshNetworkTool()
+        assertThat(fixture.sent).hasSize(sentCount)
+
+        second.receive(fixture.response(json("{}"), request = withdrawalRequest))
+        second.refreshNetworkTool()
+        assertThat(fixture.sent).hasSize(sentCount + 1)
         assertThat(fixture.sent.last().params().getValue("tools").jsonArray.map { it.jsonObject["command"] }).containsAtLeastElementsIn(networkCommands)
+        second.receive(fixture.response(json("{}")))
+        second.refreshNetworkTool()
+        assertThat(fixture.sent).hasSize(sentCount + 1)
+        second.receive(invocation(), validDeadline())
+        assertThat(fixture.launcher.submissions).hasSize(1)
+    }
+
+    @Test
+    fun `a catalog refresh with no acknowledgement times out without sending again`() = runTest {
+        val fixture = Fixture(this)
+        fixture.store.entry = savedGrant()
+        fixture.wifiReady = true
+        val node = fixture.node(setup = false)
+        node.receive(challenge())
+        node.receive(fixture.response(hello()))
+        node.receive(fixture.response(json("{}")))
+        fixture.wifiReady = false
+        node.refreshNetworkTool()
+        val sentCount = fixture.sent.size
+
+        fixture.elapsedMs = 29_000L
+        node.refreshNetworkTool()
+        fixture.elapsedMs = 30_000L
+        assertThat(runCatching { node.refreshNetworkTool() }.exceptionOrNull())
+            .isInstanceOf(OpenClawNodeConnection.CatalogUpdateTimedOut::class.java)
+        assertThat(fixture.sent).hasSize(sentCount)
     }
 
     @Test
@@ -270,6 +321,7 @@ class OpenClawNodeConnectionTest {
         val launcher = RecordingAndroidToolLauncher()
         var paired = false
         var current = true
+        var elapsedMs = 0L
         var wifiReady = false
         var grantChargerActions = false
         var disableChargerStatus = false
@@ -305,15 +357,15 @@ class OpenClawNodeConnectionTest {
             }, if (setup) OpenClawNodeSetup.parse(code).getOrThrow() else null, {
                 beforePeerCheck()
                 current
-            }, { sent.add(it) }, {
+            }, { sent.add(it) }, { elapsedMs }, {
                 check(store.entry?.token == "synthetic-device-token")
                 paired = true
             })
         }
 
-        fun response(payload: JsonObject, ok: Boolean = true) = buildJsonObject {
+        fun response(payload: JsonObject, ok: Boolean = true, request: JsonObject = sent.last()) = buildJsonObject {
             put("type", "res")
-            put("id", checkNotNull(sent.last()["id"]))
+            put("id", checkNotNull(request["id"]))
             put("ok", ok)
             put("payload", payload)
         }

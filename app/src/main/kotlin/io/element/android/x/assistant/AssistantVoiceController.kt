@@ -299,7 +299,12 @@ class AssistantVoiceController(
                     it.attemptId != attemptId || it.voice.phase in readyPhases || it.voice.phase in terminalPhases
                 }
                 if (activeAttempt.value == attemptId && first.attemptId == attemptId && first.voice.phase in readyPhases) {
-                    nodes.runAssistant(target.sessionId.value, target.roomId.value, lockscreenNavigationOnly = restricted) { userId, deviceId ->
+                    nodes.runAssistant(
+                        target.sessionId.value,
+                        target.roomId.value,
+                        lockscreenNavigationOnly = restricted,
+                        onReadOnlyLink = { overlay.update(attemptId) { it.copy(toolboxReadOnly = true) } },
+                    ) { userId, deviceId ->
                         val lockscreenAllowed = lockedPeer != null && lockedPeer.peerUserId == userId && lockedPeer.peerDeviceId == deviceId
                         attemptActive && activeAttempt.value == attemptId && isActiveAssistant() && (lockscreenAllowed || isDeviceUnlocked()) &&
                             (!restricted || lockscreenAllowed) &&
