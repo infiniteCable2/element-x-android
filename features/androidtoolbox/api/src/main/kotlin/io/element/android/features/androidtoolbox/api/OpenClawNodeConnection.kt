@@ -32,12 +32,14 @@ class OpenClawNodeConnection(
     private val send: suspend (JsonObject) -> Unit,
     private val elapsedRealtimeMs: () -> Long,
     private val onPaired: suspend () -> Unit,
+    private val renewReadLink: Boolean = false,
 ) {
     enum class Phase { AwaitingChallenge, Authenticating, PublishingTools, Ready, Closed }
 
     class ConnectionRejected : IllegalStateException("The native node connection was rejected.")
     class CatalogUpdateTimedOut : IllegalStateException("The gateway did not acknowledge the tool catalog update.")
     class NetworkToolRequiresReconnect : IllegalStateException("The network tool is now available.")
+    class ReadLinkDrainTimedOut : IllegalStateException("The gateway did not acknowledge the last read link results.")
 
     private data class CatalogUpdate(val tools: JsonArray, val sentAtMs: Long)
 
@@ -52,6 +54,10 @@ class OpenClawNodeConnection(
     private var declaredNetworkTools = emptySet<String>()
     private var previousToken: String? = null
     private val pending = mutableMapOf<String, String>()
+    private var readLinkDrainStartedAt: Long? = null
+
+    /** Read links stop accepting new work before capacity runs out and retire after all tracked replies are acknowledged. */
+    fun canRenewReadLink(): Boolean = readLinkDrainStartedAt != null && pending.isEmpty() && mutablePhase.value == Phase.Ready
 
     suspend fun receive(frame: JsonObject, deadline: OpenClawInvokeDeadline? = null) {
         checkCurrent()
@@ -62,11 +68,14 @@ class OpenClawNodeConnection(
                     val phase = mutablePhase.value
                     check(!initialSetup && (phase == Phase.Ready || phase == Phase.PublishingTools)) { "The node has not authenticated." }
                     val catalogReady = phase == Phase.Ready && pendingCatalog == null
+                    val draining = readLinkDrainStartedAt != null
+                    val trackResult = catalogReady && !draining
                     check(deadline != null) { "The original invocation deadline is unavailable." }
                     val tools = checkNotNull(nodeTools)
-                    val result = tools.invoke(frame["payload"] as? JsonObject ?: fail(), deadline, catalogReady) ?: fail()
-                    // The temporary failure needs no acknowledgement to advance the handshake.
-                    request("node.invoke.result", result, trackResponse = catalogReady, authorize = tools::authorizeReply)
+                    val result = tools.invoke(frame["payload"] as? JsonObject ?: fail(), deadline, catalogReady, readLinkDraining = draining) ?: fail()
+                    // Temporary failures must neither stall catalogue publication nor keep a draining link alive.
+                    request("node.invoke.result", result, trackResponse = trackResult, authorize = tools::authorizeReply)
+                    if (trackResult && renewReadLink && tools.shouldRenewReadLink()) readLinkDrainStartedAt = elapsedRealtimeMs()
                 }
                 else -> Unit // Native tick and other unsolicited events carry no tool authority.
             }
@@ -79,6 +88,7 @@ class OpenClawNodeConnection(
         bootstrap = null
         previousToken = null
         pending.clear()
+        readLinkDrainStartedAt = null
         nodeTools = null
         acknowledgedTools = JsonArray(emptyList())
         pendingCatalog = null
@@ -88,8 +98,12 @@ class OpenClawNodeConnection(
     /** The verified link owner serializes this with receive, including each invoke and result. */
     suspend fun refreshNetworkTool() {
         if (initialSetup || mutablePhase.value != Phase.Ready) return
+        readLinkDrainStartedAt?.let { started ->
+            if (pending.isNotEmpty() && elapsedRealtimeMs() - started >= ACK_TIMEOUT_MS) throw ReadLinkDrainTimedOut()
+            return
+        }
         pendingCatalog?.let { update ->
-            if (elapsedRealtimeMs() - update.sentAtMs >= CATALOG_ACK_TIMEOUT_MS) throw CatalogUpdateTimedOut()
+            if (elapsedRealtimeMs() - update.sentAtMs >= ACK_TIMEOUT_MS) throw CatalogUpdateTimedOut()
             return
         }
         val current = checkNotNull(nodeTools).catalog().getValue("tools") as JsonArray
@@ -230,7 +244,7 @@ class OpenClawNodeConnection(
 
     private companion object {
         const val CLIENT_ID = "node-host"
-        const val CATALOG_ACK_TIMEOUT_MS = 30_000L
+        const val ACK_TIMEOUT_MS = 30_000L
         val NETWORK_COMMANDS = setOf(
             AndroidToolCapabilities.NETWORK_DEVICE_READ,
             AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,

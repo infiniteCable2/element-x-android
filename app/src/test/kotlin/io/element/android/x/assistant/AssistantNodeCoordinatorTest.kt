@@ -472,6 +472,88 @@ class AssistantNodeCoordinatorTest {
     }
 
     @Test
+    fun `read link renews after the last acknowledgement and serves more than 128 reads`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+            deviceStatusEnabled = true
+        }
+        val original = fixture.gateway.apply { resultAckToHold = "read-119" }
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { original.catalogPublished.await() }
+        repeat(120) { assertThat(original.readStatus("read-$it")["ok"]).isEqualTo(JsonPrimitive(true)) }
+        val replacement = fixture.nextGateway().apply { requireRetirementOf = original }
+        val rejected = original.readStatus("while-draining")
+        assertThat(rejected["error"]?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NODE_NOT_READY"))
+        assertThat(original.closeRequested.isCompleted).isFalse()
+        assertThat(replacement.opened.isCompleted).isFalse()
+        assertThat(fixture.deviceStatusReads).isEqualTo(120)
+        original.releaseResultAck()
+        withTimeout(5_000) { replacement.catalogPublished.await() }
+        assertThat(original.closed).isTrue()
+        assertThat(replacement.connectNodeId).isEqualTo(original.connectNodeId)
+        assertThat(replacement.peer).isEqualTo(original.peer)
+        original.invocation(id = "read-119", command = "device.status", params = "{}", recipient = replacement)
+        runCurrent()
+        assertThat(fixture.deviceStatusReads).isEqualTo(120)
+        repeat(16) { assertThat(replacement.readStatus("read-${120 + it}")["ok"]).isEqualTo(JsonPrimitive(true)) }
+        assertThat(fixture.deviceStatusReads).isEqualTo(136)
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+        reading.cancelAndJoin()
+    }
+
+    @Test
+    fun `stop and binding revocation prevent a replacement when the read link drains`() = runTest {
+        for (stop in listOf(true, false)) {
+            val fixture = Fixture(this).apply {
+                bindingSaved = true
+                deviceToken = "saved-device-token"
+                deviceStatusEnabled = true
+            }
+            val original = fixture.gateway.apply { blockClose = true }
+            val reading = backgroundScope.launch {
+                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            }
+            withTimeout(5_000) { original.catalogPublished.await() }
+            val replacement = fixture.nextGateway()
+            repeat(120) { assertThat(original.readStatus("read-$it")["ok"]).isEqualTo(JsonPrimitive(true)) }
+            withTimeout(500) { original.closeRequested.await() }
+            if (stop) reading.cancel() else fixture.bindingSaved = false
+            original.allowClose.complete(Unit)
+            withTimeout(500) { reading.join() }
+            assertThat(replacement.opened.isCompleted).isFalse()
+            assertThat(fixture.deviceStatusReads).isEqualTo(120)
+            assertThat(fixture.toolboxSyncRequest.session.value).isNull()
+        }
+    }
+
+    @Test
+    fun `missing final acknowledgement uses transport recovery without replaying a read`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+            deviceStatusEnabled = true
+        }
+        val original = fixture.gateway.apply { resultAckToHold = "read-119" }
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { original.catalogPublished.await() }
+        repeat(120) { assertThat(original.readStatus("read-$it")["ok"]).isEqualTo(JsonPrimitive(true)) }
+        val replacement = fixture.nextGateway().apply { requireRetirementOf = original }
+        advanceTimeBy(29_000)
+        assertThat(original.closeRequested.isCompleted).isFalse()
+        withTimeout(5_000) { replacement.catalogPublished.await() }
+        assertThat(original.closed).isTrue()
+        assertThat(fixture.deviceStatusReads).isEqualTo(120)
+        assertThat(replacement.readStatus("new-read")["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.deviceStatusReads).isEqualTo(121)
+        reading.cancelAndJoin()
+    }
+
+    @Test
     fun `a read link armed during a call starts after the foreground link closes`() = runTest {
         val fixture = Fixture(this)
         fixture.bindingSaved = true
@@ -633,6 +715,7 @@ class AssistantNodeCoordinatorTest {
         var locationEnabled = false
         var locationReads = 0
         var deviceStatusEnabled = false
+        var deviceStatusReads = 0
         var syncStarts = 0
         val syncState = MutableStateFlow(SyncState.Running)
         val toolboxSyncRequest = ToolboxSyncRequest()
@@ -744,7 +827,10 @@ class AssistantNodeCoordinatorTest {
             override fun isAvailable(launcher: AndroidToolLauncher) = true
             override suspend fun execute(
                 command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>,
-            ) = AndroidToolResult.Success(JsonObject(emptyMap()))
+            ): AndroidToolResult {
+                deviceStatusReads++
+                return AndroidToolResult.Success(JsonObject(emptyMap()))
+            }
         }
 
         val coordinator = AssistantNodeCoordinator(
@@ -789,11 +875,14 @@ class AssistantNodeCoordinatorTest {
         var closed = false
         var blockClose = false
         var requireRetirementOf: Gateway? = null
+        var resultAckToHold: String? = null
         var expiresAtMs: Long? = 60_000L
         override val isActive: Boolean get() = !closed && !detached.isCompleted
         val opened = CompletableDeferred<Unit>()
         val catalogPublished = CompletableDeferred<Unit>()
         val result = CompletableDeferred<JsonObject>()
+        private val replies = Channel<JsonObject>(Channel.UNLIMITED)
+        private var heldResultRequest: JsonObject? = null
         val detached = CompletableDeferred<Unit>()
         val closeRequested = CompletableDeferred<Unit>()
         val allowClose = CompletableDeferred<Unit>()
@@ -874,8 +963,14 @@ class AssistantNodeCoordinatorTest {
                             catalogPublished.complete(Unit)
                         }
                         JsonPrimitive("node.invoke.result") -> {
-                            result.complete(native["params"]!!.jsonObject)
-                            ack(native, JsonObject(emptyMap()))
+                            val reply = native["params"]!!.jsonObject
+                            result.complete(reply)
+                            replies.send(reply)
+                            if ((reply["id"] as? JsonPrimitive)?.content == resultAckToHold) {
+                                heldResultRequest = native
+                            } else {
+                                ack(native, JsonObject(emptyMap()))
+                            }
                         }
                         else -> Unit
                     }
@@ -889,6 +984,7 @@ class AssistantNodeCoordinatorTest {
             id: String = "sample-invoke",
             command: String = "maps.search",
             params: String = """{"query":"Sample museum"}""",
+            recipient: Gateway = this,
         ) = frame(buildJsonObject {
             put("type", "event")
             put("event", "node.invoke.request")
@@ -898,7 +994,17 @@ class AssistantNodeCoordinatorTest {
                 put("command", command)
                 put("paramsJSON", params)
             })
-        })
+        }, recipient)
+
+        suspend fun readStatus(id: String): JsonObject {
+            invocation(id, "device.status", "{}")
+            return withTimeout(500) { replies.receive() }.also { check(it["id"] == JsonPrimitive(id)) }
+        }
+
+        suspend fun releaseResultAck() {
+            ack(checkNotNull(heldResultRequest), JsonObject(emptyMap()))
+            heldResultRequest = null
+        }
 
         suspend fun challenge() = frame(buildJsonObject {
             put("type", "event")
@@ -917,7 +1023,7 @@ class AssistantNodeCoordinatorTest {
             put("payload", payload)
         })
 
-        private suspend fun frame(value: JsonObject) {
+        private suspend fun frame(value: JsonObject, recipient: Gateway = this) {
             val base = checkNotNull(envelope)
             val expiry = if (value["event"] == JsonPrimitive("node.invoke.request")) {
                 expiresAtMs?.let { mapOf("expires_at_ms" to JsonPrimitive(it)) }.orEmpty()
@@ -925,7 +1031,7 @@ class AssistantNodeCoordinatorTest {
                 emptyMap()
             }
             val content = JsonObject(base + mapOf("kind" to JsonPrimitive("frame"), "seq" to JsonPrimitive(seq++), "frame" to value) + expiry)
-            input.send(EncryptedDeviceMessage(MatrixNodeCarrier.EVENT_TYPE, content.toString()))
+            recipient.input.send(EncryptedDeviceMessage(MatrixNodeCarrier.EVENT_TYPE, content.toString()))
         }
     }
 }

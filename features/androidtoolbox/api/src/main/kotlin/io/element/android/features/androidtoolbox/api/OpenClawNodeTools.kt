@@ -54,8 +54,15 @@ class OpenClawNodeTools(
         })
     }
 
+    internal suspend fun shouldRenewReadLink(): Boolean = mutex.withLock { requests.size >= MAX_REQUESTS - READ_LINK_RESERVE }
+
     /** Payload of node.invoke.request in, params for node.invoke.result out. */
-    suspend fun invoke(request: JsonObject, deadline: OpenClawInvokeDeadline? = null, catalogReady: Boolean = true): JsonObject? {
+    suspend fun invoke(
+        request: JsonObject,
+        deadline: OpenClawInvokeDeadline? = null,
+        catalogReady: Boolean = true,
+        readLinkDraining: Boolean = false,
+    ): JsonObject? {
         val received = TimeSource.Monotonic.markNow()
         return mutex.withLock {
             val id = request.text("id") ?: return@withLock null
@@ -80,6 +87,7 @@ class OpenClawNodeTools(
                 ("sessionKey" in request && request.text("sessionKey") == null)
             if (invalid) return@withLock result(id, failure("INVALID_REQUEST", "Invalid native node invocation."))
             if (!catalogReady) return@withLock result(id, failure("NODE_NOT_READY", "The gateway has not acknowledged the tool catalog yet."))
+            if (readLinkDraining) return@withLock result(id, failure("NODE_NOT_READY", "The read link is being renewed."))
             // Reserve before dispatch: a cancelled handoff must not become an automatic retry.
             requests[id] = CompletedRequest(request, result(id, failure("UNAVAILABLE", "The operation was interrupted; its outcome is unknown.")))
             try {
@@ -154,6 +162,7 @@ class OpenClawNodeTools(
 
     private companion object {
         const val MAX_REQUESTS = 128
+        const val READ_LINK_RESERVE = 8
         const val MAX_PARAMS = 16_384
         val REQUEST_KEYS = setOf("id", "nodeId", "command", "paramsJSON", "timeoutMs", "idempotencyKey", "sessionKey")
     }

@@ -105,7 +105,7 @@ class AssistantNodeCoordinator(
 
     private class ForegroundScopeUnconfirmed : IllegalStateException()
     private class TransportInterrupted(cause: Throwable? = null) : IOException(cause)
-    private enum class SessionEnd { Terminal, TransportInterrupted }
+    private enum class SessionEnd { Terminal, TransportInterrupted, ReadLinkRenewal }
 
     internal fun observeStandalone(chat: AssistantChat) = standaloneTarget.map {
         it == (chat.sessionId.value to chat.roomId.value)
@@ -251,6 +251,7 @@ class AssistantNodeCoordinator(
                 }
                 when (end) {
                     SessionEnd.Terminal -> break
+                    SessionEnd.ReadLinkRenewal -> retryCount = 0
                     SessionEnd.TransportInterrupted -> {
                         if (connectedAtMs?.let { clock.elapsedRealtimeMs() - it >= STABLE_LINK.inWholeMilliseconds } == true) retryCount = 0
                         val backoff = TRANSPORT_RETRY_DELAYS.getOrNull(retryCount) ?: break
@@ -322,6 +323,7 @@ class AssistantNodeCoordinator(
                     ) {
                         isInvocationCurrent(selected.peerUserId, selected.peerDeviceId)
                     }
+                    if (standalone) return SessionEnd.ReadLinkRenewal
                     break
                 } catch (_: OpenClawNodeConnection.NetworkToolRequiresReconnect) {
                     setStatus(selected, AssistantToolboxStatus.Connection.Connecting)
@@ -339,12 +341,15 @@ class AssistantNodeCoordinator(
             binding?.takeIf { isInvocationCurrent(it.peerUserId, it.peerDeviceId) }?.let {
                 val failure = when (error) {
                     is OpenClawNodeConnection.ConnectionRejected -> AssistantToolboxStatus.Failure.Rejected
-                    is OpenClawNodeConnection.CatalogUpdateTimedOut -> AssistantToolboxStatus.Failure.TimedOut
+                    is OpenClawNodeConnection.CatalogUpdateTimedOut,
+                    is OpenClawNodeConnection.ReadLinkDrainTimedOut -> AssistantToolboxStatus.Failure.TimedOut
                     else -> AssistantToolboxStatus.Failure.Unavailable
                 }
                 setStatus(it, AssistantToolboxStatus.Connection.Idle, failure)
             }
-            if (standalone && error is TransportInterrupted) return SessionEnd.TransportInterrupted
+            if (standalone && (error is TransportInterrupted || error is OpenClawNodeConnection.ReadLinkDrainTimedOut)) {
+                return SessionEnd.TransportInterrupted
+            }
         } finally {
             wifiObservation?.close()
             val live = liveStatus.value
@@ -439,6 +444,7 @@ class AssistantNodeCoordinator(
                         pairingRevision.update { it + 1 }
                     }
                 },
+                renewReadLink = standalone,
             )
             // The SDK closes the encrypted channel when its receive flow ends.
             // Keep that flow alive through the bounded close, even on call cancellation.
@@ -446,11 +452,11 @@ class AssistantNodeCoordinator(
             val incoming = channel.messages.produceIn(subscription)
             val connectionMessages = Mutex()
             var callScopeConfirmed = false
-            suspend fun receiveFrame() {
+            suspend fun receiveFrame(): Boolean {
                 val frame = incoming.nextFrame(carrier)
-                connectionMessages.withLock {
+                return connectionMessages.withLock {
                     // Drain any queued frames without using a detached channel; its failure follows them.
-                    if (!channel.isActive) return@withLock
+                    if (!channel.isActive) return@withLock false
                     if (connection.phase.value == OpenClawNodeConnection.Phase.AwaitingChallenge) {
                         // The ordered carrier requires a challenge from the pinned peer as its first frame.
                         val payload = frame.value["payload"] as? JsonObject
@@ -463,6 +469,7 @@ class AssistantNodeCoordinator(
                     } finally {
                         invokeDeadline = null
                     }
+                    connection.canRenewReadLink()
                 }
             }
             val watchdog = launch {
@@ -500,7 +507,9 @@ class AssistantNodeCoordinator(
                 executing = !pairingOnly
                 if (!pairingOnly) {
                     onReady(callScopeConfirmed)
-                    while (true) receiveFrame()
+                    while (!receiveFrame()) {
+                        // The connection owns the decision to drain and renew this read link.
+                    }
                 }
             } finally {
                 executing = false
