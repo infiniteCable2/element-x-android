@@ -28,12 +28,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Test
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.concurrent.Executor
 import java.util.function.Consumer
 
 class DeviceLocationToolModuleTest : RobolectricTest() {
     private val manager = mockk<LocationManager> {
         every { isLocationEnabled } returns true
+        every { hasProvider(any()) } returns false
         every { hasProvider(LocationManager.FUSED_PROVIDER) } returns true
         every { isProviderEnabled(LocationManager.FUSED_PROVIDER) } returns true
     }
@@ -115,6 +118,41 @@ class DeviceLocationToolModuleTest : RobolectricTest() {
     }
 
     @Test
+    fun `a broad fused fix yields to a more precise permitted GPS fix`() = runTest {
+        enableProvider(LocationManager.GPS_PROVIDER)
+        giveFix(reportedAccuracy = 2_500f)
+        giveFix(LocationManager.GPS_PROVIDER, reportedAccuracy = 9f)
+
+        val result = response(grants + "location.precise") as AndroidToolResult.Success
+        assertThat(result.payload["isPrecise"]).isEqualTo(JsonPrimitive(true))
+        assertThat(result.payload["accuracyMeters"]).isEqualTo(JsonPrimitive(9.0))
+    }
+
+    @Test
+    fun `a stalled fused provider leaves time for a network fix without inventing accuracy`() = runTest {
+        enableProvider(LocationManager.NETWORK_PROVIDER)
+        every { manager.getCurrentLocation(LocationManager.FUSED_PROVIDER, any(), any(), any<Consumer<Location>>()) } answers { }
+        giveFix(LocationManager.NETWORK_PROVIDER, reportedAccuracy = null)
+
+        val result = response(grants + "location.precise") as AndroidToolResult.Success
+        assertThat(result.payload["isPrecise"]).isEqualTo(JsonPrimitive(false))
+        assertThat(result.payload["lat"]).isEqualTo(JsonPrimitive(48.85))
+        assertThat(result.payload["accuracyMeters"]).isNull()
+    }
+
+    @Test
+    fun `maxAge zero rejects a cached fused fix and returns the new GPS measurement`() = runTest {
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        enableProvider(LocationManager.GPS_PROVIDER)
+        giveFix(reportedAccuracy = 4f, ageMs = 500)
+        giveFix(LocationManager.GPS_PROVIDER, reportedAccuracy = 12f)
+        val params = buildJsonObject { put("maxAgeMs", 0) }
+
+        val result = response(grants + "location.precise", params) as AndroidToolResult.Success
+        assertThat(result.payload["accuracyMeters"]).isEqualTo(JsonPrimitive(12.0))
+    }
+
+    @Test
     fun `a grant revoked during the sensor read prevents disclosure`() = runTest {
         var current = grants
         giveFix { current = emptySet() }
@@ -143,15 +181,25 @@ class DeviceLocationToolModuleTest : RobolectricTest() {
         verify(exactly = 1) { manager.getCurrentLocation(any(), any(), any(), any<Consumer<Location>>()) }
     }
 
-    private fun giveFix(provider: String = LocationManager.FUSED_PROVIDER, beforeDelivery: () -> Unit = {}) {
-        every { manager.getCurrentLocation(any(), any(), any(), any<Consumer<Location>>()) } answers {
+    private fun enableProvider(provider: String) {
+        every { manager.hasProvider(provider) } returns true
+        every { manager.isProviderEnabled(provider) } returns true
+    }
+
+    private fun giveFix(
+        provider: String = LocationManager.FUSED_PROVIDER,
+        reportedAccuracy: Float? = 12f,
+        ageMs: Long = 0,
+        beforeDelivery: () -> Unit = {},
+    ) {
+        every { manager.getCurrentLocation(provider, any(), any(), any<Consumer<Location>>()) } answers {
             val fix = Location(provider).apply {
                 latitude = 48.853
                 longitude = 2.296
-                accuracy = 12f
+                reportedAccuracy?.let { accuracy = it }
                 speed = 4f
                 time = 1_767_323_045_000L
-                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() - (ageMs * 1_000_000L)
             }
             beforeDelivery()
             lastArg<Consumer<Location>>().accept(fix)
@@ -160,7 +208,8 @@ class DeviceLocationToolModuleTest : RobolectricTest() {
 
     private fun TestScope.toolbox() = DefaultAndroidToolbox(setOf(DeviceLocationToolModule(context)), testCoroutineDispatchers())
 
-    private suspend fun TestScope.response(enabled: Set<String>) = toolbox().execute("location.get", JsonObject(emptyMap()), launcher) { enabled }
+    private suspend fun TestScope.response(enabled: Set<String>, params: JsonObject = JsonObject(emptyMap())) =
+        toolbox().execute("location.get", params, launcher) { enabled }
 
     private fun permission(granted: Boolean) = if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
 

@@ -42,7 +42,7 @@ class DeviceLocationToolModule @Inject constructor(
     override val definitions = listOf(
         AndroidToolDefinition(
             "location.get",
-            "Read this phone's location once. Android controls location permission and precision. Returns coordinates, accuracy and measurement time.",
+            "One fix; allowed precision, accuracy, time",
             buildJsonObject {
                 put("type", "object")
                 put("additionalProperties", false)
@@ -75,11 +75,12 @@ class DeviceLocationToolModule @Inject constructor(
         val manager = context.getSystemService(LocationManager::class.java) ?: return unavailable("Android location is unavailable.")
         if (!LocationManagerCompat.isLocationEnabled(manager)) return unavailable("Location services are turned off on this phone.")
         val candidates = if (permission == AndroidLocationPermission.Approximate) approximateProviders else preciseProviders
-        val provider = try {
-            candidates.firstOrNull { LocationManagerCompat.hasProvider(manager, it) && manager.isProviderEnabled(it) }
+        val providers = try {
+            candidates.filter { LocationManagerCompat.hasProvider(manager, it) && manager.isProviderEnabled(it) }
         } catch (_: SecurityException) {
             return permissionRequired()
-        } ?: return unavailable("No location provider is enabled for the precision Android granted.")
+        }
+        if (providers.isEmpty()) return unavailable("No location provider is enabled for the precision Android granted.")
         val current = grants()
         if (current.isEmpty()) {
             return AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "The location request is no longer authorized.")
@@ -90,29 +91,63 @@ class DeviceLocationToolModule @Inject constructor(
             AndroidLocationPermission.read(context) == AndroidLocationPermission.Precise
         val startedAt = SystemClock.elapsedRealtimeNanos()
         val location = try {
-            withTimeoutOrNull(timeout) { readLocation(manager, provider) }
+            readFreshLocation(manager, providers, timeout, maxAge, startedAt, initiallyPrecise, grants)
         } catch (_: SecurityException) {
             return permissionRequired()
         }
         if (AndroidLocationPermission.read(context) == AndroidLocationPermission.None) return permissionRequired()
-        if (location == null) return unavailable("No current location fix was available in time.")
         if (grants().isEmpty()) return AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "Location access was revoked.")
-        val ageNs = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
-        val stale = if (maxAge == 0L) location.elapsedRealtimeNanos < startedAt else ageNs / 1_000_000L > maxAge
-        if (ageNs < 0 || stale) return unavailable("The phone returned a location older than requested.")
-        val precise = initiallyPrecise && mayDisclosePrecise()
+        if (location == null || !location.isFresh(maxAge, startedAt)) return unavailable("No current location fix was available in time.")
+        val accuracy = location.horizontalAccuracyMeters()
+        val precise = initiallyPrecise && accuracy != null && accuracy < APPROXIMATE_ACCURACY_METERS && mayDisclosePrecise()
         return AndroidToolResult.Success(
             payload = buildJsonObject {
                 put("lat", if (precise) location.latitude else round(location.latitude * 100) / 100)
                 put("lon", if (precise) location.longitude else round(location.longitude * 100) / 100)
-                if (location.hasAccuracy() || !precise) {
-                    put("accuracyMeters", if (precise) location.accuracy.toDouble() else maxOf(location.accuracy.toDouble(), 1_000.0))
+                if (accuracy != null) {
+                    put("accuracyMeters", if (precise) accuracy else maxOf(accuracy, APPROXIMATE_ACCURACY_METERS))
                 }
                 put("isPrecise", precise)
                 put("timestamp", Instant.ofEpochMilli(location.time).toString())
             },
             canDisclose = { AndroidLocationPermission.read(context) != AndroidLocationPermission.None && (!precise || mayDisclosePrecise()) },
         )
+    }
+
+    private suspend fun readFreshLocation(
+        manager: LocationManager,
+        providers: List<String>,
+        timeoutMs: Long,
+        maxAgeMs: Long,
+        startedAt: Long,
+        preferPrecise: Boolean,
+        grants: suspend () -> Set<String>,
+    ): Location? {
+        var best: Location? = null
+        withTimeoutOrNull(timeoutMs) {
+            for ((index, provider) in providers.withIndex()) {
+                val permission = AndroidLocationPermission.read(context)
+                if (permission == AndroidLocationPermission.None || grants().isEmpty()) break
+                if (provider == LocationManager.GPS_PROVIDER && permission != AndroidLocationPermission.Precise) continue
+                val fix = try {
+                    // Give each fallback a chance within the original deadline. The last provider gets the remaining time.
+                    if (index == providers.lastIndex) readLocation(manager, provider)
+                    else withTimeoutOrNull(timeoutMs / providers.size) { readLocation(manager, provider) }
+                } catch (_: IllegalArgumentException) {
+                    // A provider can be disabled after it was selected.
+                    null
+                }
+                if (fix == null || !fix.isFresh(maxAgeMs, startedAt)) continue
+                val accuracy = fix.horizontalAccuracyMeters() ?: Double.POSITIVE_INFINITY
+                val previous = best
+                val previousAccuracy = previous?.horizontalAccuracyMeters() ?: Double.POSITIVE_INFINITY
+                if (previous == null || !previous.isFresh(maxAgeMs, startedAt) || accuracy < previousAccuracy) {
+                    best = fix
+                }
+                if (!preferPrecise || accuracy < APPROXIMATE_ACCURACY_METERS) break
+            }
+        }
+        return best
     }
 
     @SuppressLint("MissingPermission")
@@ -126,6 +161,7 @@ class DeviceLocationToolModule @Inject constructor(
     }
 
     private companion object {
+        const val APPROXIMATE_ACCURACY_METERS = 1_000.0
         val parameterKeys = setOf("maxAgeMs", "timeoutMs", "desiredAccuracy")
         val accuracyOptions = listOf("coarse", "balanced", "precise")
         val approximateProviders = listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)
@@ -137,6 +173,13 @@ class DeviceLocationToolModule @Inject constructor(
             AndroidToolResult.Reason.PERMISSION_REQUIRED,
             "Android did not allow location access for this request. Check Element's location permission.",
         )
+
+        fun Location.horizontalAccuracyMeters(): Double? = accuracy.toDouble().takeIf { hasAccuracy() && it.isFinite() && it >= 0.0 }
+
+        fun Location.isFresh(maxAgeMs: Long, startedAt: Long): Boolean {
+            val ageNs = SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos
+            return ageNs >= 0 && if (maxAgeMs == 0L) elapsedRealtimeNanos >= startedAt else ageNs / 1_000_000L <= maxAgeMs
+        }
 
         fun JsonObject.integer(key: String, range: IntRange) =
             (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it in range.first.toLong()..range.last.toLong() }
