@@ -10,7 +10,7 @@
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:name=".ElementXApplication"
@@ -73,7 +73,11 @@
         <service
             android:name=".assistant.AssistantToolboxService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep a user-enabled, verified Matrix device pairing available for authorized read requests while Element is in the background. An ongoing notification lets the user stop the connection." />
+        </service>
 
         <activity
             android:name=".assistant.AssistantSettingsActivity"
