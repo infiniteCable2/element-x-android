@@ -96,6 +96,7 @@ internal fun AssistantToolboxSettings(
         }
     }
     val approved = chat.toolApps[category].orEmpty()
+    val checksIntentSupport = toolTargets.supportsAppChoice(category)
     val calendars by produceState(emptyList<AndroidToolCalendar>(), category, refresh, permissionRefresh) {
         if (category == Capabilities.CALENDAR) value = app.toolboxCalendars().candidates()
     }
@@ -186,12 +187,19 @@ internal fun AssistantToolboxSettings(
                     if (mapsStatus) checked else checked != definition.enabledWithLegacyGroup)
             })
         }
-        val labels = appChoices.associateBy(AndroidToolTarget::packageName)
-        val packages = appChoices.map { it.packageName } + approved.map { it.packageName }
-        for (packageName in packages.distinct()) {
-            val label = labels[packageName]?.label ?: packageName
+        val candidates = appChoices.associateBy(AndroidToolTarget::packageName)
+        val unverified = stringResource(R.string.screen_assistant_toolbox_compatibility_unverified)
+        if (checksIntentSupport && candidates.isEmpty() && approved.isEmpty()) {
+            Text(stringResource(R.string.screen_assistant_toolbox_no_confirmed_apps))
+        }
+        for (packageName in candidates.keys + approved.map { it.packageName }) {
+            val candidate = candidates[packageName]
+            val label = candidate?.label ?: packageName
             val granted = approved.firstOrNull { it.packageName == packageName }
-            PreferenceSwitch(title = label, subtitle = granted?.alias, isChecked = granted?.enabled == true, onCheckedChange = { checked ->
+            val subtitle = if (checksIntentSupport && candidate == null) {
+                listOfNotNull(granted?.alias, unverified).joinToString(" · ")
+            } else granted?.alias
+            PreferenceSwitch(title = label, subtitle = subtitle, isChecked = granted?.enabled == true, onCheckedChange = { checked ->
                 scope.launch {
                     val item = granted ?: AssistantToolApp(toolboxAlias(label, approved.map { it.alias }.toSet()), packageName)
                     prefs.setAssistantToolApp(chat, category, item, checked)
@@ -204,10 +212,16 @@ internal fun AssistantToolboxSettings(
                     onCheckedChange = { enabled -> scope.launch { prefs.setAssistantToolDefaultApp(chat, category, granted.alias.takeIf { enabled }) } },
                 )
                 for (definition in details.filter { it.requiresTargetApp && (it.command != "media.item.open" || packageName == SPOTIFY_PACKAGE) }) {
-                    PreferenceSwitch(title = toolboxCommandLabel(definition.command),
-                        isChecked = definition.command in granted.commands, onCheckedChange = { enabled ->
-                            scope.launch { prefs.setAssistantToolAppAction(chat, category, granted.alias, definition.command, enabled) }
-                        })
+                    val command = definition.command
+                    val alreadyGranted = command in granted.commands
+                    val compatible = !checksIntentSupport || candidate?.supportedCommands?.contains(command) == true
+                    if (!compatible && !alreadyGranted) continue
+                    PreferenceSwitch(
+                        title = toolboxCommandLabel(command),
+                        subtitle = unverified.takeUnless { compatible },
+                        isChecked = alreadyGranted,
+                        onCheckedChange = { enabled -> scope.launch { prefs.setAssistantToolAppAction(chat, category, granted.alias, command, enabled) } },
+                    )
                 }
             }
         }

@@ -845,6 +845,7 @@ class AssistantNodeCoordinatorTest {
             tokens,
             store,
             DefaultAndroidToolbox(setOf(GoogleMapsToolModule(), location, deviceStatus), scope.testCoroutineDispatchers()),
+            mockk { every { excludedStandardCatalogCommands(any()) } returns emptySet() },
             surface,
             mockk<AssistantNodeClock> { every { elapsedRealtimeMs() } answers { maxOf(scope.testScheduler.currentTime, elapsed) } },
             mockk(),

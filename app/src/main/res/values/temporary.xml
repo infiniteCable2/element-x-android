@@ -206,6 +206,8 @@
     <string name="screen_assistant_toolbox_media_access">Open Android access for Element media sessions</string>
     <string name="screen_assistant_toolbox_media_empty">Start playback in a media app to make its session available here.</string>
     <string name="screen_assistant_toolbox_default_app">Use %1$s as the default app</string>
+    <string name="screen_assistant_toolbox_compatibility_unverified">Compatibility not currently confirmed</string>
+    <string name="screen_assistant_toolbox_no_confirmed_apps">Android could not confirm a compatible app for these actions.</string>
     <string name="screen_assistant_toolbox_maps_search">Search places</string>
     <string name="screen_assistant_toolbox_maps_directions">Open route preview</string>
     <string name="screen_assistant_toolbox_maps_navigate">Start navigation</string>

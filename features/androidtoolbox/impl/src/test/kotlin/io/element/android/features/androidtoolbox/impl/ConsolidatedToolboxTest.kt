@@ -7,6 +7,10 @@ package io.element.android.features.androidtoolbox.impl
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.location.LocationManager
 import android.media.session.MediaController
 import android.media.session.PlaybackState
@@ -54,7 +58,11 @@ class ConsolidatedToolboxTest : RobolectricTest() {
     private val otherClock = AssistantToolApp("clock-two", "example.clock.two", setOf("clock.alarm.set"))
     private val selectedChat = AssistantChat(SessionId("@sample:example.org"), RoomId("!assistant:example.org"), voiceEnabled = true)
     private val selected = MutableStateFlow<AssistantChat?>(selectedChat)
-    private val context = mockk<Context>()
+    private val packages = mockk<PackageManager> {
+        every { queryIntentActivities(any<Intent>(), PackageManager.MATCH_DEFAULT_ONLY) } returns emptyList()
+        every { getApplicationInfo(any<String>(), 0) } throws PackageManager.NameNotFoundException()
+    }
+    private val context = mockk<Context> { every { packageManager } returns packages }
     private val preferences = mockk<AppPreferencesStore> { every { getAssistantChatFlow() } returns selected }
     private val targets = AndroidToolTargets(context, preferences)
     private val launches = mutableListOf<Pair<Intent, String?>>()
@@ -62,6 +70,150 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         override fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult {
             launches.add(intent to selectedPackage)
             return AndroidToolResult.Success(buildJsonObject { put("status", "submitted") })
+        }
+    }
+
+    @Test
+    fun `clock app choices retain the supported actions and compatible alternatives`() {
+        val timerOnly = clockHandler("example.clock.timer", "Timer")
+        val other = clockHandler("example.clock.alternative", "Alternative clock")
+        val disabled = clockHandler("example.clock.disabled", "Disabled clock")
+        disabled.activityInfo.applicationInfo.enabled = false
+        val suspended = clockHandler("example.clock.suspended", "Suspended clock")
+        suspended.activityInfo.applicationInfo.flags = ApplicationInfo.FLAG_SUSPENDED
+        val manager = mockk<PackageManager> {
+            every { queryIntentActivities(any<Intent>(), PackageManager.MATCH_DEFAULT_ONLY) } answers {
+                when (firstArg<Intent>().action) {
+                    AlarmClock.ACTION_SET_TIMER -> listOf(timerOnly, other, timerOnly, disabled, suspended)
+                    AlarmClock.ACTION_SET_ALARM -> listOf(other, disabled)
+                    else -> emptyList()
+                }
+            }
+        }
+        every { context.packageManager } returns manager
+
+        val candidates = targets.candidates(Capabilities.CLOCK)
+
+        assertThat(candidates).containsExactly(
+            AndroidToolTarget("example.clock.alternative", "Alternative clock", setOf("clock.alarm.set", "clock.timer.set")),
+            AndroidToolTarget("example.clock.timer", "Timer", setOf("clock.timer.set")),
+        ).inOrder()
+    }
+
+    @Test
+    fun `an unqueryable action does not discard the other confirmed clock actions`() {
+        val timerOnly = clockHandler("example.clock.timer", "Timer")
+        val manager = mockk<PackageManager> {
+            every { queryIntentActivities(any<Intent>(), PackageManager.MATCH_DEFAULT_ONLY) } answers {
+                when (firstArg<Intent>().action) {
+                    AlarmClock.ACTION_SET_ALARM -> throw SecurityException("Query not visible")
+                    AlarmClock.ACTION_SET_TIMER -> listOf(timerOnly)
+                    else -> emptyList()
+                }
+            }
+        }
+        every { context.packageManager } returns manager
+
+        assertThat(targets.candidates(Capabilities.CLOCK)).containsExactly(
+            AndroidToolTarget("example.clock.timer", "Timer", setOf("clock.timer.set")),
+        )
+    }
+
+    @Test
+    fun `catalog omits only clock actions whose approved targets are ruled out`() = runTest {
+        val alarm = "clock.alarm.set"
+        val timer = "clock.timer.set"
+        val timerApp = clockHandler(clockApp.packageName, "Timer")
+        val alternative = clockHandler(otherClock.packageName, "Alternative clock")
+        val disabled = clockHandler("example.clock.disabled", "Disabled clock")
+        disabled.activityInfo.applicationInfo.enabled = false
+        every { packages.getApplicationInfo(clockApp.packageName, 0) } returns timerApp.activityInfo.applicationInfo
+        every { packages.getApplicationInfo(disabled.activityInfo.packageName, 0) } returns disabled.activityInfo.applicationInfo
+        var alarmQueryDenied = false
+        every { packages.queryIntentActivities(any<Intent>(), PackageManager.MATCH_DEFAULT_ONLY) } answers {
+            when (firstArg<Intent>().action) {
+                AlarmClock.ACTION_SET_TIMER -> listOf(timerApp)
+                AlarmClock.ACTION_SET_ALARM -> if (alarmQueryDenied) throw SecurityException() else listOf(alternative, disabled)
+                else -> emptyList()
+            }
+        }
+        val category = Capabilities.CLOCK
+        val toolbox = DefaultAndroidToolbox(setOf(ClockIntentToolModule(targets)), testCoroutineDispatchers())
+        suspend fun catalog(vararg approved: AssistantToolApp): List<String> {
+            val chat = selectedChat.copy(toolCapabilities = setOf(category), toolApps = mapOf(category to approved.toList()))
+            val session = AndroidToolSession(toolbox, launcher) {
+                val grants = chat.toolCapabilities + approved.filter { it.enabled }.flatMap { it.commands }
+                grants - targets.excludedStandardCatalogCommands(chat)
+            }
+            return OpenClawNodeTools("sample-node", session).catalog().getValue("tools").jsonArray.map {
+                it.jsonObject.getValue("command").jsonPrimitive.content
+            }
+        }
+        val disabledGrant = AssistantToolApp("disabled-clock", disabled.activityInfo.packageName, setOf(alarm))
+        assertThat(catalog(clockApp, disabledGrant)).containsExactly(timer)
+        assertThat(catalog(clockApp, otherClock)).containsExactly(alarm, timer)
+        assertThat(catalog(clockApp, otherClock.copy(enabled = false))).containsExactly(timer)
+        assertThat(catalog(clockApp, AssistantToolApp("hidden-clock", "example.clock.hidden", setOf(alarm)))).containsExactly(alarm, timer)
+
+        alarmQueryDenied = true
+        assertThat(catalog(disabledGrant)).isEmpty()
+        assertThat(catalog(clockApp)).containsExactly(alarm, timer)
+    }
+
+    @Test
+    fun `an approved app can handle a concrete URI even when the catalog template has no match`() {
+        val command = "phone.dial"
+        val dialler = clockHandler("example.phone.target", "Phone").activityInfo.applicationInfo
+        every { packages.getApplicationInfo(dialler.packageName, 0) } returns dialler
+        val chat = selectedChat.copy(
+            toolCapabilities = setOf(Capabilities.PHONE),
+            toolApps = mapOf(Capabilities.PHONE to listOf(AssistantToolApp("dialler", dialler.packageName, setOf(command)))),
+        )
+        assertThat(targets.excludedStandardCatalogCommands(chat)).doesNotContain(command)
+    }
+
+    @Test
+    fun `an implicit alarm uses an approved compatible app while an explicit target stays pinned`() = runTest {
+        val category = Capabilities.CLOCK
+        val command = "clock.alarm.set"
+        val grants = setOf(category, command)
+        val timerApp = clockHandler(clockApp.packageName, "Timer")
+        val alternative = clockHandler(otherClock.packageName, "Alternative clock")
+        every { packages.getApplicationInfo(clockApp.packageName, 0) } returns timerApp.activityInfo.applicationInfo
+        every {
+            packages.queryIntentActivities(match<Intent> { it.action == AlarmClock.ACTION_SET_ALARM }, PackageManager.MATCH_DEFAULT_ONLY)
+        } returns listOf(alternative)
+        selected.value = selectedChat.copy(
+            toolApps = mapOf(category to listOf(clockApp, otherClock)),
+            toolDefaultAppAliases = mapOf(category to clockApp.alias),
+        )
+        val attempted = mutableListOf<String?>()
+        val checkingLauncher = object : AndroidToolLauncher by launcher {
+            override fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult {
+                attempted.add(selectedPackage)
+                if (selectedPackage != otherClock.packageName) return AndroidToolResult.Failure(AndroidToolResult.Reason.UNSUPPORTED, "No handler")
+                return launcher.submitIntent(intent, selectedPackage)
+            }
+        }
+        val toolbox = DefaultAndroidToolbox(setOf(ClockIntentToolModule(targets)), testCoroutineDispatchers())
+        val alarm = objectFrom("""{"hour":7,"minute":30}""")
+        assertThat(toolbox.execute(command, alarm, checkingLauncher) { grants }).isInstanceOf(AndroidToolResult.Success::class.java)
+        val explicit = toolbox.execute(command, alarm + ("app" to JsonPrimitive(clockApp.alias)), checkingLauncher) { grants }
+        assertThat(explicit.reason()).isEqualTo(AndroidToolResult.Reason.UNSUPPORTED)
+        assertThat(attempted).containsExactly(otherClock.packageName, clockApp.packageName).inOrder()
+        assertThat(launches.single().second).isEqualTo(otherClock.packageName)
+    }
+
+    private fun clockHandler(packageId: String, label: String) = ResolveInfo().apply {
+        activityInfo = ActivityInfo().apply {
+            packageName = packageId
+            enabled = true
+            exported = true
+            applicationInfo = ApplicationInfo().apply {
+                packageName = packageId
+                nonLocalizedLabel = label
+                enabled = true
+            }
         }
     }
 

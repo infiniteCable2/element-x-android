@@ -24,6 +24,7 @@ import io.element.android.features.androidtoolbox.api.OpenClawNodeBindingStore
 import io.element.android.features.androidtoolbox.api.OpenClawNodeConnection
 import io.element.android.features.androidtoolbox.api.OpenClawNodeSetup
 import io.element.android.features.androidtoolbox.api.OpenClawNodeTools
+import io.element.android.features.androidtoolbox.impl.AndroidToolTargets
 import io.element.android.features.androidtoolbox.impl.ApprovedWifiAccess
 import io.element.android.features.androidtoolbox.impl.StandaloneAndroidToolLauncher
 import io.element.android.libraries.matrix.api.MatrixClientProvider
@@ -80,6 +81,7 @@ class AssistantNodeCoordinator(
     private val credentials: OpenClawDeviceAuthStore,
     private val bindings: OpenClawNodeBindingStore,
     private val toolbox: AndroidToolbox,
+    private val toolTargets: AndroidToolTargets,
     private val surface: AssistantToolSurface,
     private val clock: AssistantNodeClock,
     private val wifi: ApprovedWifiAccess,
@@ -406,10 +408,15 @@ class AssistantNodeCoordinator(
                 lockscreenNavigationOnly -> setOf("maps.navigate")
                 else -> null
             }
+            var excludedStandardCommands: Set<String>? = null
             // Catalog describes opted-in installed tools. Execution independently needs this live assistant attempt.
             val catalogSession = AndroidToolSession(toolbox, launcher, allowedCommands) {
                 val chat = selected()?.first
-                val grants = chat.effectiveToolGrants()
+                // Reuse the availability snapshot from connect.commands. Non-network tools are published on the next link.
+                val excluded = if (!pairingOnly && !lockscreenNavigationOnly && !standalone) {
+                    excludedStandardCommands ?: toolTargets.excludedStandardCatalogCommands(chat).also { excludedStandardCommands = it }
+                } else emptySet()
+                val grants = chat.effectiveToolGrants() - excluded
                 val approved = chat?.approvedWifiAccessPoints.orEmpty()
                 val useWifi = !pairingOnly && !lockscreenNavigationOnly && AndroidToolCapabilities.NETWORK in grants && approved.isNotEmpty()
                 useWifiObservation(useWifi)

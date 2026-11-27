@@ -206,6 +206,8 @@
     <string name="screen_assistant_toolbox_media_access">Android-Zugriff für Element-Mediensitzungen öffnen</string>
     <string name="screen_assistant_toolbox_media_empty">Starte die Wiedergabe in einer Medien-App, damit ihre Sitzung hier erscheint.</string>
     <string name="screen_assistant_toolbox_default_app">%1$s als Standard-App verwenden</string>
+    <string name="screen_assistant_toolbox_compatibility_unverified">Kompatibilität derzeit nicht bestätigt</string>
+    <string name="screen_assistant_toolbox_no_confirmed_apps">Android konnte für diese Aktionen keine kompatible App bestätigen.</string>
     <string name="screen_assistant_toolbox_maps_search">Orte suchen</string>
     <string name="screen_assistant_toolbox_maps_directions">Routenvorschau öffnen</string>
     <string name="screen_assistant_toolbox_maps_navigate">Navigation starten</string>

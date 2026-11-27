@@ -7,6 +7,7 @@ package io.element.android.features.androidtoolbox.impl
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
@@ -32,7 +33,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-data class AndroidToolTarget(val packageName: String, val label: String)
+data class AndroidToolTarget(val packageName: String, val label: String, val supportedCommands: Set<String> = emptySet())
 
 @Inject
 class AndroidToolTargets(
@@ -43,13 +44,39 @@ class AndroidToolTargets(
 
     fun supportsAppChoice(category: String): Boolean = category in intentActions
 
-    @Suppress("DEPRECATION")
-    fun candidates(category: String): List<AndroidToolTarget> = intentActions[category].orEmpty().flatMap { route ->
-        context.packageManager.queryIntentActivities(route.template, PackageManager.MATCH_DEFAULT_ONLY).mapNotNull { result ->
-            val app = result.activityInfo?.takeIf { it.enabled && it.exported && it.applicationInfo.enabled } ?: return@mapNotNull null
-            AndroidToolTarget(app.packageName, app.applicationInfo.loadLabel(context.packageManager).toString())
+    fun candidates(category: String): List<AndroidToolTarget> {
+        val routes = intentActions[category] ?: return emptyList()
+        val packageManager = context.packageManager
+        return routes.flatMap { route ->
+            packageManager.toolHandlers(route.template).orEmpty().map { it to route.definition.command }
+        }.groupBy { (app, _) -> app.packageName }
+            .map { (packageName, handlers) ->
+                val label = handlers.first().first.loadLabel(packageManager).toString()
+                AndroidToolTarget(packageName, label, handlers.map { it.second }.toSet())
+            }
+            .sortedBy(AndroidToolTarget::label)
+    }
+
+    /** Take one snapshot for the node's command declaration. Absence alone does not prove that a package is visible. */
+    fun excludedStandardCatalogCommands(chat: AssistantChat?): Set<String> = buildSet {
+        val packageManager = context.packageManager
+        for ((category, routes) in intentActions) {
+            if (chat == null || category !in chat.toolCapabilities) {
+                routes.mapTo(this) { it.definition.command }
+                continue
+            }
+            for (route in routes) {
+                val command = route.definition.command
+                val packages = chat.eligibleToolApps(category, command).mapTo(mutableSetOf()) { it.packageName }
+                if (packageManager.possibleToolTargets(route.template, packages, route.dataDependsOnArguments).isEmpty()) {
+                    add(command)
+                }
+            }
         }
-    }.distinctBy(AndroidToolTarget::packageName).sortedBy(AndroidToolTarget::label)
+    }
+
+    internal fun possibleToolTargets(intent: Intent, packageNames: Set<String>): Set<String> =
+        context.packageManager.possibleToolTargets(intent, packageNames)
 
     @Suppress("DEPRECATION")
     fun notificationCandidates(): List<AndroidToolTarget> = context.packageManager
@@ -57,6 +84,37 @@ class AndroidToolTargets(
             val app = result.activityInfo?.takeIf { it.enabled && it.exported && it.applicationInfo.enabled } ?: return@mapNotNull null
             AndroidToolTarget(app.packageName, app.applicationInfo.loadLabel(context.packageManager).toString())
         }.distinctBy(AndroidToolTarget::packageName).sortedBy(AndroidToolTarget::label)
+}
+
+@Suppress("DEPRECATION")
+private fun PackageManager.toolHandlers(intent: Intent): List<ApplicationInfo>? = try {
+    queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).mapNotNull { result ->
+        result.activityInfo?.takeIf { it.enabled && it.exported && it.applicationInfo.isToolTargetEnabled() }?.applicationInfo
+    }
+} catch (_: SecurityException) {
+    null
+}
+
+private fun ApplicationInfo.isToolTargetEnabled() = enabled && (flags and ApplicationInfo.FLAG_SUSPENDED) == 0
+
+@Suppress("DEPRECATION")
+private fun PackageManager.visibleToolApp(packageName: String): ApplicationInfo? = try {
+    getApplicationInfo(packageName, 0)
+} catch (_: PackageManager.NameNotFoundException) {
+    null
+} catch (_: SecurityException) {
+    null
+}
+
+private fun PackageManager.possibleToolTargets(intent: Intent, packages: Set<String>, dataDependsOnArguments: Boolean = false): Set<String> {
+    if (packages.isEmpty()) return emptySet()
+    val handlers = toolHandlers(intent)?.mapTo(mutableSetOf()) { it.packageName }
+    return packages.filterTo(mutableSetOf()) { packageName ->
+        if (handlers?.contains(packageName) == true) return@filterTo true
+        val app = visibleToolApp(packageName)
+        // A template without the concrete URI cannot disprove an argument-dependent match.
+        app == null || app.isToolTargetEnabled() && (handlers == null || dataDependsOnArguments)
+    }
 }
 
 abstract class StandardIntentToolModule(
@@ -79,12 +137,16 @@ abstract class StandardIntentToolModule(
         if ("app" in params && alias == null) return invalidToolParameters()
         val intent = route.create(JsonObject(params - "app")) ?: return invalidToolParameters()
         val chat = targets.selectedChat() ?: return unavailableToolConsent()
-        val choice = chat.chooseToolApp(capability, command, alias)
+        val eligible = chat.eligibleToolApps(capability, command)
+        val possible = if (alias == null) targets.possibleToolTargets(intent, eligible.mapTo(mutableSetOf()) { it.packageName }) else null
+        val choice = chat.chooseToolApp(capability, command, alias, possible, "No permitted app can handle this Android action.")
         if (choice is AppChoice.Denied) return choice.error
         val app = (choice as AppChoice.Selected).app
         if (grants().isEmpty()) return unavailableToolConsent()
         val current = targets.selectedChat()
-        if (current?.hasSameTargetAs(chat) != true || current.chooseToolApp(capability, command, alias) != choice) return unavailableToolConsent()
+        if (current?.hasSameTargetAs(chat) != true || (alias == null && current.eligibleToolApps(capability, command) != eligible) ||
+            current.chooseToolApp(capability, command, alias, possible) != choice
+        ) return unavailableToolConsent()
         return launcher.submitIntent(intent, app.packageName)
     }
 }
@@ -113,8 +175,17 @@ internal sealed interface AppChoice {
     data class Denied(val error: AndroidToolResult.Failure) : AppChoice
 }
 
-internal fun AssistantChat.chooseToolApp(category: String, command: String, alias: String?, available: Set<String>? = null): AppChoice {
-    val eligible = toolApps[category].orEmpty().filter { it.enabled && command in it.commands }
+private fun AssistantChat.eligibleToolApps(category: String, command: String) =
+    toolApps[category].orEmpty().filter { it.enabled && command in it.commands }
+
+internal fun AssistantChat.chooseToolApp(
+    category: String,
+    command: String,
+    alias: String?,
+    available: Set<String>? = null,
+    noAvailableApp: String = "No permitted app has an active session.",
+): AppChoice {
+    val eligible = eligibleToolApps(category, command)
     if (alias != null) {
         val selected = eligible.singleOrNull { it.alias == alias } ?: return AppChoice.Denied(unavailableToolConsent())
         if (available == null || selected.packageName in available) return AppChoice.Selected(selected)
@@ -122,7 +193,7 @@ internal fun AssistantChat.chooseToolApp(category: String, command: String, alia
     }
     if (eligible.isEmpty()) return AppChoice.Denied(unavailableToolConsent())
     val choices = eligible.filter { available == null || it.packageName in available }
-    if (choices.isEmpty()) return AppChoice.Denied(failure(AndroidToolResult.Reason.NOT_AVAILABLE, "No permitted app has an active session."))
+    if (choices.isEmpty()) return AppChoice.Denied(failure(AndroidToolResult.Reason.NOT_AVAILABLE, noAvailableApp))
     val default = choices.singleOrNull { it.alias == toolDefaultAppAliases[category] }
     val selected = default ?: choices.singleOrNull()
     if (selected != null) return AppChoice.Selected(selected)
@@ -169,6 +240,7 @@ private class IntentRoute(
     val template: Intent,
     private val args: Map<String, Argument> = emptyMap(),
     private val required: Set<String> = emptySet(),
+    val dataDependsOnArguments: Boolean = false,
     private val compose: (Intent, JsonObject) -> Intent? = { intent, _ -> intent },
 ) {
     val definition = AndroidToolDefinition(
@@ -230,12 +302,14 @@ private val intentActions = mapOf(
     Capabilities.SMS to listOf(IntentRoute(
         "messages.sms.draft", "SMS draft only", Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
         mapOf("to" to text(40), "body" to text(2000)), setOf("to"),
+        dataDependsOnArguments = true,
     ) { intent, p -> normaliseNumber(p.textField("to"))?.let { to ->
         intent.setData(Uri.fromParts("smsto", to, null)).putExtra("sms_body", p.textField("body"))
     } }),
     Capabilities.EMAIL to listOf(IntentRoute(
         "messages.email.draft", "Email draft only", Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")),
         mapOf("to" to text(254), "subject" to text(240), "body" to text(2000)), setOf("to"),
+        dataDependsOnArguments = true,
     ) { intent, p -> p.textField("to")?.takeIf(email::matches)?.let { to ->
         val query = listOf("subject", "body").mapNotNull { field -> p.textField(field)?.let { "$field=${Uri.encode(it)}" } }.joinToString("&")
         val data = "mailto:${Uri.encode(to, "@+")}" + if (query.isEmpty()) "" else "?$query"
@@ -244,5 +318,6 @@ private val intentActions = mapOf(
     Capabilities.PHONE to listOf(IntentRoute(
         "phone.dial", "Open dialler only", Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
         mapOf("number" to text(40)), setOf("number"),
+        dataDependsOnArguments = true,
     ) { intent, p -> normaliseNumber(p.textField("number"))?.let { intent.setData(Uri.fromParts("tel", it, null)) } }),
 )
