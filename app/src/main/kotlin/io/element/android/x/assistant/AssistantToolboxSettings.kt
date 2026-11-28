@@ -133,6 +133,19 @@ internal fun AssistantToolboxSettings(
                 isChecked = Capabilities.LOCATION_PRECISE in chat.toolCapabilities,
                 onCheckedChange = { setGrant(Capabilities.LOCATION_PRECISE, it) },
             )
+            val backgroundPermission = remember(context, refresh, permissionRefresh) { AndroidLocationPermission.readBackground(context) }
+            val backgroundEnabled = Capabilities.LOCATION_BACKGROUND in chat.toolCapabilities
+            PreferenceSwitch(
+                title = stringResource(R.string.screen_assistant_toolbox_location_background),
+                subtitle = stringResource(R.string.screen_assistant_toolbox_location_background_description),
+                isChecked = backgroundEnabled,
+                onCheckedChange = { setGrant(Capabilities.LOCATION_BACKGROUND, it) },
+            )
+            if (backgroundEnabled && backgroundPermission == AndroidLocationPermission.None) {
+                ListItem(onClick = openAndroidAppPermissions) {
+                    Text(stringResource(R.string.screen_assistant_toolbox_location_background_settings))
+                }
+            }
         }
         if (category == Capabilities.CALENDAR) {
             ListItem(onClick = { permissions.launch(arrayOf(Manifest.permission.READ_CALENDAR)) }) {

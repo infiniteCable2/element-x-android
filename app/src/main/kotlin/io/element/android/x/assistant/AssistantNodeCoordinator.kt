@@ -405,12 +405,13 @@ class AssistantNodeCoordinator(
             val executionLauncher = if (standalone) StandaloneAndroidToolLauncher else surface.forInvocation(lockscreenNavigationOnly, ::canHandoff)
             val allowedCommands = when {
                 standalone -> StandaloneAndroidToolLauncher.advertisedCommands
-                lockscreenNavigationOnly -> setOf("maps.navigate")
+                lockscreenNavigationOnly -> setOf("maps.navigate", "location.get")
                 else -> null
             }
+            val catalogLauncher = if (standalone || lockscreenNavigationOnly) executionLauncher else launcher
             var excludedStandardCommands: Set<String>? = null
             // Catalog describes opted-in installed tools. Execution independently needs this live assistant attempt.
-            val catalogSession = AndroidToolSession(toolbox, launcher, allowedCommands) {
+            val catalogSession = AndroidToolSession(toolbox, catalogLauncher, allowedCommands) {
                 val chat = selected()?.first
                 // Reuse the availability snapshot from connect.commands. Non-network tools are published on the next link.
                 val excluded = if (!pairingOnly && !lockscreenNavigationOnly && !standalone) {

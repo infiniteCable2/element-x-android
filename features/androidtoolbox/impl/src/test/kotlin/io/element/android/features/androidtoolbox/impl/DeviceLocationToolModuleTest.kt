@@ -42,11 +42,13 @@ class DeviceLocationToolModuleTest : RobolectricTest() {
     }
     private var fine = true
     private var coarse = true
+    private var background = false
     private val context = mockk<Context> {
         every { getSystemService(LocationManager::class.java) } returns manager
         every { mainExecutor } returns Executor { it.run() }
         every { checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) } answers { permission(fine) }
         every { checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) } answers { permission(coarse) }
+        every { checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) } answers { permission(background) }
     }
     private val launcher = RecordingAndroidToolLauncher()
     private val grants = setOf("location", "location.get")
@@ -58,6 +60,20 @@ class DeviceLocationToolModuleTest : RobolectricTest() {
         coarse = false
         assertThat(response(grants).reason()).isEqualTo(AndroidToolResult.Reason.PERMISSION_REQUIRED)
         verify(exactly = 0) { manager.getCurrentLocation(any(), any(), any(), any<Consumer<Location>>()) }
+    }
+
+    @Test
+    fun `background read checks Android permission again before sending location`() = runTest {
+        val session = AndroidToolSession(toolbox(), StandaloneAndroidToolLauncher) { grants + "location.background" }
+        val params = JsonObject(emptyMap())
+        assertThat(session.execute("denied", "location.get", params).reason()).isEqualTo(AndroidToolResult.Reason.PERMISSION_REQUIRED)
+        verify(exactly = 0) { manager.getCurrentLocation(any(), any(), any(), any<Consumer<Location>>()) }
+        background = true
+        giveFix()
+        val result = session.execute("granted", "location.get", params) as AndroidToolResult.Success
+        assertThat(checkNotNull(result.canDisclose).invoke()).isTrue()
+        background = false
+        assertThat(checkNotNull(result.canDisclose).invoke()).isFalse()
     }
 
     @Test

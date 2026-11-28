@@ -37,7 +37,7 @@ class DefaultAndroidToolboxTest {
     }
 
     @Test
-    fun `standalone scope reads only opted in headless tools and explains unavailable location without reading it`() = runTest {
+    fun `standalone scope reads only opted in headless tools and requires a separate location grant`() = runTest {
         val reads = mutableListOf<String>()
         fun module(capability: String, vararg commands: String) = object : AndroidToolModule {
             override val capability = capability
@@ -65,16 +65,19 @@ class DefaultAndroidToolboxTest {
         val background = StandaloneAndroidToolLauncher
         val session = AndroidToolSession(toolbox, background, background.advertisedCommands) { activeGrants }
         val params = JsonObject(emptyMap())
-        assertThat(session.catalog().map { it.command }).containsExactly(status, location, read)
+        assertThat(session.catalog().map { it.command }).containsExactly(status, read)
         assertThat(session.execute("status", status, params)).isInstanceOf(AndroidToolResult.Success::class.java)
         assertThat(session.execute("read", read, params)).isInstanceOf(AndroidToolResult.Success::class.java)
         assertThat(session.execute("location", location, params).reason()).isEqualTo(AndroidToolResult.Reason.PERMISSION_REQUIRED)
+        activeGrants = activeGrants + AndroidToolCapabilities.LOCATION_BACKGROUND
+        assertThat(session.catalog().map { it.command }).containsExactly(status, location, read)
+        assertThat(session.execute("location-enabled", location, params)).isInstanceOf(AndroidToolResult.Success::class.java)
         assertThat(session.execute("stop", stop, params).reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
         assertThat(session.execute("maps", "maps.search", query).reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
         assertThat(background.isInteractive()).isFalse()
         activeGrants = activeGrants - AndroidToolCapabilities.NETWORK
         assertThat(session.execute("revoked", read, params).reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
-        assertThat(reads).containsExactly(status, read).inOrder()
+        assertThat(reads).containsExactly(status, read, location).inOrder()
     }
 
     @Test

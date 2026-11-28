@@ -267,7 +267,7 @@ class AssistantNodeCoordinatorTest {
     }
 
     @Test
-    fun `location requires a visible unlocked assistant over Element or another app and is excluded on the lock screen`() = runTest {
+    fun `location uses the visible assistant and requires separate consent on the lock screen`() = runTest {
         for (display in LocationDisplay.entries) {
             val fixture = Fixture(this)
             fixture.bindingSaved = true
@@ -286,7 +286,7 @@ class AssistantNodeCoordinatorTest {
             val response = withTimeout(5_000) { fixture.gateway.result.await() }
             val expectedError = when (display) {
                 LocationDisplay.Hidden -> "DEVICE_INACTIVE"
-                LocationDisplay.LockScreen -> "NOT_AUTHORIZED"
+                LocationDisplay.LockScreen -> "PERMISSION_REQUIRED"
                 LocationDisplay.Element, LocationDisplay.OtherApp -> null
             }
             assertThat(response["ok"]).isEqualTo(JsonPrimitive(expectedError == null))
@@ -294,6 +294,26 @@ class AssistantNodeCoordinatorTest {
             assertThat(fixture.locationReads).isEqualTo(if (expectedError == null) 1 else 0)
             running.cancelAndJoin()
         }
+    }
+
+    @Test
+    fun `lock screen catalog includes opted-in location even with no visible assistant surface`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        fixture.locationEnabled = true
+        fixture.backgroundLocationEnabled = true
+        fixture.visible = false
+        val running = backgroundScope.launch {
+            fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId, lockscreenNavigationOnly = true) { _, _ -> true }
+        }
+        withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
+        assertThat(checkNotNull(fixture.gateway.announcedCommands)).contains(JsonPrimitive("location.get"))
+        fixture.gateway.invocation(command = "location.get", params = "{}")
+        val response = withTimeout(5_000) { fixture.gateway.result.await() }
+        assertThat(response["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.locationReads).isEqualTo(1)
+        running.cancelAndJoin()
     }
 
     @Test
@@ -713,6 +733,7 @@ class AssistantNodeCoordinatorTest {
         var visible = true
         var mapsEnabled = true
         var locationEnabled = false
+        var backgroundLocationEnabled = false
         var locationReads = 0
         var deviceStatusEnabled = false
         var deviceStatusReads = 0
@@ -761,6 +782,7 @@ class AssistantNodeCoordinatorTest {
                     toolCapabilities = buildSet {
                         if (mapsEnabled) add("maps")
                         if (locationEnabled) addAll(listOf("location", "location.get"))
+                        if (backgroundLocationEnabled) add("location.background")
                         if (deviceStatusEnabled) addAll(listOf("device", "device.status"))
                     },
                 ) to binding

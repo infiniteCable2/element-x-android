@@ -52,6 +52,8 @@ data class AndroidAppLaunch(val packageName: String, val uri: String)
 
 /** A launch surface belongs to a visible, user-initiated assistant session, not to remote JSON. */
 interface AndroidToolLauncher {
+    val requiresBackgroundLocationPermission: Boolean get() = false
+
     fun isInteractive(): Boolean
     fun isAppAvailable(packageName: String): Boolean
     fun submit(action: AndroidAppLaunch): AndroidToolResult
@@ -129,6 +131,7 @@ object AndroidToolCapabilities {
     const val MEDIA = "media"
     const val LOCATION = "location"
     const val LOCATION_PRECISE = "location.precise"
+    const val LOCATION_BACKGROUND = "location.background"
     const val NETWORK = "network"
     const val NETWORK_DEVICE_READ = "network.device.read"
     const val NETWORK_DEVICE_READ_V2 = "network.device.read.v2"

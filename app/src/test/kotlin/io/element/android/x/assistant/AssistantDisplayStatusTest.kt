@@ -66,7 +66,8 @@ class AssistantDisplayStatusTest {
         val queued = ready.copy(work = TalkActivity.Work(2, 1, 0))
         val waiting = queued.copy(output = TalkActivity.Output(1, TalkActivity.OutputState.STREAMING, TalkActivity.OutputPurpose.WAITING))
         assertThat(muted.copy(activity = queued).talkStatus()).isEqualTo(AssistantTalkStatus.Queued)
-        assertThat(muted.copy(activity = waiting).talkStatus()).isEqualTo(AssistantTalkStatus.WaitPrompt)
+        assertThat(muted.copy(activity = waiting).talkStatus()).isEqualTo(AssistantTalkStatus.Queued)
+        assertThat(muted.copy(activity = waiting.copy(work = ready.work)).talkStatus()).isEqualTo(AssistantTalkStatus.WaitPrompt)
         assertThat(muted.copy(activity = ready).talkStatus()).isNull()
     }
 

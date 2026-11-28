@@ -98,6 +98,15 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
             spoken.value = last.sequence
         }
         onNodeWithText(last.text).assertIsNotDisplayed()
+
+        // Reaching the end by hand must not reactivate a stale audio cue.
+        onNode(hasScrollAction()).performScrollToIndex(full.size + 1)
+        onNodeWithText(last.text).assertIsDisplayed()
+        runOnIdle { spoken.value = 9L }
+        onNodeWithText(last.text).assertIsDisplayed()
+        val follow = requireNotNull(activity).getString(R.string.screen_assistant_voice_resume_following)
+        onNodeWithText(follow).performClick()
+        onNodeWithText(full[8].text).assertIsDisplayed()
     }
 
     @Test
@@ -320,11 +329,12 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
             TalkActivity.Output(0, TalkActivity.OutputState.IDLE, null),
         )
         val talk = mutableStateOf(ready)
+        val captions = mutableStateOf(emptyList<AssistantVoiceCaption>())
         setSafeContent {
             ElementTheme(applySystemBarsUpdate = false) {
                 AssistantVoiceBar(
                     state = AssistantVoiceState(AssistantVoicePhase.Connected, activity = talk.value),
-                    captions = emptyList(),
+                    captions = captions.value,
                     onMute = {},
                     onHangUp = {},
                     onHide = { compact.value = true },
@@ -336,15 +346,41 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
             }
         }
         val context = requireNotNull(activity)
-        val indicator = onNodeWithContentDescription(context.getString(R.string.screen_assistant_work_running))
+        val indicator = onNodeWithText(context.getString(R.string.screen_assistant_response_preparing))
+        indicator.assertDoesNotExist()
+        runOnIdle {
+            talk.value = ready.copy(output = TalkActivity.Output(1, TalkActivity.OutputState.PREPARING, TalkActivity.OutputPurpose.GREETING))
+        }
         indicator.assertDoesNotExist()
         runOnIdle { talk.value = ready.copy(work = TalkActivity.Work(0, 0, 1)) }
-        indicator.assertExists()
+        indicator.assertIsDisplayed()
         onNodeWithContentDescription(context.getString(R.string.screen_assistant_voice_hide)).performClick()
         indicator.assertDoesNotExist()
         onNodeWithContentDescription(context.getString(R.string.screen_assistant_voice_expand)).performClick()
-        indicator.assertExists()
+        indicator.assertIsDisplayed()
+        runOnIdle {
+            talk.value = talk.value.copy(output = TalkActivity.Output(1, TalkActivity.OutputState.STREAMING, TalkActivity.OutputPurpose.WAITING))
+        }
+        onNodeWithText(context.getString(R.string.screen_assistant_compact_working)).assertExists()
+        indicator.assertIsDisplayed()
+        val answer = AssistantVoiceCaption(1, AssistantVoiceCaption.Role.Assistant, "The first line of the answer.")
+        runOnIdle { captions.value = listOf(answer) }
+        onNodeWithText(answer.text).assertIsDisplayed()
+        indicator.assertDoesNotExist()
+        runOnIdle {
+            talk.value = talk.value.copy(output = TalkActivity.Output(1, TalkActivity.OutputState.STREAMING, TalkActivity.OutputPurpose.SPEECH))
+        }
+        onNodeWithText(context.getString(R.string.screen_assistant_compact_replying)).assertExists()
+        indicator.assertDoesNotExist()
         runOnIdle { talk.value = ready }
+        onNodeWithText(context.getString(R.string.screen_assistant_voice_ready)).assertExists()
+        // Work for the next request can reach the phone before its user caption.
+        runOnIdle { talk.value = ready.copy(work = TalkActivity.Work(0, 0, 1)) }
+        onNodeWithText(answer.text).assertIsDisplayed()
+        indicator.assertIsDisplayed()
+        val nextAnswer = AssistantVoiceCaption(2, AssistantVoiceCaption.Role.Assistant, "The second answer without a user caption.")
+        runOnIdle { captions.value = listOf(answer, nextAnswer) }
+        onNodeWithText(nextAnswer.text).assertIsDisplayed()
         indicator.assertDoesNotExist()
     }
 }

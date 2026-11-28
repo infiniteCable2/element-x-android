@@ -47,15 +47,9 @@ internal fun AssistantVoiceState.talkStatus(): AssistantTalkStatus? {
     val talk = activity?.takeIf { it.connection == TalkActivity.Connection.READY } ?: return null
     val micMuted = muted || phase == AssistantVoicePhase.Muted
 
-    if (talk.output.state == TalkActivity.OutputState.STREAMING) {
-        return when (talk.output.purpose) {
-            TalkActivity.OutputPurpose.SPEECH -> AssistantTalkStatus.Speaking
-            TalkActivity.OutputPurpose.GREETING -> AssistantTalkStatus.Greeting
-            TalkActivity.OutputPurpose.WAITING -> AssistantTalkStatus.WaitPrompt
-            null -> AssistantTalkStatus.SendingAudio
-        }
-    }
+    val streaming = talk.output.state == TalkActivity.OutputState.STREAMING
     return when {
+        streaming && talk.output.purpose == TalkActivity.OutputPurpose.SPEECH -> AssistantTalkStatus.Speaking
         talk.work.running > 0 -> AssistantTalkStatus.Working
         talk.work.queued > 0 -> AssistantTalkStatus.Queued
         talk.work.pending > 0 -> AssistantTalkStatus.Pending
@@ -63,6 +57,11 @@ internal fun AssistantVoiceState.talkStatus(): AssistantTalkStatus? {
         !micMuted && talk.input.phase == TalkActivity.InputPhase.SPEECH -> AssistantTalkStatus.UserSpeaking
         !micMuted && talk.input.phase == TalkActivity.InputPhase.CANDIDATE -> AssistantTalkStatus.CheckingSpeech
         talk.input.pending > 0 -> AssistantTalkStatus.Pending
+        streaming -> when (talk.output.purpose) {
+            TalkActivity.OutputPurpose.GREETING -> AssistantTalkStatus.Greeting
+            TalkActivity.OutputPurpose.WAITING -> AssistantTalkStatus.WaitPrompt
+            else -> AssistantTalkStatus.SendingAudio
+        }
         talk.output.state == TalkActivity.OutputState.PREPARING -> AssistantTalkStatus.PreparingAudio
         micMuted -> null
         talk.input.phase == TalkActivity.InputPhase.RECEIVING -> AssistantTalkStatus.Receiving

@@ -33,8 +33,16 @@ class DefaultAndroidToolbox(
 
     override fun settingsGroups() = groups
 
+    private fun hasLocationGrant(capability: String, launcher: AndroidToolLauncher, grants: Set<String>) =
+        capability != AndroidToolCapabilities.LOCATION || !launcher.requiresBackgroundLocationPermission ||
+            AndroidToolCapabilities.LOCATION_BACKGROUND in grants
+
     override fun catalog(launcher: AndroidToolLauncher, grants: Set<String>) = handlers.values
-        .filter { (module, definition) -> AndroidToolCapabilities.allows(module.capability, definition, grants) && module.isAvailable(launcher) }
+        .filter { (module, definition) ->
+            AndroidToolCapabilities.allows(module.capability, definition, grants) &&
+                hasLocationGrant(module.capability, launcher, grants) &&
+                module.isAvailable(launcher)
+        }
         .map { (_, definition) -> definition }
         .sortedBy { it.command }
 
@@ -44,18 +52,27 @@ class DefaultAndroidToolbox(
                 ?: return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.UNKNOWN_COMMAND, "Unknown Android command.")
             fun allowed(current: Set<String>) = AndroidToolCapabilities.allows(module.capability, definition, current)
             val standalone = launcher === StandaloneAndroidToolLauncher
-            fun interactive() = if (standalone) StandaloneAndroidToolLauncher.allowsRead(command) else {
-                !definition.requiresForeground || launcher.isInteractive()
+            fun interactive() = when {
+                standalone -> StandaloneAndroidToolLauncher.allowsRead(command)
+                module.capability == AndroidToolCapabilities.LOCATION && launcher.requiresBackgroundLocationPermission -> true
+                else -> !definition.requiresForeground || launcher.isInteractive()
             }
-            if (!allowed(grants())) {
+            val initialGrants = grants()
+            if (!allowed(initialGrants)) {
                 return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "Enable this Android action in Element first.")
             }
+            if (!hasLocationGrant(module.capability, launcher, initialGrants)) {
+                return@withContext AndroidToolResult.Failure(
+                    AndroidToolResult.Reason.PERMISSION_REQUIRED,
+                    "Enable background location requests under Location in the Android Toolbox.",
+                )
+            }
             if (!interactive()) {
-                return@withContext if (standalone) StandaloneAndroidToolLauncher.unavailable(command) else AndroidToolResult.Failure(
+                return@withContext if (standalone) StandaloneAndroidToolLauncher.unavailable() else AndroidToolResult.Failure(
                     AndroidToolResult.Reason.DEVICE_INACTIVE, "The assistant must be visible and the phone available.",
                 )
             }
-            suspend fun liveGrants() = grants().takeIf { allowed(it) && interactive() }.orEmpty()
+            suspend fun liveGrants() = grants().takeIf { allowed(it) && hasLocationGrant(module.capability, launcher, it) && interactive() }.orEmpty()
             try {
                 module.executionUnavailable(launcher)?.let { return@withContext it }
                 val result = module.execute(command, params, launcher, ::liveGrants)

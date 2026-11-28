@@ -26,6 +26,7 @@
     <string name="screen_assistant_input_transcribing">Transcribing speech</string>
     <string name="screen_assistant_input_unknown">Input status unavailable</string>
     <string name="screen_assistant_work_running">Processing your request</string>
+    <string name="screen_assistant_response_preparing">Preparing a response</string>
     <string name="screen_assistant_work_queued">Request queued</string>
     <string name="screen_assistant_work_pending">Request pending</string>
     <string name="screen_assistant_output_preparing">Preparing audio</string>
@@ -67,7 +68,8 @@
     <string name="screen_network_settings_request_permission">Allow local network access</string>
     <string name="screen_network_settings_permissions">Permissions</string>
     <string name="screen_network_settings_local_network_access">Local network access</string>
-    <string name="screen_network_settings_precise_location_access">Precise location for Wi-Fi detection</string>
+    <string name="screen_network_settings_precise_location_access">Identify the Wi-Fi access point</string>
+    <string name="screen_network_settings_wifi_identity_description">Android requires precise location permission to identify the access point. Manage assistant location requests under Location in the Android Toolbox.</string>
     <string name="screen_network_settings_permission_granted">Allowed</string>
     <string name="screen_network_settings_permission_missing">Not allowed</string>
     <string name="screen_network_settings_permission_not_required">No separate permission required on this Android version</string>
@@ -111,13 +113,13 @@
     <string name="screen_assistant_voice_you">You</string>
     <string name="screen_room_details_node_title">Pair Android Toolbox</string>
     <string name="screen_assistant_toolbox_pairing_loading">Checking saved pairing…</string>
-    <string name="screen_assistant_toolbox_pairing_missing">No saved toolbox pairing for this chat</string>
-    <string name="screen_assistant_toolbox_pairing_saved">Toolbox pairing saved</string>
+    <string name="screen_assistant_toolbox_pairing_missing">No saved Android Toolbox pairing for this chat</string>
+    <string name="screen_assistant_toolbox_pairing_saved">Android Toolbox pairing saved</string>
     <string name="screen_assistant_toolbox_pairing_unavailable">Saved pairing could not be checked</string>
     <string name="screen_assistant_toolbox_pair_again">Pair again</string>
     <string name="screen_assistant_toolbox_connection_idle">Only connected during an assistant call</string>
-    <string name="screen_assistant_toolbox_connection_connecting">Connecting toolbox…</string>
-    <string name="screen_assistant_toolbox_connection_connected">Toolbox connected</string>
+    <string name="screen_assistant_toolbox_connection_connecting">Connecting Android Toolbox…</string>
+    <string name="screen_assistant_toolbox_connection_connected">Android Toolbox connected</string>
     <string name="screen_assistant_toolbox_connection_rejected">Last attempt was rejected by the gateway.</string>
     <string name="screen_assistant_toolbox_connection_timeout">Last attempt timed out.</string>
     <string name="screen_assistant_toolbox_standalone">Connect outside calls</string>
@@ -126,7 +128,7 @@
     <string name="screen_assistant_toolbox_standalone_stop">Disconnect</string>
     <string name="screen_assistant_toolbox_standalone_failed">Could not start Android Toolbox outside calls.</string>
     <string name="screen_assistant_toolbox_read_only_call">Android Toolbox is read-only in this call</string>
-    <string name="screen_assistant_toolbox_connection_failed">The toolbox link could not be established or was interrupted.</string>
+    <string name="screen_assistant_toolbox_connection_failed">The Android Toolbox connection could not be established or was interrupted.</string>
     <string name="screen_room_details_node_description">Use the device ID and one-time setup code provided by your assistant administrator. This must be a verified, encrypted direct chat. App access is enabled separately below.</string>
     <string name="screen_room_details_node_device">Assistant device ID</string>
     <string name="screen_room_details_node_code">One-time setup code</string>
@@ -139,7 +141,7 @@
     <string name="screen_assistant_settings_title">Assistant features</string>
     <string name="screen_assistant_settings_bubble">Chat bubble</string>
     <string name="screen_assistant_settings_voice">Android assistant</string>
-    <string name="screen_assistant_settings_tools">Pairing and Android Toolbox</string>
+    <string name="screen_assistant_settings_tools">Android Toolbox</string>
     <string name="screen_assistant_settings_appearance">Assistant display</string>
     <string name="screen_assistant_settings_choose_bubble">Choose a chat for the bubble</string>
     <string name="screen_assistant_settings_choose_chat">Choose the assistant chat</string>
@@ -179,6 +181,7 @@
     <string name="screen_assistant_wake_word_waiting">Enabled. Waiting for the assistant to become available.</string>
     <string name="screen_assistant_wake_word_paused">Paused during the call</string>
     <string name="screen_assistant_voice_expand">Expand assistant window</string>
+    <string name="screen_assistant_voice_resume_following">Follow playback</string>
     <string name="screen_assistant_settings_font_size">Overlay text size: %1$d%%</string>
     <string name="screen_assistant_settings_speech_timeout_off">End without speech recognition: Off</string>
     <string name="screen_assistant_settings_speech_timeout">End without speech recognition: %1$d s</string>
@@ -193,6 +196,9 @@
     <string name="screen_assistant_toolbox_location">Location</string>
     <string name="screen_assistant_toolbox_location_access">Allow Android location access</string>
     <string name="screen_assistant_toolbox_location_precise">Share precise location</string>
+    <string name="screen_assistant_toolbox_location_background">Location while the phone is locked</string>
+    <string name="screen_assistant_toolbox_location_background_description">Allow individual location requests while the assistant is closed. Element needs Android’s Allow all the time permission.</string>
+    <string name="screen_assistant_toolbox_location_background_settings">Open Android app settings to allow all the time</string>
     <string name="screen_assistant_toolbox_location_precise_description">Let the assistant receive precise coordinates when Android grants that access.</string>
     <string name="screen_assistant_toolbox_location_permission_title">Android location permission</string>
     <string name="screen_assistant_toolbox_location_permission_none">No location access</string>
@@ -203,7 +209,7 @@
     <string name="screen_assistant_toolbox_location_settings_unavailable">Android app settings could not be opened.</string>
     <string name="screen_assistant_toolbox_location_read">Read current location</string>
     <string name="screen_assistant_toolbox_calendar_access">Allow Android calendar access</string>
-    <string name="screen_assistant_toolbox_media_access">Open Android access for Element media sessions</string>
+    <string name="screen_assistant_toolbox_media_access">Open Android settings for media session access</string>
     <string name="screen_assistant_toolbox_media_empty">Start playback in a media app to make its session available here.</string>
     <string name="screen_assistant_toolbox_default_app">Use %1$s as the default app</string>
     <string name="screen_assistant_toolbox_compatibility_unverified">Compatibility not currently confirmed</string>
@@ -241,5 +247,5 @@
     <string name="screen_assistant_toolbox_gyroscope">Allow gyroscope readings</string>
     <string name="screen_assistant_toolbox_notifications">App notifications</string>
     <string name="screen_assistant_toolbox_notifications_read">Read active notifications</string>
-    <string name="screen_assistant_toolbox_notifications_access">Open Android access for Element app notifications</string>
+    <string name="screen_assistant_toolbox_notifications_access">Open Android settings for notification access</string>
 </resources>

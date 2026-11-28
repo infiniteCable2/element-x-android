@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="toolbox_media_session_access">Element media sessions</string>
-    <string name="toolbox_app_notification_access">Element app notifications</string>
+    <string name="toolbox_media_session_access">Android Toolbox (media sessions)</string>
+    <string name="toolbox_app_notification_access">Android Toolbox (app notifications)</string>
 </resources>

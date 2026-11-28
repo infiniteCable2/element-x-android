@@ -243,7 +243,12 @@ private fun NetworkPermissionDetails(
     else R.string.screen_network_settings_permission_missing
     ListItem(
         content = { Text(stringResource(R.string.screen_network_settings_precise_location_access)) },
-        supportingContent = { Text(stringResource(identityStatus)) },
+        supportingContent = {
+            Column {
+                Text(stringResource(identityStatus))
+                Text(stringResource(R.string.screen_network_settings_wifi_identity_description))
+            }
+        },
     )
     if (!hasIdentityPermission) {
         TextButton(text = stringResource(R.string.screen_network_settings_request_identity), onClick = requestIdentityPermission)

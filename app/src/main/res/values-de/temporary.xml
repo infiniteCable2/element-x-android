@@ -26,6 +26,7 @@
     <string name="screen_assistant_input_transcribing">Sprache wird in Text umgewandelt</string>
     <string name="screen_assistant_input_unknown">Eingabestatus nicht verfügbar</string>
     <string name="screen_assistant_work_running">Anfrage wird verarbeitet</string>
+    <string name="screen_assistant_response_preparing">Antwort wird vorbereitet</string>
     <string name="screen_assistant_work_queued">Anfrage wartet</string>
     <string name="screen_assistant_work_pending">Anfrage offen</string>
     <string name="screen_assistant_output_preparing">Sprachausgabe wird vorbereitet</string>
@@ -67,7 +68,8 @@
     <string name="screen_network_settings_request_permission">Zugriff auf das lokale Netzwerk erlauben</string>
     <string name="screen_network_settings_permissions">Berechtigungen</string>
     <string name="screen_network_settings_local_network_access">Zugriff auf das lokale Netzwerk</string>
-    <string name="screen_network_settings_precise_location_access">Genauer Standort zur WLAN-Erkennung</string>
+    <string name="screen_network_settings_precise_location_access">WLAN-Zugangspunkt erkennen</string>
+    <string name="screen_network_settings_wifi_identity_description">Android verlangt dafür die Berechtigung für den genauen Standort. Standortabfragen für den Assistenten steuerst du in der Android-Toolbox unter „Standort“.</string>
     <string name="screen_network_settings_permission_granted">Erlaubt</string>
     <string name="screen_network_settings_permission_missing">Nicht erlaubt</string>
     <string name="screen_network_settings_permission_not_required">Auf dieser Android-Version nicht separat erforderlich</string>
@@ -111,13 +113,13 @@
     <string name="screen_assistant_voice_you">Du</string>
     <string name="screen_room_details_node_title">Android Toolbox koppeln</string>
     <string name="screen_assistant_toolbox_pairing_loading">Gespeicherte Kopplung wird geprüft …</string>
-    <string name="screen_assistant_toolbox_pairing_missing">Für diesen Chat ist keine Toolbox-Kopplung gespeichert</string>
-    <string name="screen_assistant_toolbox_pairing_saved">Toolbox-Kopplung gespeichert</string>
+    <string name="screen_assistant_toolbox_pairing_missing">Für diesen Chat ist keine Kopplung mit der Android Toolbox gespeichert</string>
+    <string name="screen_assistant_toolbox_pairing_saved">Kopplung mit der Android Toolbox gespeichert</string>
     <string name="screen_assistant_toolbox_pairing_unavailable">Die gespeicherte Kopplung konnte nicht geprüft werden</string>
     <string name="screen_assistant_toolbox_pair_again">Neu koppeln</string>
     <string name="screen_assistant_toolbox_connection_idle">Nur während eines Assistentengesprächs verbunden</string>
-    <string name="screen_assistant_toolbox_connection_connecting">Toolbox wird verbunden …</string>
-    <string name="screen_assistant_toolbox_connection_connected">Toolbox verbunden</string>
+    <string name="screen_assistant_toolbox_connection_connecting">Android Toolbox wird verbunden …</string>
+    <string name="screen_assistant_toolbox_connection_connected">Android Toolbox verbunden</string>
     <string name="screen_assistant_toolbox_connection_rejected">Das Gateway hat den letzten Verbindungsversuch abgelehnt.</string>
     <string name="screen_assistant_toolbox_connection_timeout">Der letzte Verbindungsversuch hat zu lange gedauert.</string>
     <string name="screen_assistant_toolbox_standalone">Außerhalb von Anrufen verbinden</string>
@@ -126,7 +128,7 @@
     <string name="screen_assistant_toolbox_standalone_stop">Verbindung trennen</string>
     <string name="screen_assistant_toolbox_standalone_failed">Android Toolbox konnte außerhalb von Anrufen nicht gestartet werden.</string>
     <string name="screen_assistant_toolbox_read_only_call">Android Toolbox in diesem Anruf nur für Lesezugriffe</string>
-    <string name="screen_assistant_toolbox_connection_failed">Die Toolbox-Verbindung konnte nicht aufgebaut werden oder wurde unterbrochen.</string>
+    <string name="screen_assistant_toolbox_connection_failed">Die Verbindung zur Android Toolbox konnte nicht aufgebaut werden oder wurde unterbrochen.</string>
     <string name="screen_room_details_node_description">Trage die Gerätekennung und den einmaligen Einrichtungscode von deinem Assistenten-Administrator ein. Dafür ist ein persönlich verifizierter, verschlüsselter Einzelchat nötig. Den App-Zugriff erlaubst du separat darunter.</string>
     <string name="screen_room_details_node_device">Gerätekennung des Assistenten</string>
     <string name="screen_room_details_node_code">Einmaliger Einrichtungscode</string>
@@ -139,7 +141,7 @@
     <string name="screen_assistant_settings_title">Assistenten-Funktion</string>
     <string name="screen_assistant_settings_bubble">Chat-Blase</string>
     <string name="screen_assistant_settings_voice">Android-Assistent</string>
-    <string name="screen_assistant_settings_tools">Kopplung und Android Toolbox</string>
+    <string name="screen_assistant_settings_tools">Android Toolbox</string>
     <string name="screen_assistant_settings_appearance">Darstellung</string>
     <string name="screen_assistant_settings_choose_bubble">Chat für die Blase auswählen</string>
     <string name="screen_assistant_settings_choose_chat">Assistenten-Chat auswählen</string>
@@ -179,6 +181,7 @@
     <string name="screen_assistant_wake_word_waiting">Aktiviert. Wartet auf einen verfügbaren Assistenten.</string>
     <string name="screen_assistant_wake_word_paused">Während des Gesprächs pausiert</string>
     <string name="screen_assistant_voice_expand">Assistentenfenster ausklappen</string>
+    <string name="screen_assistant_voice_resume_following">Wiedergabe folgen</string>
     <string name="screen_assistant_settings_font_size">Schriftgröße im Overlay: %1$d%%</string>
     <string name="screen_assistant_settings_speech_timeout_off">Beenden ohne Spracherkennung: Aus</string>
     <string name="screen_assistant_settings_speech_timeout">Beenden ohne Spracherkennung: %1$d s</string>
@@ -194,6 +197,9 @@
     <string name="screen_assistant_toolbox_location_access">Android-Standortzugriff erlauben</string>
     <string name="screen_assistant_toolbox_location_precise">Genauen Standort freigeben</string>
     <string name="screen_assistant_toolbox_location_precise_description">Der Assistent darf genaue Koordinaten erhalten, wenn Android diesen Zugriff gewährt.</string>
+    <string name="screen_assistant_toolbox_location_background">Standort bei gesperrtem Telefon</string>
+    <string name="screen_assistant_toolbox_location_background_description">Erlaubt einzelne Standortabfragen auch ohne geöffneten Assistenten. Dafür braucht Element die Android-Freigabe „Immer zulassen“.</string>
+    <string name="screen_assistant_toolbox_location_background_settings">Android-App-Einstellungen für „Immer zulassen“ öffnen</string>
     <string name="screen_assistant_toolbox_location_permission_title">Android-Standortberechtigung</string>
     <string name="screen_assistant_toolbox_location_permission_none">Kein Standortzugriff</string>
     <string name="screen_assistant_toolbox_location_permission_approximate">Ungefährer Standort</string>
@@ -203,7 +209,7 @@
     <string name="screen_assistant_toolbox_location_settings_unavailable">Die Android-App-Einstellungen konnten nicht geöffnet werden.</string>
     <string name="screen_assistant_toolbox_location_read">Aktuellen Standort lesen</string>
     <string name="screen_assistant_toolbox_calendar_access">Android-Kalenderzugriff erlauben</string>
-    <string name="screen_assistant_toolbox_media_access">Android-Zugriff für Element-Mediensitzungen öffnen</string>
+    <string name="screen_assistant_toolbox_media_access">Zugriff auf Mediensitzungen in Android öffnen</string>
     <string name="screen_assistant_toolbox_media_empty">Starte die Wiedergabe in einer Medien-App, damit ihre Sitzung hier erscheint.</string>
     <string name="screen_assistant_toolbox_default_app">%1$s als Standard-App verwenden</string>
     <string name="screen_assistant_toolbox_compatibility_unverified">Kompatibilität derzeit nicht bestätigt</string>
@@ -241,5 +247,5 @@
     <string name="screen_assistant_toolbox_gyroscope">Drehgeschwindigkeit messen</string>
     <string name="screen_assistant_toolbox_notifications">App-Benachrichtigungen</string>
     <string name="screen_assistant_toolbox_notifications_read">Aktive Benachrichtigungen lesen</string>
-    <string name="screen_assistant_toolbox_notifications_access">Android-Zugriff für Element-App-Benachrichtigungen öffnen</string>
+    <string name="screen_assistant_toolbox_notifications_access">Benachrichtigungszugriff in Android öffnen</string>
 </resources>

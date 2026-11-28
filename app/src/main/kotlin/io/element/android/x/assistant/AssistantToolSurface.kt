@@ -33,6 +33,8 @@ class AssistantToolSurface(private val factory: AndroidToolLauncherFactory) {
         val allowed = { binding?.isVisible?.invoke() == true && isAuthorised() }
         val delegate = if (lockscreenNavigationOnly) factory.createLockscreenNavigation(allowed) else factory.create(allowed)
         return object : AndroidToolLauncher by delegate {
+            override val requiresBackgroundLocationPermission = lockscreenNavigationOnly
+
             override fun submit(action: AndroidAppLaunch): AndroidToolResult = handoff { delegate.submit(action) }
 
             override fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult = handoff { delegate.submitIntent(intent, selectedPackage) }

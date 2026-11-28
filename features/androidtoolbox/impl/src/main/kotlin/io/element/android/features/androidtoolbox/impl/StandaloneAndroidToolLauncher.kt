@@ -12,24 +12,23 @@ import io.element.android.features.androidtoolbox.api.AndroidToolResult
 
 /** A cross-channel link cannot acquire a voice call's UI or a local charging-stop confirmation. */
 object StandaloneAndroidToolLauncher : AndroidToolLauncher {
+    override val requiresBackgroundLocationPermission = true
+
     private val readCommands = setOf(
         "device.status",
+        "location.get",
         AndroidToolCapabilities.NETWORK_DEVICE_READ,
         AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
         AndroidToolCapabilities.NETWORK_DEVICE_HISTORY,
     )
-    private const val LOCATION = "location.get"
-    val advertisedCommands = readCommands + LOCATION
+    val advertisedCommands = readCommands
 
     internal fun allowsRead(command: String) = command in readCommands
 
-    internal fun unavailable(command: String): AndroidToolResult.Failure = if (command == LOCATION) {
-        AndroidToolResult.Failure(AndroidToolResult.Reason.PERMISSION_REQUIRED, "Background location is unavailable. Open an assistant call to read location.")
-    } else {
+    internal fun unavailable(): AndroidToolResult.Failure =
         AndroidToolResult.Failure(AndroidToolResult.Reason.DEVICE_INACTIVE, "This action requires the assistant to be visible.")
-    }
 
     override fun isInteractive() = false
     override fun isAppAvailable(packageName: String) = false
-    override fun submit(action: AndroidAppLaunch) = unavailable("")
+    override fun submit(action: AndroidAppLaunch) = unavailable()
 }
