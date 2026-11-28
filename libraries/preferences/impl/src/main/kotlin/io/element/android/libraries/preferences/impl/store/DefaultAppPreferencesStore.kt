@@ -25,6 +25,7 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantToolApp
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
@@ -48,6 +49,10 @@ private val assistantWakeWordWhileLockedKey = booleanPreferencesKey("assistantWa
 private val assistantOverlayTransparencyKey = intPreferencesKey("assistantOverlayTransparency")
 private val assistantOverlayFontSizeKey = intPreferencesKey("assistantOverlayFontSize")
 private val assistantSpeechTimeoutKey = intPreferencesKey("assistantSpeechTimeout")
+private val assistantIdleDotKey = booleanPreferencesKey("assistantIdleDot")
+private val assistantOpenControlsKey = booleanPreferencesKey("assistantOpenControls")
+private val assistantTextOnStartKey = stringPreferencesKey("assistantTextOnStart")
+private val assistantControlsOrientationKey = stringPreferencesKey("assistantControlsOrientation")
 private val assistantChatRoomKey = stringPreferencesKey("assistantChatRoom")
 private val assistantVoiceEnabledKey = booleanPreferencesKey("assistantVoiceEnabled")
 private val androidAssistantSelectionSetKey = booleanPreferencesKey("androidAssistantSelectionSet")
@@ -110,6 +115,7 @@ class DefaultAppPreferencesStore(
         AssistantVoiceOptions(
             fontPercent = it[assistantOverlayFontSizeKey] ?: 100,
             speechTimeoutSeconds = it[assistantSpeechTimeoutKey] ?: 0,
+            overlay = it.assistantOverlayOptions(),
         ).normalised()
     }.distinctUntilChanged()
 
@@ -120,6 +126,25 @@ class DefaultAppPreferencesStore(
     override suspend fun setAssistantSpeechTimeout(seconds: Int) {
         store.edit { it[assistantSpeechTimeoutKey] = AssistantVoiceOptions(speechTimeoutSeconds = seconds).normalised().speechTimeoutSeconds }
     }
+
+    override suspend fun updateAssistantOverlayOptions(update: (AssistantOverlayOptions) -> AssistantOverlayOptions) {
+        store.edit {
+            val options = update(it.assistantOverlayOptions())
+            it[assistantIdleDotKey] = options.showIdleDot
+            it[assistantOpenControlsKey] = options.openControlsOnStart
+            it[assistantTextOnStartKey] = options.textOnStart.name
+            it[assistantControlsOrientationKey] = options.orientation.name
+        }
+    }
+
+    private fun Preferences.assistantOverlayOptions() = AssistantOverlayOptions(
+        showIdleDot = this[assistantIdleDotKey] ?: false,
+        openControlsOnStart = this[assistantOpenControlsKey] ?: true,
+        textOnStart = AssistantOverlayOptions.TextOnStart.entries.firstOrNull { it.name == this[assistantTextOnStartKey] }
+            ?: AssistantOverlayOptions.TextOnStart.WithControls,
+        orientation = AssistantOverlayOptions.Orientation.entries.firstOrNull { it.name == this[assistantControlsOrientationKey] }
+            ?: AssistantOverlayOptions.Orientation.Horizontal,
+    )
 
     override fun getAssistantChatFlow(): Flow<AssistantChat?> = store.data.map { prefs ->
         val sessionId = prefs[assistantChatSessionKey] ?: return@map null

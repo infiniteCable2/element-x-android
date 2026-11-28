@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.AssistantToolApp
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
+import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.element.android.libraries.preferences.api.store.PreferenceDataStoreFactory
 import io.element.android.libraries.preferences.test.FakePreferenceDataStoreFactory
@@ -82,6 +83,24 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
         reopened.setAssistantOverlayFontSize(150)
         reopened.setAssistantSpeechTimeout(-1)
         assertThat(store.getAssistantVoiceOptionsFlow().first()).isEqualTo(AssistantVoiceOptions(fontPercent = 140, speechTimeoutSeconds = 0))
+    }
+
+    @Test
+    fun `assistant overlay defaults and visibility settings persist independently`() = runTest {
+        val dataStore = FakePreferenceDataStoreFactory().create("assistant-overlay-test")
+        val factory = object : PreferenceDataStoreFactory {
+            override fun create(name: String) = dataStore
+        }
+        val store = DefaultAppPreferencesStore(buildMeta, factory)
+        assertThat(store.getAssistantVoiceOptionsFlow().first().overlay).isEqualTo(AssistantOverlayOptions())
+        store.updateAssistantOverlayOptions { it.copy(showIdleDot = true, openControlsOnStart = false) }
+        store.updateAssistantOverlayOptions {
+            it.copy(textOnStart = AssistantOverlayOptions.TextOnStart.AlongsideDot, orientation = AssistantOverlayOptions.Orientation.Vertical)
+        }
+        val reopened = DefaultAppPreferencesStore(buildMeta, factory)
+        assertThat(reopened.getAssistantVoiceOptionsFlow().first().overlay).isEqualTo(
+            AssistantOverlayOptions(true, false, AssistantOverlayOptions.TextOnStart.AlongsideDot, AssistantOverlayOptions.Orientation.Vertical),
+        )
     }
 
     @Test

@@ -5,7 +5,11 @@
 
 package io.element.android.libraries.preferences.api.store
 
-data class AssistantVoiceOptions(val fontPercent: Int = 100, val speechTimeoutSeconds: Int = 0) {
+data class AssistantVoiceOptions(
+    val fontPercent: Int = 100,
+    val speechTimeoutSeconds: Int = 0,
+    val overlay: AssistantOverlayOptions = AssistantOverlayOptions(),
+) {
     fun normalised() = copy(
         fontPercent = fontPercent.coerceIn(fontSizes),
         speechTimeoutSeconds = speechTimeoutSeconds.takeIf { it in speechTimeouts } ?: 0,
@@ -15,4 +19,14 @@ data class AssistantVoiceOptions(val fontPercent: Int = 100, val speechTimeoutSe
         val fontSizes = 90..140
         val speechTimeouts = listOf(0, 6, 10, 15, 30)
     }
+}
+
+data class AssistantOverlayOptions(
+    val showIdleDot: Boolean = false,
+    val openControlsOnStart: Boolean = true,
+    val textOnStart: TextOnStart = TextOnStart.WithControls,
+    val orientation: Orientation = Orientation.Horizontal,
+) {
+    enum class TextOnStart { Off, WithControls, AlongsideDot }
+    enum class Orientation { Horizontal, Vertical }
 }

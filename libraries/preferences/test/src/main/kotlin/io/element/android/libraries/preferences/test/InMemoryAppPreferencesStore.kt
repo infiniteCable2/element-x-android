@@ -13,6 +13,7 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantToolApp
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
@@ -86,6 +87,10 @@ class InMemoryAppPreferencesStore(
 
     override suspend fun setAssistantSpeechTimeout(seconds: Int) {
         assistantVoiceOptions.update { it.copy(speechTimeoutSeconds = seconds).normalised() }
+    }
+
+    override suspend fun updateAssistantOverlayOptions(update: (AssistantOverlayOptions) -> AssistantOverlayOptions) {
+        assistantVoiceOptions.update { it.copy(overlay = update(it.overlay)) }
     }
 
     private val androidAssistantSelection = MutableStateFlow<AssistantChat?>(null)

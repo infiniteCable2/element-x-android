@@ -27,6 +27,7 @@ interface AppPreferencesStore {
     fun getAssistantVoiceOptionsFlow(): Flow<AssistantVoiceOptions>
     suspend fun setAssistantOverlayFontSize(percent: Int)
     suspend fun setAssistantSpeechTimeout(seconds: Int)
+    suspend fun updateAssistantOverlayOptions(update: (AssistantOverlayOptions) -> AssistantOverlayOptions)
 
     /** The target that owns the local Node and Android Toolbox grants. */
     fun getAssistantChatFlow(): Flow<AssistantChat?>
