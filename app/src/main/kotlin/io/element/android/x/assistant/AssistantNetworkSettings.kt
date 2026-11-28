@@ -34,7 +34,6 @@ import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.Switch
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
-import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -46,7 +45,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun AssistantNetworkSettings(
     app: AppBindings,
-    sessionId: SessionId,
+    chat: AssistantChat?,
+    chatLabel: String,
     refresh: Int,
     openAndroidAppPermissions: () -> Unit,
     openAndroidLocationSettings: () -> Unit,
@@ -57,8 +57,6 @@ internal fun AssistantNetworkSettings(
     val prefs = app.preferencesStore()
     val network = app.toolboxGoECharger()
     val scope = rememberCoroutineScope()
-    val selection by remember(prefs) { prefs.getAssistantChatFlow() }.collectAsState(initial = null)
-    val chat = selection?.takeIf { it.sessionId == sessionId }
     val wifi = network.wifi
     val observedConnection by wifi.connection.collectAsState()
     val observedBand by wifi.activeBand.collectAsState()
@@ -145,7 +143,9 @@ internal fun AssistantNetworkSettings(
                 openAndroidLocationSettings = openAndroidLocationSettings,
             )
         } else {
-            ListItem(onClick = selectNodeRoom) { Text(stringResource(R.string.screen_network_settings_choose_node_chat)) }
+            ListItem(supportingContent = { Text(chatLabel) }, onClick = selectNodeRoom) {
+                Text(stringResource(R.string.screen_network_settings_choose_node_chat))
+            }
             if (chat != null) key(chat.sessionId, chat.roomId) {
                 val nodes = app.assistantNodeCoordinator()
                 var showPairing by rememberSaveable { mutableStateOf(false) }

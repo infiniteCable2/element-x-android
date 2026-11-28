@@ -65,6 +65,13 @@ class MapsNavigationStatusToolModuleTest : RobolectricTest() {
         val canDisclose = checkNotNull(reading.canDisclose)
         assertThat(canDisclose()).isTrue()
 
+        current = setOf(AndroidToolCapabilities.MAPS, command, AndroidToolCapabilities.MAPS_DISABLED)
+        assertThat(AndroidToolCapabilities.mapsEnabled(current)).isFalse()
+        assertThat(toolbox.catalog(launcher, current)).isEmpty()
+        val disabled = toolbox.execute(command, noParams, launcher) { current } as AndroidToolResult.Failure
+        assertThat(disabled.reason).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        assertThat(canDisclose()).isFalse()
+
         current = emptySet()
         assertThat(canDisclose()).isFalse()
         current = setOf(command)

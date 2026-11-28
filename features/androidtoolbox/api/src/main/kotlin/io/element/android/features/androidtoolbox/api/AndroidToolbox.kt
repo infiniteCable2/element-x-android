@@ -145,7 +145,10 @@ object AndroidToolCapabilities {
     const val DEVICE_GYROSCOPE = "device.sensors.gyroscope"
     const val NOTIFICATIONS = "android.notifications"
 
+    fun mapsEnabled(grants: Set<String>): Boolean =
+        MAPS_DISABLED !in grants && (MAPS in grants || MAPS_NAVIGATION_STATUS in grants)
+
     fun allows(capability: String, definition: AndroidToolDefinition, grants: Set<String>): Boolean =
         capability in grants && definition.isSelected(grants) &&
-            ((capability != MAPS && capability != MAPS_NAVIGATION_STATUS) || MAPS_DISABLED !in grants)
+            ((capability != MAPS && capability != MAPS_NAVIGATION_STATUS) || mapsEnabled(grants))
 }

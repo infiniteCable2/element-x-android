@@ -41,11 +41,10 @@ class MapsNavigationNotificationListener : NotificationListenerService() {
             var currentSelection: Selection? = null
             bindings.preferencesStore().getAssistantChatFlow()
                 .map { chat ->
-                    chat?.takeIf { it.toolboxEnabled }?.let { selected ->
+                    chat?.takeIf { it.toolboxEnabled && AndroidToolCapabilities.mapsEnabled(it.toolCapabilities) }?.let { selected ->
                         Selection(
                             selected.sessionId to selected.roomId,
-                            AndroidToolCapabilities.MAPS_NAVIGATION_STATUS in selected.toolCapabilities &&
-                                AndroidToolCapabilities.MAPS_DISABLED !in selected.toolCapabilities,
+                            AndroidToolCapabilities.MAPS_NAVIGATION_STATUS in selected.toolCapabilities,
                             selected.mapsNavigationHistoryEnabled,
                         )
                     }
