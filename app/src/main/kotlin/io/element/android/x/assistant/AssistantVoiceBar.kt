@@ -100,6 +100,9 @@ internal fun AssistantVoiceBar(
     spokenCaptionSequence: Long? = null,
     confirmation: (@Composable () -> Unit)? = null,
     toolboxReadOnly: Boolean = false,
+    transcriptOnly: Boolean = false,
+    transcriptOpen: Boolean = true,
+    onCloseTranscript: (() -> Unit)? = null,
 ) {
     val phase = state.phase
     val callActive = phase.isOngoing
@@ -144,16 +147,18 @@ internal fun AssistantVoiceBar(
         }
     }
     val transcriptHeight = minOf(240.dp, maxTranscriptHeight)
+    val hasTranscript = callActive && transcriptHeight > 0.dp && (captions.isNotEmpty() || state.inputOutcome != null || awaitingText)
+    if (transcriptOnly && (!transcriptOpen || !hasTranscript)) return
     var dragging by remember { mutableStateOf(false) }
     val lift = animateFloatAsState(if (dragging) 1f else 0f, animationSpec = tween(160), label = "Assistant drag lift")
     Surface(
-        modifier = modifier.fillMaxWidth().assistantOutline(colour, fade, lift, radius),
+        modifier = modifier.fillMaxWidth().then(if (transcriptOnly) Modifier else Modifier.assistantOutline(colour, fade, lift, radius)),
         color = ElementTheme.colors.bgCanvasDefault.copy(alpha = 1f - transparency.coerceIn(0, 60) / 100f),
         shape = RoundedCornerShape(radius),
         shadowElevation = (if (compact) 6.dp else 12.dp) + 16.dp * lift.value,
     ) {
         Column {
-            AssistantVoiceHeader(
+            if (!transcriptOnly) AssistantVoiceHeader(
                 state = state,
                 title = title,
                 statusLabel = talkStatus?.compactLabel ?: phase.label(),
@@ -177,9 +182,12 @@ internal fun AssistantVoiceBar(
                     style = ElementTheme.typography.fontBodySmRegular,
                 )
             }
-            if (!compact && !lockscreen && callActive && transcriptHeight > 0.dp &&
-                (captions.isNotEmpty() || state.inputOutcome != null || awaitingText)
-            ) {
+            if (!compact && !lockscreen && hasTranscript) {
+                if (onCloseTranscript != null) {
+                    IconButton(onClick = onCloseTranscript, modifier = Modifier.align(Alignment.End)) {
+                        Icon(CompoundIcons.Close(), stringResource(R.string.screen_assistant_dot_hide_text))
+                    }
+                }
                 AssistantTranscript(
                     captions, transcriptHeight, scroll, title, state.inputOutcome, awaitingText,
                     spokenCaptionSequence?.takeIf { it > responseStart },
@@ -269,7 +277,7 @@ private fun AssistantVoiceHeader(
 }
 
 @Composable
-private fun AssistantMicrophoneButton(state: AssistantVoiceState, onMute: () -> Unit) {
+internal fun AssistantMicrophoneButton(state: AssistantVoiceState, onMute: () -> Unit) {
     val label = stringResource(if (state.muted) R.string.screen_assistant_voice_unmute else R.string.screen_assistant_voice_mute)
     val enabled = state.phase == AssistantVoicePhase.Connected || state.phase == AssistantVoicePhase.Muted
     IconButton(onClick = onMute, enabled = enabled) {
@@ -278,7 +286,7 @@ private fun AssistantMicrophoneButton(state: AssistantVoiceState, onMute: () -> 
 }
 
 @Composable
-private fun AssistantAudioOutputButton(outputEnabled: Boolean?, onToggle: (() -> Unit)?) {
+internal fun AssistantAudioOutputButton(outputEnabled: Boolean?, onToggle: (() -> Unit)?) {
     val label = stringResource(when (outputEnabled) {
         null -> R.string.screen_assistant_voice_audio_unavailable
         true -> R.string.screen_assistant_voice_disable_audio
@@ -440,7 +448,7 @@ private fun Modifier.assistantOutline(colour: State<Color>, fade: State<Float>, 
 }
 
 @Composable
-private fun AssistantVoiceSignal.colour(): Color = when (this) {
+internal fun AssistantVoiceSignal.colour(): Color = when (this) {
     AssistantVoiceSignal.Connecting -> Color(0xFFE7AD29)
     AssistantVoiceSignal.Ready -> Color(0xFF37B879)
     AssistantVoiceSignal.Input -> Color(0xFF529DFF)
@@ -450,7 +458,7 @@ private fun AssistantVoiceSignal.colour(): Color = when (this) {
     AssistantVoiceSignal.Neutral -> ElementTheme.colors.textSecondary
 }
 
-private fun AssistantVoicePhase.label() = when (this) {
+internal fun AssistantVoicePhase.label() = when (this) {
     AssistantVoicePhase.Connecting -> R.string.screen_assistant_voice_connecting
     AssistantVoicePhase.Connected -> R.string.screen_assistant_voice_connected
     AssistantVoicePhase.Muted -> R.string.screen_assistant_voice_muted

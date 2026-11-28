@@ -254,4 +254,17 @@
     <string name="screen_assistant_confirm_chat">Confirm assistant chat</string>
     <string name="screen_assistant_checking_chat">Checking the chat with OpenClaw…</string>
     <string name="screen_assistant_chat_unconfirmed">OpenClaw has not confirmed this assistant chat. Check the connection and try again.</string>
+    <string name="screen_assistant_dot_activate">Start or return to the assistant</string>
+    <string name="screen_assistant_dot_open_controls">Show call controls</string>
+    <string name="screen_assistant_dot_close_controls">Hide call controls</string>
+    <string name="screen_assistant_dot_show_text">Show text</string>
+    <string name="screen_assistant_dot_hide_text">Hide text</string>
+    <string name="screen_assistant_dot_idle">Show the floating dot between calls</string>
+    <string name="screen_assistant_dot_android_permission">Allow display over other apps</string>
+    <string name="screen_assistant_dot_start_controls">Open the controls when starting</string>
+    <string name="screen_assistant_dot_text_on_start">Show text when starting</string>
+    <string name="screen_assistant_dot_text_off">Off</string>
+    <string name="screen_assistant_dot_text_with_controls">With controls</string>
+    <string name="screen_assistant_dot_text_alongside">Alongside the dot</string>
+    <string name="screen_assistant_dot_vertical">Vertical controls</string>
 </resources>

@@ -8,7 +8,11 @@ package io.element.android.x.assistant
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.PowerManager
@@ -34,11 +38,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect as PanelBounds
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -51,6 +55,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.architecture.bindings
+import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.x.di.AppBindings
@@ -70,6 +75,7 @@ import kotlin.math.floor
 class AssistantVoiceService : VoiceInteractionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeWordJob: Job? = null
+    private var dotJob: Job? = null
 
     override fun onReady() {
         super.onReady()
@@ -78,6 +84,24 @@ class AssistantVoiceService : VoiceInteractionService() {
         setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT)
         if (wakeWordJob?.isActive != true) {
             wakeWordJob = serviceScope.launch { AssistantWakeWord.run(this@AssistantVoiceService) { activeService === this@AssistantVoiceService } }
+        }
+        if (dotJob?.isActive != true) {
+            val controller = bindings<AppBindings>().assistantVoiceController()
+            dotJob = serviceScope.launch {
+                showAssistantIdleDot(controller) { chat ->
+                    if (activeService !== this@AssistantVoiceService) return@showAssistantIdleDot
+                    val current = controller.activeAttempt.value
+                    if (current != null) {
+                        if (controller.canReopen(current)) reopen(current)
+                    } else {
+                        val invocation = WakeWordInvocation(UUID.randomUUID().toString(), chat, SystemClock.elapsedRealtime() + 3_000)
+                        pendingIdleDot = invocation
+                        runCatching {
+                            showSession(Bundle().apply { putString(IDLE_DOT_TOKEN, invocation.token) }, 0)
+                        }.onFailure { pendingIdleDot = null }
+                    }
+                }
+            }
         }
     }
 
@@ -94,17 +118,21 @@ class AssistantVoiceService : VoiceInteractionService() {
 
     private fun releaseAssistant() {
         wakeWordJob?.cancel()
+        dotJob?.cancel()
         if (activeService !== this) return
         activeService = null
         pendingWakeWord = null
+        pendingIdleDot = null
         bindings<AppBindings>().assistantVoiceController().onAssistantRoleLost()
     }
 
     companion object {
         private const val WAKE_WORD_TOKEN = "wakeWordToken"
         private const val RESUME_ATTEMPT = "resumeAttempt"
+        private const val IDLE_DOT_TOKEN = "idleDotToken"
         private var activeService: AssistantVoiceService? = null
         private var pendingWakeWord: WakeWordInvocation? = null
+        private var pendingIdleDot: WakeWordInvocation? = null
 
         internal fun activateFromWakeWord(chat: AssistantChat): Boolean {
             val service = activeService ?: return false
@@ -120,6 +148,13 @@ class AssistantVoiceService : VoiceInteractionService() {
         }
 
         internal fun resumeAttempt(args: Bundle?): String? = args?.getString(RESUME_ATTEMPT)
+        internal fun consumeIdleDot(args: Bundle?): AssistantChat? {
+            val pending = pendingIdleDot ?: return null
+            if (args?.getString(IDLE_DOT_TOKEN) != pending.token) return null
+            pendingIdleDot = null
+            return pending.chat.takeIf { SystemClock.elapsedRealtime() < pending.deadline }
+        }
+
 
         internal fun consumeWakeWord(args: Bundle?): AssistantChat? {
             val pending = pendingWakeWord ?: return null
@@ -166,7 +201,7 @@ private class AssistantVoiceSession(
     private val panelPosition = AssistantOverlayPosition()
     private var showGeneration = 0L
     private var contentView: View? = null
-    private val touchablePanel = Rect()
+    private val touchablePanels = mutableMapOf<DotPart, Rect>()
 
     override fun onCreateContentView(): View = ComposeView(service).apply {
         contentView = this
@@ -181,6 +216,7 @@ private class AssistantVoiceSession(
             val voiceOptions by controller.voiceOptions.collectAsState(initial = AssistantVoiceOptions())
             val compact by controller.compact.collectAsState()
             val chargerStop by controller.toolSurface.chargerStop.collectAsState()
+            val selection by controller.assistantChat.collectAsState(initial = null)
             LaunchedEffect(attempt, compact, lockscreenSurface, state.phase) {
                 keepLockedWindowAwake(lockscreenSurface && state.phase.isOngoing)
                 if (state.phase == AssistantVoicePhase.Ended || state.phase == AssistantVoicePhase.NoSpeech ||
@@ -192,41 +228,76 @@ private class AssistantVoiceSession(
                 }
             }
             ElementTheme(applySystemBarsUpdate = false) {
-                AssistantOverlayPlacement(
-                    position = panelPosition,
-                    modifier = Modifier.fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                ) { panelModifier, transcriptLimit, move ->
-                    val density = LocalDensity.current
-                    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * voiceOptions.fontPercent / 100f)) {
-                        AssistantVoiceBar(
-                            state = state,
-                            captions = presentation.captions,
-                            transparency = transparency,
-                            compact = compact,
-                            lockscreen = lockscreenSurface,
-                            onMove = move,
-                            maxTranscriptHeight = transcriptLimit,
-                            animateBand = shown,
-                            modifier = panelModifier.onGloballyPositioned { updateTouchablePanel(it.boundsInWindow()) },
-                            onMute = { controller.toggleMute(attempt) },
-                            onHangUp = { controller.hangUp(attempt) },
-                            onHide = ::minimizeOrHide,
-                            onExpand = { if (displayedAttempt == attempt) controller.setCompact(false) },
-                            onOpenChat = { openChat(attempt) },
-                            audioOutputEnabled = state.audioOutput?.available,
-                            onToggleAudioOutput = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
-                            spokenCaptionSequence = presentation.spokenCaptionSequence,
-                            toolboxReadOnly = presentation.toolboxReadOnly,
-                            confirmation = {
-                                chargerStop?.let { request ->
-                                    ChargerStopPrompt(request.deviceKey) { approved ->
-                                        controller.toolSurface.answerChargerStop(request, approved)
+                val panels = presentation.panels
+                if (panels != null && !lockscreenSurface && state.phase.isOngoing) {
+                    val chat = selection?.takeIf { it.sessionId == presentation.sessionId && it.roomId == presentation.roomId }
+                    key(attempt, chat) {
+                        val avatar by produceState<Bitmap?>(null) {
+                            value = runCatchingExceptions { chat?.let { controller.loadDotAvatar(it) } }.getOrNull()
+                        }
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * voiceOptions.fontPercent / 100f)) {
+                            AssistantDotSession(
+                                frame = presentation,
+                                panels = panels,
+                                orientation = voiceOptions.overlay.orientation,
+                                position = controller.dotPosition,
+                                avatar = avatar,
+                                transparency = transparency,
+                                onToggleControls = { controller.updatePanels(attempt, AssistantOverlayPanels::toggleControls) },
+                                onToggleText = { controller.updatePanels(attempt, AssistantOverlayPanels::toggleText) },
+                                onMute = { controller.toggleMute(attempt) },
+                                onToggleAudio = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
+                                onHangUp = { controller.hangUp(attempt) },
+                                onBounds = ::updateTouchablePanel,
+                                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(8.dp),
+                                confirmation = chargerStop?.let { request ->
+                                    {
+                                        ChargerStopPrompt(request.deviceKey) { approved ->
+                                            controller.toolSurface.answerChargerStop(request, approved)
+                                        }
                                     }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    AssistantOverlayPlacement(
+                        position = panelPosition,
+                        modifier = Modifier.fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    ) { panelModifier, transcriptLimit, move ->
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * voiceOptions.fontPercent / 100f)) {
+                            AssistantVoiceBar(
+                                state = state,
+                                captions = presentation.captions,
+                                transparency = transparency,
+                                compact = compact,
+                                lockscreen = lockscreenSurface,
+                                onMove = move,
+                                maxTranscriptHeight = transcriptLimit,
+                                animateBand = shown,
+                                modifier = panelModifier.then(dotTouchBounds(DotPart.LegacyPanel, ::updateTouchablePanel)),
+                                onMute = { controller.toggleMute(attempt) },
+                                onHangUp = { controller.hangUp(attempt) },
+                                onHide = ::minimizeOrHide,
+                                onExpand = { if (displayedAttempt == attempt) controller.setCompact(false) },
+                                onOpenChat = { openChat(attempt) },
+                                audioOutputEnabled = state.audioOutput?.available,
+                                onToggleAudioOutput = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
+                                spokenCaptionSequence = presentation.spokenCaptionSequence,
+                                toolboxReadOnly = presentation.toolboxReadOnly,
+                                confirmation = {
+                                    chargerStop?.let { request ->
+                                        ChargerStopPrompt(request.deviceKey) { approved ->
+                                            controller.toolSurface.answerChargerStop(request, approved)
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -236,6 +307,7 @@ private class AssistantVoiceSession(
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         val wakeWordChat = AssistantVoiceService.consumeWakeWord(args)
+        val idleDotChat = AssistantVoiceService.consumeIdleDot(args)
         val resumeAttempt = AssistantVoiceService.resumeAttempt(args)
         val currentAttempt = controller.activeAttempt.value
         val canResume = currentAttempt?.let(controller::canReopen) == true
@@ -244,20 +316,23 @@ private class AssistantVoiceSession(
                 lockscreenSurface -> currentAttempt != null || resumeAttempt != null || wakeWordChat?.wakeWordWhileLocked != true
                 resumeAttempt != null -> resumeAttempt != currentAttempt || !canResume
                 currentAttempt != null && !canResume -> true
-                else -> wakeWordChat == null && !isTrustedAssistantInvocation(showFlags)
+                else -> wakeWordChat == null && idleDotChat == null && !isTrustedAssistantInvocation(showFlags)
             }
         ) {
             invalidateSurface()
             hide()
             return
         }
-        val attempt = currentAttempt ?: controller.prepare(wakeWordChat, initiallyCompact = lockscreenSurface) ?: return
+        val attempt = currentAttempt ?: controller.prepare(
+            wakeWordChat ?: idleDotChat, initiallyCompact = lockscreenSurface, fromWakeWord = wakeWordChat != null,
+        ) ?: return
         displayedAttempt = attempt
         shown = true
+        controller.setWindowVisible(this, true)
         val generation = ++showGeneration
         if (currentAttempt == null) panelPosition.reset()
         controller.setCompact(lockscreenSurface)
-        controller.toolSurface.bind(this, onAppOpened = { if (displayedAttempt == attempt) controller.setCompact(true) }) {
+        controller.toolSurface.bind(this, onAppOpened = { if (displayedAttempt == attempt) collapseControls(attempt) }) {
             shown && displayedAttempt == attempt && window?.window?.decorView?.isShown == true
         }
         window?.window?.apply {
@@ -291,7 +366,17 @@ private class AssistantVoiceSession(
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        if (shown) outInsets.touchableRegion.set(touchablePanel) else outInsets.touchableRegion.setEmpty()
+        outInsets.touchableRegion.setEmpty()
+        if (!shown) return
+        touchablePanels.forEach { (part, bounds) ->
+            if (part == DotPart.Dot) {
+                val shape = Path().apply { addOval(RectF(bounds), Path.Direction.CW) }
+                val dot = Region().apply { setPath(shape, Region(bounds)) }
+                outInsets.touchableRegion.op(dot, Region.Op.UNION)
+            } else {
+                outInsets.touchableRegion.union(bounds)
+            }
+        }
     }
 
     override fun onBackPressed() {
@@ -321,21 +406,27 @@ private class AssistantVoiceSession(
         super.onDestroy()
     }
 
-    private fun updateTouchablePanel(bounds: PanelBounds) {
-        val newBounds = Rect(
+    private fun updateTouchablePanel(part: DotPart, bounds: PanelBounds?) {
+        val newBounds = bounds?.let { Rect(
             floor(bounds.left).toInt(),
             floor(bounds.top).toInt(),
             ceil(bounds.right).toInt(),
             ceil(bounds.bottom).toInt(),
-        )
-        if (touchablePanel != newBounds) {
-            touchablePanel.set(newBounds)
+        ) }
+        if (touchablePanels[part] != newBounds) {
+            if (newBounds == null) touchablePanels.remove(part) else touchablePanels[part] = newBounds
             contentView?.postInvalidateOnAnimation()
         }
     }
 
     private fun minimizeOrHide() {
-        if (displayedAttempt != null && controller.activeAttempt.value == displayedAttempt) controller.setCompact(true) else hide()
+        val attempt = displayedAttempt
+        if (attempt != null && controller.activeAttempt.value == attempt) collapseControls(attempt) else hide()
+    }
+
+    private fun collapseControls(attempt: String) {
+        controller.setCompact(true)
+        controller.updatePanels(attempt, AssistantOverlayPanels::closeControls)
     }
 
     private fun invalidateSurface() {
@@ -343,6 +434,8 @@ private class AssistantVoiceSession(
         displayedAttempt?.let(controller::discardPrepared)
         displayedAttempt = null
         shown = false
+        touchablePanels.clear()
+        controller.setWindowVisible(this, false)
         showGeneration++
         controller.toolSurface.unbind(this)
     }
@@ -386,7 +479,7 @@ internal fun isTrustedAssistantInvocation(showFlags: Int): Boolean {
     return (showFlags and trusted) != 0 && (showFlags and appInitiated) == 0
 }
 
-private class SessionViewOwner : SavedStateRegistryOwner {
+internal class SessionViewOwner : SavedStateRegistryOwner {
     override val lifecycle = LifecycleRegistry(this)
     private val savedState = SavedStateRegistryController.create(this)
     override val savedStateRegistry get() = savedState.savedStateRegistry

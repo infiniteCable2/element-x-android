@@ -21,6 +21,7 @@ internal class AssistantVoiceOverlayState {
         val toolboxReadOnly: Boolean = false,
         val sessionId: SessionId? = null,
         val roomId: RoomId? = null,
+        val panels: AssistantOverlayPanels? = null,
     )
 
     private val mutablePresentation = MutableStateFlow(Presentation())

@@ -50,6 +50,8 @@ import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.handleSecureFlag
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.designsystem.components.list.ListItemContent
+import io.element.android.libraries.designsystem.components.preferences.DropdownOption
+import io.element.android.libraries.designsystem.components.preferences.PreferenceDropdown
 import io.element.android.libraries.designsystem.components.preferences.PreferencePage
 import io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -64,6 +66,7 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.x.BuildConfig
@@ -71,6 +74,7 @@ import io.element.android.x.R
 import io.element.android.x.di.AppBindings
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.roundToInt
 
 class AssistantSettingsActivity : ComponentActivity() {
@@ -78,6 +82,7 @@ class AssistantSettingsActivity : ComponentActivity() {
     private val mapsStatus by lazy { bindings<MapsNavigationListenerBindings>().mapsNavigationStatus() }
     private var mapsAndroidAccess by mutableStateOf(false)
     private var toolboxSettingsRefresh by mutableStateOf(0)
+    private var idleDotAccess by mutableStateOf(false)
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) setWakeWordEnabled(true)
     }
@@ -114,6 +119,7 @@ class AssistantSettingsActivity : ComponentActivity() {
         super.onResume()
         mapsAndroidAccess = mapsStatus.refreshLocalHistory()
         toolboxSettingsRefresh++
+        idleDotAccess = Settings.canDrawOverlays(this)
     }
 
     private fun openMapsAndroidAccessSettings() {
@@ -371,6 +377,7 @@ class AssistantSettingsActivity : ComponentActivity() {
                     AssistantSettingsPage.Appearance -> {
                         TransparencySetting(transparency) { scope.launch { prefs.setAssistantOverlayTransparency(it) } }
                         FontSizeSetting(voiceOptions.fontPercent) { scope.launch { prefs.setAssistantOverlayFontSize(it) } }
+                        DotSettings(voiceOptions.overlay) { change -> scope.launch { prefs.updateAssistantOverlayOptions(change) } }
                     }
                 }
             }
@@ -413,6 +420,42 @@ class AssistantSettingsActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun DotSettings(
+        options: AssistantOverlayOptions,
+        update: ((AssistantOverlayOptions) -> AssistantOverlayOptions) -> Unit,
+    ) {
+        PreferenceSwitch(
+            title = stringResource(R.string.screen_assistant_dot_idle),
+            isChecked = options.showIdleDot,
+            onCheckedChange = { checked -> update { it.copy(showIdleDot = checked) } },
+        )
+        if (options.showIdleDot && !idleDotAccess) {
+            SettingsItem(R.string.screen_assistant_dot_android_permission) {
+                openAndroidSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null)))
+            }
+        }
+        PreferenceSwitch(
+            title = stringResource(R.string.screen_assistant_dot_start_controls),
+            isChecked = options.openControlsOnStart,
+            onCheckedChange = { checked -> update { it.copy(openControlsOnStart = checked) } },
+        )
+        PreferenceDropdown(
+            title = stringResource(R.string.screen_assistant_dot_text_on_start),
+            selectedOption = AssistantTextOnStartOption.entries.first { it.value == options.textOnStart },
+            options = AssistantTextOnStartOption.entries.toImmutableList(),
+            onSelectOption = { option -> update { it.copy(textOnStart = option.value) } },
+        )
+        PreferenceSwitch(
+            title = stringResource(R.string.screen_assistant_dot_vertical),
+            isChecked = options.orientation == AssistantOverlayOptions.Orientation.Vertical,
+            onCheckedChange = { checked ->
+                val orientation = if (checked) AssistantOverlayOptions.Orientation.Vertical else AssistantOverlayOptions.Orientation.Horizontal
+                update { it.copy(orientation = orientation) }
+            },
+        )
+    }
+
+    @Composable
     private fun MapsHistorySettings(chat: AssistantChat) {
         val scope = rememberCoroutineScope()
         val mapsEnabled = AndroidToolCapabilities.mapsEnabled(chat.toolCapabilities)
@@ -449,6 +492,18 @@ class AssistantSettingsActivity : ComponentActivity() {
             onClick = ::openMapsAndroidAccessSettings,
         )
     }
+}
+
+private enum class AssistantTextOnStartOption(
+    val value: AssistantOverlayOptions.TextOnStart,
+    @StringRes private val title: Int,
+) : DropdownOption {
+    Off(AssistantOverlayOptions.TextOnStart.Off, R.string.screen_assistant_dot_text_off),
+    WithControls(AssistantOverlayOptions.TextOnStart.WithControls, R.string.screen_assistant_dot_text_with_controls),
+    AlongsideDot(AssistantOverlayOptions.TextOnStart.AlongsideDot, R.string.screen_assistant_dot_text_alongside);
+
+    @Composable
+    override fun getText(): String = stringResource(title)
 }
 
 private enum class AssistantSettingsPage(@StringRes val title: Int) {

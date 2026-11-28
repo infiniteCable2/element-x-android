@@ -254,4 +254,17 @@
     <string name="screen_assistant_confirm_chat">Assistentenchat bestätigen</string>
     <string name="screen_assistant_checking_chat">Chat wird mit OpenClaw geprüft…</string>
     <string name="screen_assistant_chat_unconfirmed">OpenClaw hat diesen Assistentenchat noch nicht bestätigt. Prüfe die Verbindung und versuche es erneut.</string>
+    <string name="screen_assistant_dot_activate">Assistent starten oder wieder öffnen</string>
+    <string name="screen_assistant_dot_open_controls">Steuerleiste öffnen</string>
+    <string name="screen_assistant_dot_close_controls">Steuerleiste einklappen</string>
+    <string name="screen_assistant_dot_show_text">Text anzeigen</string>
+    <string name="screen_assistant_dot_hide_text">Text ausblenden</string>
+    <string name="screen_assistant_dot_idle">Schwebenden Dot zwischen Gesprächen anzeigen</string>
+    <string name="screen_assistant_dot_android_permission">Über anderen Apps einblenden</string>
+    <string name="screen_assistant_dot_start_controls">Beim Start die Steuerleiste öffnen</string>
+    <string name="screen_assistant_dot_text_on_start">Text beim Start anzeigen</string>
+    <string name="screen_assistant_dot_text_off">Aus</string>
+    <string name="screen_assistant_dot_text_with_controls">Mit Steuerleiste</string>
+    <string name="screen_assistant_dot_text_alongside">Auch neben dem Dot</string>
+    <string name="screen_assistant_dot_vertical">Senkrechte Steuerleiste</string>
 </resources>
