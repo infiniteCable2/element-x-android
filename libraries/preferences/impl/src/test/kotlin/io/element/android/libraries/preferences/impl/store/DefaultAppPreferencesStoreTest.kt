@@ -106,7 +106,36 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
     }
 
     @Test
-    fun `go-e serial remains local to the selected assistant chat`() = runTest {
+    fun `existing Node grants survive assistant confirmation and clearing`() = runTest {
+        val data = FakePreferenceDataStoreFactory().create("test")
+        val store = DefaultAppPreferencesStore(buildMeta, object : PreferenceDataStoreFactory {
+            override fun create(name: String) = data
+        })
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        data.edit {
+            it[stringPreferencesKey("assistantChatSession")] = chat.sessionId.value
+            it[stringPreferencesKey("assistantChatRoom")] = chat.roomId.value
+            it[androidx.datastore.preferences.core.booleanPreferencesKey("assistantVoiceEnabled")] = true
+        }
+        store.setAssistantGoECharger(chat, "000123", true)
+        store.setAssistantNetworkNodeEnabled(chat, true)
+        store.setAssistantToolboxEnabled(chat, false)
+        val pending = checkNotNull(store.getAndroidAssistantChatFlow().first())
+        assertThat(pending.voiceEnabled).isTrue()
+        assertThat(pending.confirmedAssistantDeviceId).isNull()
+
+        store.setAndroidAssistantChat(pending.copy(confirmedAssistantUserId = "@bot:example.org", confirmedAssistantDeviceId = "BOT"))
+        assertThat(store.getAndroidAssistantChatFlow().first()?.voiceEnabled).isTrue()
+        store.setAndroidAssistantChat(null)
+        assertThat(store.getAndroidAssistantChatFlow().first()).isNull()
+        val node = checkNotNull(store.getAssistantChatFlow().first())
+        assertThat(node.goEChargerSerials).containsExactly("000123")
+        assertThat(node.networkNodeEnabled).isTrue()
+        assertThat(node.toolboxEnabled).isFalse()
+    }
+
+    @Test
+    fun `go-e serial remains local to the selected assistant chat`()  = runTest {
         val data = FakePreferenceDataStoreFactory().create("test")
         val store = DefaultAppPreferencesStore(buildMeta, object : PreferenceDataStoreFactory {
             override fun create(name: String) = data
@@ -356,27 +385,24 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
     }
 
     @Test
-    fun `Maps history is an opt in local setting scoped to the currently selected voice chat`() = runTest {
+    fun `Maps history is an opt in local setting scoped to the current Toolbox target`() = runTest {
         val store = createStore()
         val first = AssistantChat(SessionId("@example:example.org"), RoomId("!first:example.org"))
         val second = first.copy(roomId = RoomId("!second:example.org"))
         store.setAssistantChatEnabled(first, true)
+        store.setAssistantToolboxEnabled(first, false)
         store.setAssistantMapsNavigationHistoryEnabled(first, true)
         assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
-        store.setAssistantVoiceEnabled(first, true)
-        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
+        store.setAssistantToolboxEnabled(first, true)
         store.setAssistantMapsNavigationHistoryEnabled(first, true)
         assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isTrue()
         assertThat(store.getAssistantChatFlow().first()?.toolCapabilities).isEmpty()
         store.setAssistantMapsNavigationHistoryEnabled(first, false)
         assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
         store.setAssistantMapsNavigationHistoryEnabled(first, true)
-        store.setAssistantVoiceEnabled(first, false)
-        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
-        store.setAssistantVoiceEnabled(first, true)
-        store.setAssistantMapsNavigationHistoryEnabled(first, true)
+        store.setAndroidAssistantChat(null)
+        assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isTrue()
         store.setAssistantChatEnabled(second, true)
-        store.setAssistantVoiceEnabled(second, true)
         store.setAssistantMapsNavigationHistoryEnabled(first, true)
         assertThat(store.getAssistantChatFlow().first()?.mapsNavigationHistoryEnabled).isFalse()
     }

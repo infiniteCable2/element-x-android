@@ -16,6 +16,7 @@ object StandaloneAndroidToolLauncher : AndroidToolLauncher {
 
     private val readCommands = setOf(
         "device.status",
+        "device.sensors.read",
         "location.get",
         AndroidToolCapabilities.NETWORK_DEVICE_READ,
         AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,

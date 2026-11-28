@@ -60,6 +60,9 @@ class DeviceLocationToolModule @Inject constructor(
 
     override fun isAvailable(launcher: AndroidToolLauncher) = context.getSystemService(LocationManager::class.java) != null
 
+    override fun catalogDefinition(definition: AndroidToolDefinition, launcher: AndroidToolLauncher, grants: Set<String>): AndroidToolDefinition? =
+        definition.takeUnless { launcher.requiresBackgroundLocationPermission && AndroidLocationPermission.readBackground(context) == AndroidLocationPermission.None }
+
     override suspend fun execute(
         command: String,
         params: JsonObject,

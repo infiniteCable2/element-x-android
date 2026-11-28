@@ -417,7 +417,7 @@ class AssistantNodeCoordinator(
                 val excluded = if (!pairingOnly && !lockscreenNavigationOnly && !standalone) {
                     excludedStandardCommands ?: toolTargets.excludedStandardCatalogCommands(chat).also { excludedStandardCommands = it }
                 } else emptySet()
-                val grants = chat.effectiveToolGrants() - excluded
+                val grants = chat.effectiveToolGrants(standalone) - excluded
                 val approved = chat?.approvedWifiAccessPoints.orEmpty()
                 val useWifi = !pairingOnly && !lockscreenNavigationOnly && AndroidToolCapabilities.NETWORK in grants && approved.isNotEmpty()
                 useWifiObservation(useWifi)
@@ -430,7 +430,7 @@ class AssistantNodeCoordinator(
             val executeSession = AndroidToolSession(toolbox, executionLauncher, allowedCommands) {
                 val selection = selected()
                 if (canHandoff()) {
-                    selection?.first.effectiveToolGrants()
+                    selection?.first.effectiveToolGrants(standalone)
                 } else {
                     emptySet()
                 }
@@ -571,8 +571,30 @@ class AssistantNodeCoordinator(
     }
 }
 
-private fun AssistantChat?.effectiveToolGrants(): Set<String> = this?.let { chat ->
-    val grants = chat.toolCapabilities + chat.toolApps.values.flatten().filter { it.enabled }.flatMap { it.commands }
-    if (chat.networkNodeEnabled && chat.goEChargerSerials.isNotEmpty() && AndroidToolCapabilities.NETWORK in chat.toolCapabilities) grants
-    else grants - AndroidToolCapabilities.NETWORK
+internal fun AssistantChat?.effectiveToolGrants(standalone: Boolean): Set<String> = this?.let { chat ->
+    val networkGrants = if (chat.networkNodeEnabled && chat.goEChargerSerials.isNotEmpty() &&
+        AndroidToolCapabilities.NETWORK in chat.toolCapabilities
+    ) {
+        chat.toolCapabilities.intersect(networkNodeCapabilities)
+    } else {
+        emptySet()
+    }
+    val toolboxGrants = if (chat.toolboxEnabled) {
+        (chat.toolCapabilities - networkNodeCapabilities) + chat.toolApps.values.flatten().filter { it.enabled }.flatMap { it.commands }
+    } else {
+        emptySet()
+    }
+    if (!standalone) {
+        networkGrants + toolboxGrants
+    } else {
+        val readGrants = if (AndroidToolCapabilities.DEVICE in toolboxGrants) toolboxGrants else toolboxGrants - "device.sensors.read"
+        networkGrants + readGrants + AndroidToolCapabilities.DEVICE + "device.status"
+    }
 }.orEmpty()
+
+private val networkNodeCapabilities = setOf(
+    AndroidToolCapabilities.NETWORK,
+    AndroidToolCapabilities.NETWORK_DEVICE_STOP,
+    "${AndroidToolCapabilities.NETWORK_DEVICE_READ}.disabled",
+    "${AndroidToolCapabilities.NETWORK_DEVICE_READ_V2}.disabled",
+)

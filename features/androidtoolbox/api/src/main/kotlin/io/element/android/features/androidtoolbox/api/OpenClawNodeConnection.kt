@@ -51,7 +51,7 @@ class OpenClawNodeConnection(
     private var nodeTools: OpenClawNodeTools? = null
     private var acknowledgedTools = JsonArray(emptyList())
     private var pendingCatalog: CatalogUpdate? = null
-    private var declaredNetworkTools = emptySet<String>()
+    private var declaredCommands = emptySet<String>()
     private var previousToken: String? = null
     private val pending = mutableMapOf<String, String>()
     private var readLinkDrainStartedAt: Long? = null
@@ -107,10 +107,16 @@ class OpenClawNodeConnection(
             return
         }
         val current = checkNotNull(nodeTools).catalog().getValue("tools") as JsonArray
-        val networkTools = current.filter(::isNetworkTool)
-        if (networkTools.any { toolCommand(it) !in declaredNetworkTools }) throw NetworkToolRequiresReconnect()
-        if (acknowledgedTools.filter(::isNetworkTool) == networkTools) return
-        publishCatalog(JsonArray(acknowledgedTools.filterNot(::isNetworkTool) + networkTools))
+        if (renewReadLink) {
+            if (current.any { toolCommand(it) !in declaredCommands }) throw NetworkToolRequiresReconnect()
+            if (acknowledgedTools != current) publishCatalog(current)
+        } else {
+            val networkTools = current.filter(::isNetworkTool)
+            if (networkTools.any { toolCommand(it) !in declaredCommands }) throw NetworkToolRequiresReconnect()
+            if (acknowledgedTools.filter(::isNetworkTool) != networkTools) {
+                publishCatalog(JsonArray(acknowledgedTools.filterNot(::isNetworkTool) + networkTools))
+            }
+        }
     }
 
     private fun toolCommand(entry: JsonElement) = (entry as? JsonObject)?.text("command")
@@ -144,7 +150,7 @@ class OpenClawNodeConnection(
         nodeTools = adapter
         val catalog = adapter.catalog()
         val commands = (catalog["tools"] as JsonArray).map { (it as JsonObject).text("command") ?: fail() }
-        declaredNetworkTools = if (initialSetup) emptySet() else commands.toSet().intersect(NETWORK_COMMANDS)
+        declaredCommands = if (initialSetup) emptySet() else commands.toSet()
         checkCurrent()
         request("connect", buildJsonObject {
             put("minProtocol", 4)
@@ -199,7 +205,7 @@ class OpenClawNodeConnection(
                     mutablePhase.value = Phase.PublishingTools
                     val catalog = checkNotNull(nodeTools).catalog()
                     val tools = catalog.getValue("tools") as JsonArray
-                    publishCatalog(JsonArray(tools.filter { !isNetworkTool(it) || toolCommand(it) in declaredNetworkTools }))
+                    publishCatalog(JsonArray(tools.filter { (!renewReadLink && !isNetworkTool(it)) || toolCommand(it) in declaredCommands }))
                 }
             }
             "node.pluginTools.update" -> {

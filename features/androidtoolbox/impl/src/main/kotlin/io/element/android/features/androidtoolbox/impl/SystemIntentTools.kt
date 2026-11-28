@@ -40,7 +40,7 @@ class AndroidToolTargets(
     @ApplicationContext private val context: Context,
     private val preferences: AppPreferencesStore,
 ) {
-    internal suspend fun selectedChat() = preferences.getAssistantChatFlow().first()?.takeIf { it.voiceEnabled }
+    internal suspend fun selectedChat() = preferences.getAssistantChatFlow().first()?.takeIf { it.toolboxEnabled }
 
     fun supportsAppChoice(category: String): Boolean = category in intentActions
 

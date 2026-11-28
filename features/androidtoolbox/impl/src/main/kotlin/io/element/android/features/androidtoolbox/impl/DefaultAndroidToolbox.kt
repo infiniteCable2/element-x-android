@@ -43,7 +43,7 @@ class DefaultAndroidToolbox(
                 hasLocationGrant(module.capability, launcher, grants) &&
                 module.isAvailable(launcher)
         }
-        .map { (_, definition) -> definition }
+        .mapNotNull { (module, definition) -> module.catalogDefinition(definition, launcher, grants) }
         .sortedBy { it.command }
 
     override suspend fun execute(command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>): AndroidToolResult =

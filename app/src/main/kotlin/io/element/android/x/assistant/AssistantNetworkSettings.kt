@@ -35,6 +35,7 @@ import io.element.android.libraries.designsystem.theme.components.Switch
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.x.R
@@ -50,12 +51,14 @@ internal fun AssistantNetworkSettings(
     openAndroidAppPermissions: () -> Unit,
     openAndroidLocationSettings: () -> Unit,
     onBack: () -> Unit,
+    onStandaloneChanged: (AssistantChat, Boolean) -> Unit,
+    selectNodeRoom: () -> Unit,
 ) {
     val prefs = app.preferencesStore()
     val network = app.toolboxGoECharger()
     val scope = rememberCoroutineScope()
     val selection by remember(prefs) { prefs.getAssistantChatFlow() }.collectAsState(initial = null)
-    val chat = selection?.takeIf { it.sessionId == sessionId && it.voiceEnabled }
+    val chat = selection?.takeIf { it.sessionId == sessionId }
     val wifi = network.wifi
     val observedConnection by wifi.connection.collectAsState()
     val observedBand by wifi.activeBand.collectAsState()
@@ -142,6 +145,15 @@ internal fun AssistantNetworkSettings(
                 openAndroidLocationSettings = openAndroidLocationSettings,
             )
         } else {
+            ListItem(onClick = selectNodeRoom) { Text(stringResource(R.string.screen_network_settings_choose_node_chat)) }
+            if (chat != null) key(chat.sessionId, chat.roomId) {
+                val nodes = app.assistantNodeCoordinator()
+                var showPairing by rememberSaveable { mutableStateOf(false) }
+                val pairing by remember { nodes.observeStatus(chat) }.collectAsState(initial = AssistantToolboxStatus())
+                val standalone by remember { nodes.observeStandalone(chat) }.collectAsState(initial = false)
+                AssistantToolboxConnectionSettings(pairing, standalone, { onStandaloneChanged(chat, it) }) { showPairing = true }
+                if (showPairing) AssistantNodePairingDialog(chat, nodes, onDismiss = { showPairing = false })
+            }
             NetworkSettingsMenu(
                 canConfigure = supported && chat != null,
                 enabled = chat?.networkNodeEnabled == true,

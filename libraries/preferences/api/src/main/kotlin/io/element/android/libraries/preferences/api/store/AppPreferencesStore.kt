@@ -28,11 +28,16 @@ interface AppPreferencesStore {
     suspend fun setAssistantOverlayFontSize(percent: Int)
     suspend fun setAssistantSpeechTimeout(seconds: Int)
 
-    /** The one chat chosen for Android's assistant entry, or null if none was chosen. */
+    /** The target that owns the local Node and Android Toolbox grants. */
     fun getAssistantChatFlow(): Flow<AssistantChat?>
 
     /** Select [chat], or clear it only if it is still the selected chat. */
     suspend fun setAssistantChatEnabled(chat: AssistantChat, enabled: Boolean)
+
+    fun getAndroidAssistantChatFlow(): Flow<AssistantChat?>
+    suspend fun setAndroidAssistantChat(chat: AssistantChat?)
+    suspend fun setAndroidAssistantDirectVoice(chat: AssistantChat, enabled: Boolean)
+    suspend fun setAndroidAssistantWakeWhileLocked(chat: AssistantChat, enabled: Boolean)
 
     /** Change the direct voice invocation only for the chat that is still selected. */
     suspend fun setAssistantVoiceEnabled(chat: AssistantChat, enabled: Boolean)
@@ -40,6 +45,7 @@ interface AppPreferencesStore {
 
     /** Grant one Android tool capability to the selected chat. New capabilities are disabled by default. */
     suspend fun setAssistantToolEnabled(chat: AssistantChat, capability: String, enabled: Boolean)
+    suspend fun setAssistantToolboxEnabled(chat: AssistantChat, enabled: Boolean)
 
     /** Enable local Maps history for the currently selected voice chat. */
     suspend fun setAssistantMapsNavigationHistoryEnabled(chat: AssistantChat, enabled: Boolean)

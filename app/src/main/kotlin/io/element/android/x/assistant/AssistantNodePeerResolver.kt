@@ -30,8 +30,8 @@ class AssistantNodePeerResolver(
 
     suspend fun resolve(sessionId: String, roomId: String, deviceId: String): Pair<AssistantChat, OpenClawNodeBinding>? {
         if (deviceId.isBlank() || deviceId == "*" || deviceId.length > 255 || deviceId.any { it.isWhitespace() || it.isISOControl() }) return null
-        val target = (resolver.resolve() as? AssistantChatState.Ready)?.chat ?: return null
-        if (!target.voiceEnabled || target.sessionId.value != sessionId || target.roomId.value != roomId) return null
+        val target = (resolver.resolveNode() as? AssistantChatState.Ready)?.chat ?: return null
+        if (target.sessionId.value != sessionId || target.roomId.value != roomId) return null
         val client = clients.getOrRestore(target.sessionId).getOrNull() ?: return null
         val room = client.getJoinedRoom(target.roomId) ?: return null
         return room.use {
@@ -42,10 +42,10 @@ class AssistantNodePeerResolver(
             if (client.encryptionService.getUserIdentity(peer.userId, fallbackToServer = true).getOrNull() != IdentityState.Verified) return@use null
             val latestPeer = it.getDirectRoomMember() ?: return@use null
             if (latestPeer.userId != peer.userId || latestPeer.membership != RoomMembershipState.JOIN) return@use null
-            val selected = (resolver.resolve() as? AssistantChatState.Ready)?.chat ?: return@use null
+            val selected = (resolver.resolveNode() as? AssistantChatState.Ready)?.chat ?: return@use null
             val latest = it.info()
             if (!latest.isDirect || latest.isEncrypted != true || latest.joinedMembersCount != 2L) return@use null
-            if (!selected.hasSameTargetAs(target) || !selected.voiceEnabled) return@use null
+            if (!selected.hasSameTargetAs(target)) return@use null
             selected to OpenClawNodeBinding(sessionId, roomId, peer.userId.value, deviceId)
         }
     }

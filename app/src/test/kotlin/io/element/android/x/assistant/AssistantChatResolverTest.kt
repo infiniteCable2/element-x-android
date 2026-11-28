@@ -23,13 +23,19 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class AssistantChatResolverTest {
-    private val chat = AssistantChat(SessionId("@example:example.org"), RoomId("!sample:example.org"))
+    private val chat = AssistantChat(
+        SessionId("@example:example.org"),
+        RoomId("!sample:example.org"),
+        confirmedAssistantUserId = "@assistant:example.org",
+        confirmedAssistantDeviceId = "EXAMPLE",
+    )
     private val selectedChat = MutableStateFlow<AssistantChat?>(null)
     private val pinSetupRequired = MutableStateFlow(false)
     private val pinSetup = MutableStateFlow(false)
     private val lockState = MutableStateFlow<LockScreenLockState>(LockScreenLockState.Locked)
     private val preferences = mockk<AppPreferencesStore> {
         every { getAssistantChatFlow() } returns selectedChat
+        every { getAndroidAssistantChatFlow() } returns selectedChat
     }
     private val sessionStore = mockk<SessionStore>()
     private val lockScreenService = object : LockScreenService {
@@ -52,11 +58,20 @@ class AssistantChatResolverTest {
         pinSetupRequired.value = false
         pinSetup.value = true
         assertThat(resolver.resolve()).isEqualTo(AssistantChatState.Locked)
-        verify(exactly = 0) { preferences.getAssistantChatFlow() }
+        verify(exactly = 0) { preferences.getAndroidAssistantChatFlow() }
     }
 
     @Test
-    fun `selection needs a valid session for the same account`() = runTest {
+    fun `a legacy voice chat is unconfirmed while the Node keeps access to its target`() = runTest {
+        val legacy = chat.copy(confirmedAssistantUserId = null, confirmedAssistantDeviceId = null, voiceEnabled = false)
+        selectedChat.value = legacy
+        coEvery { sessionStore.getSession(legacy.sessionId.value) } returns session(tokenValid = true)
+        assertThat(resolver.resolve()).isEqualTo(AssistantChatState.Unconfirmed)
+        assertThat(resolver.resolveNode()).isEqualTo(AssistantChatState.Ready(legacy))
+    }
+
+    @Test
+    fun `selection needs a valid session for the same account`()  = runTest {
         selectedChat.value = chat
         coEvery { sessionStore.getSession(chat.sessionId.value) } returns null
         assertThat(resolver.resolve()).isEqualTo(AssistantChatState.Unavailable)

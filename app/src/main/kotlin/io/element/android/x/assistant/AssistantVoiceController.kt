@@ -186,6 +186,7 @@ class AssistantVoiceController(
         val target = when (val selected = resolver.resolve()) {
             AssistantChatState.NotConfigured -> return update(attemptId, AssistantVoicePhase.NotConfigured)
             AssistantChatState.Locked -> return update(attemptId, AssistantVoicePhase.Locked)
+            AssistantChatState.Unconfirmed -> return update(attemptId, AssistantVoicePhase.NotConfigured)
             AssistantChatState.Unavailable -> return update(attemptId, AssistantVoicePhase.Failed)
             is AssistantChatState.Ready -> selected.chat
         }
@@ -197,11 +198,14 @@ class AssistantVoiceController(
         if (hasOtherCall()) return update(attemptId, AssistantVoicePhase.Busy)
 
         val peer = withTimeoutOrNull(20.seconds) {
-            val room = clients.getOrRestore(target.sessionId).getOrNull()?.getJoinedRoom(target.roomId) ?: return@withTimeoutOrNull null
+            val client = clients.getOrRestore(target.sessionId).getOrNull() ?: return@withTimeoutOrNull null
+            val verified = client.verifiedAssistantPeer(target.sessionId, target.roomId)
+                ?.takeIf { it.value == target.confirmedAssistantUserId } ?: return@withTimeoutOrNull null
+            val room = client.getJoinedRoom(target.roomId) ?: return@withTimeoutOrNull null
             room.use {
                 val info = it.info()
-                if (!info.isDirect || info.joinedMembersCount != 2L) return@use null
-                it.getDirectRoomMember()?.takeIf { member -> member.membership == RoomMembershipState.JOIN && member.userId != target.sessionId }
+                if (!info.isDirect || info.isEncrypted != true || info.joinedMembersCount != 2L) return@use null
+                it.getDirectRoomMember()?.takeIf { member -> member.membership == RoomMembershipState.JOIN && member.userId == verified }
             }
         } ?: return update(attemptId, AssistantVoicePhase.DirectChatRequired)
         val call = withTimeoutOrNull(15.seconds) { controllers.getOrBuild(target.sessionId) } ?: return update(attemptId, AssistantVoicePhase.Failed)
@@ -212,7 +216,7 @@ class AssistantVoiceController(
         val lockedPeer = if (restricted) {
             if (expectedChat != target || !target.wakeWordWhileLocked) return update(attemptId, AssistantVoicePhase.Locked)
             withTimeoutOrNull(15.seconds) { nodes.verifiedLockedPeer(target) }
-                ?.takeIf { it.peerUserId == peer.userId.value }
+                ?.takeIf { it.peerUserId == peer.userId.value && it.peerDeviceId == target.confirmedAssistantDeviceId }
                 ?: return update(attemptId, AssistantVoicePhase.Locked)
         } else {
             null
@@ -225,7 +229,8 @@ class AssistantVoiceController(
         if (hasOtherCall()) return update(attemptId, AssistantVoicePhase.Busy)
 
         val roomId = RoomId(target.roomId.value)
-        val attempt = controllers.beginAssistantVoice(target.sessionId, target.roomId, peer.userId) ?: return update(attemptId, AssistantVoicePhase.Failed)
+        val attempt = controllers.beginAssistantVoice(target.sessionId, target.roomId, peer.userId, target.confirmedAssistantDeviceId)
+            ?: return update(attemptId, AssistantVoicePhase.Failed)
         voiceAttempt = attempt
         val assistantName = (peer.displayName?.takeIf(String::isNotBlank) ?: peer.userId.extractedDisplayName).takeUnless { restricted }
         overlay.update(attemptId) { it.copy(voice = it.voice.copy(assistantName = assistantName)) }

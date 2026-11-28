@@ -94,14 +94,7 @@ class AssistantSettingsActivity : ComponentActivity() {
             setContent {
                 ElementTheme {
                     if (intent.getBooleanExtra("networkSettings", false)) {
-                        AssistantNetworkSettings(
-                            app = app,
-                            sessionId = sessionId,
-                            refresh = toolboxSettingsRefresh,
-                            openAndroidAppPermissions = ::openAndroidAppPermissions,
-                            openAndroidLocationSettings = ::openAndroidLocationSettings,
-                            onBack = ::finish,
-                        )
+                        NetworkSettingsContent(sessionId)
                     } else {
                         SettingsContent(sessionId)
                     }
@@ -141,6 +134,14 @@ class AssistantSettingsActivity : ComponentActivity() {
         }
     }
 
+    private fun setStandaloneNodeEnabled(chat: AssistantChat, enabled: Boolean) {
+        if (!enabled) {
+            AssistantToolboxService.stop(this)
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !AssistantToolboxService.start(this, chat)) {
+            Toast.makeText(this, R.string.screen_assistant_toolbox_standalone_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun setWakeWordEnabled(enabled: Boolean) {
         if (enabled && !AssistantWakeWord.hasPermission(this)) {
             permissions.launch(Manifest.permission.RECORD_AUDIO)
@@ -152,6 +153,38 @@ class AssistantSettingsActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun NetworkSettingsContent(sessionId: SessionId) {
+        val scope = rememberCoroutineScope()
+        val preferences = app.preferencesStore()
+        val rooms = joinedRooms(sessionId).filter { it.info.isDirect && it.info.isEncrypted == true && it.info.joinedMembersCount == 2L }
+        var pick by rememberSaveable { mutableStateOf(false) }
+        AssistantNetworkSettings(
+            app = app,
+            sessionId = sessionId,
+            refresh = toolboxSettingsRefresh,
+            openAndroidAppPermissions = ::openAndroidAppPermissions,
+            openAndroidLocationSettings = ::openAndroidLocationSettings,
+            onBack = ::finish,
+            onStandaloneChanged = ::setStandaloneNodeEnabled,
+            selectNodeRoom = { pick = true },
+        )
+        if (pick) AssistantRoomPicker(R.string.screen_network_settings_choose_node_chat, rooms, { pick = false }) { selected ->
+            pick = false
+            scope.launch { preferences.setAssistantChatEnabled(AssistantChat(sessionId, selected.roomId), true) }
+        }
+    }
+
+    @Composable
+    private fun joinedRooms(sessionId: SessionId): List<RoomSummary> {
+        val summaries by produceState(emptyList<RoomSummary>(), sessionId) {
+            app.matrixClientProvider().getOrRestore(sessionId).getOrNull()?.roomListService?.allRooms?.summaries?.collect {
+                value = it.filter { room -> !room.info.isSpace && room.info.currentUserMembership == CurrentUserMembership.JOINED }
+            }
+        }
+        return summaries
+    }
+
+    @Composable
     private fun SettingsContent(sessionId: SessionId) {
         val scope = rememberCoroutineScope()
         val prefs = app.preferencesStore()
@@ -160,18 +193,30 @@ class AssistantSettingsActivity : ComponentActivity() {
         val bubble = app.conversationBubbleService()
         val selectedBubble by bubble.selectedRoom.collectAsState()
         val bubbleAvailable by remember { bubble.isAvailable }.collectAsState(initial = false)
-        val selectedAssistant by remember { prefs.getAssistantChatFlow() }.collectAsState(initial = null)
+        val selectedAssistant by remember { prefs.getAndroidAssistantChatFlow() }.collectAsState(initial = null)
+        val selectedNode by remember { prefs.getAssistantChatFlow() }.collectAsState(initial = null)
+        var confirmingChat by remember { mutableStateOf(false) }
+        var confirmationFailed by remember { mutableStateOf(false) }
+        fun confirmChat(target: AssistantChat) {
+            if (confirmingChat) return
+            confirmingChat = true
+            confirmationFailed = false
+            scope.launch {
+                try {
+                    val confirmed = app.assistantChatCapability().confirm(target)
+                    if (confirmed != null) prefs.setAndroidAssistantChat(confirmed) else confirmationFailed = true
+                } finally {
+                    confirmingChat = false
+                }
+            }
+        }
         val wakeWordEnabled by remember { prefs.getAssistantWakeWordEnabledFlow() }.collectAsState(initial = false)
         val wakeStatus by AssistantWakeWord.status.collectAsState()
         val transparency by remember { prefs.getAssistantOverlayTransparencyFlow() }.collectAsState(initial = 0)
         val voiceOptions by remember { prefs.getAssistantVoiceOptionsFlow() }.collectAsState(initial = AssistantVoiceOptions())
         val voiceAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val wakeAvailable = voiceAvailable && BuildConfig.HAS_ASSISTANT_WAKE_WORD
-        val summaries by produceState(emptyList<RoomSummary>(), sessionId) {
-            app.matrixClientProvider().getOrRestore(sessionId).getOrNull()?.roomListService?.allRooms?.summaries?.collect {
-                value = it.filter { room -> !room.info.isSpace && room.info.currentUserMembership == CurrentUserMembership.JOINED }
-            }
-        }
+        val summaries = joinedRooms(sessionId)
         var page by rememberSaveable { mutableStateOf(AssistantSettingsPage.Main) }
         var picker by rememberSaveable { mutableStateOf<AssistantSettingsPage?>(null) }
         var bubbleFailed by remember { mutableStateOf(false) }
@@ -182,7 +227,8 @@ class AssistantSettingsActivity : ComponentActivity() {
         BackHandler(page != AssistantSettingsPage.Main, onBack = goBack)
         val currentAssistantInfo = selectedAssistant?.takeIf { it.sessionId == sessionId }
             ?.let { selection -> summaries.firstOrNull { it.roomId == selection.roomId } }?.info
-        val canUseVoice = currentAssistantInfo?.let { it.isDirect && it.joinedMembersCount == 2L } == true
+        val canUseVoice = currentAssistantInfo?.let { it.isDirect && it.isEncrypted == true && it.joinedMembersCount == 2L } == true &&
+            selectedAssistant?.confirmedAssistantDeviceId != null
         PreferencePage(stringResource(page.title), onBackClick = goBack) {
             when (page) {
                 AssistantSettingsPage.Main -> {
@@ -214,9 +260,18 @@ class AssistantSettingsActivity : ComponentActivity() {
                 }
                 AssistantSettingsPage.Voice -> {
                     val chat = selectedAssistant
-                    SettingsItem(R.string.screen_assistant_settings_choose_chat, roomLabel(sessionId, chat?.sessionId, chat?.roomId, summaries)) { picker = page }
-                    if (chat != null) SettingsItem(R.string.screen_assistant_settings_clear) {
-                        scope.launch { prefs.setAssistantChatEnabled(chat, false) }
+                    SettingsItem(
+                        R.string.screen_assistant_settings_choose_chat,
+                        roomLabel(sessionId, chat?.sessionId, chat?.roomId, summaries),
+                        enabled = !confirmingChat,
+                    ) { picker = page }
+                    if (confirmingChat) Text(stringResource(R.string.screen_assistant_checking_chat))
+                    if (confirmationFailed) Text(stringResource(R.string.screen_assistant_chat_unconfirmed))
+                    if (chat?.sessionId == sessionId && chat.confirmedAssistantDeviceId == null) {
+                        SettingsItem(R.string.screen_assistant_confirm_chat, enabled = !confirmingChat) { confirmChat(chat) }
+                    }
+                    if (chat != null) SettingsItem(R.string.screen_assistant_settings_clear, enabled = !confirmingChat) {
+                        scope.launch { prefs.setAndroidAssistantChat(null) }
                     }
                     SettingsItem(R.string.screen_assistant_settings_system) { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
                     if (voiceAvailable && chat?.sessionId == sessionId) {
@@ -224,8 +279,8 @@ class AssistantSettingsActivity : ComponentActivity() {
                             title = stringResource(R.string.screen_assistant_settings_direct_voice),
                             subtitle = if (canUseVoice) null else stringResource(R.string.screen_assistant_voice_direct),
                             isChecked = chat.voiceEnabled,
-                            enabled = canUseVoice || chat.voiceEnabled,
-                            onCheckedChange = { scope.launch { prefs.setAssistantVoiceEnabled(chat, it) } },
+                            enabled = canUseVoice,
+                            onCheckedChange = { scope.launch { prefs.setAndroidAssistantDirectVoice(chat, it) } },
                         )
                     }
                     if (wakeAvailable) {
@@ -235,44 +290,29 @@ class AssistantSettingsActivity : ComponentActivity() {
                             isChecked = wakeWordEnabled,
                             onCheckedChange = ::setWakeWordEnabled,
                         )
-                        if (chat != null && chat.sessionId == sessionId && chat.voiceEnabled && wakeWordEnabled) {
+                        if (chat != null && chat.sessionId == sessionId && canUseVoice && chat.voiceEnabled && wakeWordEnabled) {
                             PreferenceSwitch(
                                 title = stringResource(R.string.screen_assistant_wake_word_lock_screen),
                                 subtitle = stringResource(R.string.screen_assistant_wake_word_lock_screen_description),
                                 isChecked = chat.wakeWordWhileLocked,
-                                onCheckedChange = { scope.launch { prefs.setAssistantWakeWordWhileLocked(chat, it) } },
+                                onCheckedChange = { scope.launch { prefs.setAndroidAssistantWakeWhileLocked(chat, it) } },
                             )
                         }
                     }
                     SpeechTimeoutSetting(voiceOptions.speechTimeoutSeconds) { scope.launch { prefs.setAssistantSpeechTimeout(it) } }
                 }
                 AssistantSettingsPage.Tools -> {
-                    val chat = selectedAssistant?.takeIf { it.sessionId == sessionId && it.voiceEnabled }
+                    val chat = selectedNode?.takeIf { it.sessionId == sessionId }
                     if (chat == null) {
                         Text(stringResource(R.string.screen_assistant_settings_tools_require_chat))
                     } else {
-                        val nodes = app.assistantNodeCoordinator()
-                        key(chat.sessionId, chat.roomId) {
-                            var showPairing by rememberSaveable { mutableStateOf(false) }
-                            val status by remember(chat.sessionId, chat.roomId) { nodes.observeStatus(chat) }
-                                .collectAsState(initial = AssistantToolboxStatus())
-                            val standalone by remember(chat.sessionId, chat.roomId) { nodes.observeStandalone(chat) }
-                                .collectAsState(initial = false)
-                            AssistantToolboxConnectionSettings(
-                                status = status,
-                                standalone = standalone,
-                                onStandaloneChanged = { enabled ->
-                                    if (!enabled) {
-                                        AssistantToolboxService.stop(this@AssistantSettingsActivity)
-                                    } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                                        !AssistantToolboxService.start(this@AssistantSettingsActivity, chat)
-                                    ) {
-                                        Toast.makeText(this@AssistantSettingsActivity, R.string.screen_assistant_toolbox_standalone_failed, Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                            ) { showPairing = true }
-                            if (showPairing) AssistantNodePairingDialog(chat, nodes, onDismiss = { showPairing = false })
-                        }
+                        PreferenceSwitch(
+                            title = stringResource(R.string.screen_assistant_toolbox_enabled),
+                            subtitle = stringResource(R.string.screen_assistant_toolbox_enabled_description),
+                            isChecked = chat.toolboxEnabled,
+                            onCheckedChange = { enabled -> scope.launch { prefs.setAssistantToolboxEnabled(chat, enabled) } },
+                        )
+                        if (!chat.toolboxEnabled) return@PreferencePage
                         AssistantToolboxSettings(
                             app,
                             chat,
@@ -319,10 +359,17 @@ class AssistantSettingsActivity : ComponentActivity() {
             }
         }
         val target = picker
-        if (target != null) AssistantRoomPicker(pickerTitle = target, rooms = summaries, onDismiss = { picker = null }) { room ->
+        val candidates = if (target == AssistantSettingsPage.Voice) {
+            summaries.filter { it.info.isDirect && it.info.isEncrypted == true && it.info.joinedMembersCount == 2L }
+        } else {
+            summaries
+        }
+        val pickerTitle = if (target == AssistantSettingsPage.Bubble) R.string.screen_assistant_settings_choose_bubble
+        else R.string.screen_assistant_settings_choose_chat
+        if (target != null) AssistantRoomPicker(pickerTitle, candidates, { picker = null }) { room ->
             picker = null
             if (target == AssistantSettingsPage.Voice) {
-                scope.launch { prefs.setAssistantChatEnabled(AssistantChat(sessionId, room.roomId), true) }
+                confirmChat(AssistantChat(sessionId, room.roomId))
             } else if (bubbleAvailable && !bubbleSaving) {
                 bubbleSaving = true
                 bubbleFailed = false
@@ -355,7 +402,7 @@ private enum class AssistantSettingsPage(@StringRes val title: Int) {
 @Composable
 private fun AssistantSettingsMenu(voiceAvailable: Boolean, onOpen: (AssistantSettingsPage) -> Unit) {
     for (page in AssistantSettingsPage.entries.drop(1)) {
-        if (voiceAvailable || page == AssistantSettingsPage.Bubble || page == AssistantSettingsPage.Voice) {
+        if (voiceAvailable || page != AssistantSettingsPage.Appearance) {
             SettingsItem(page.title) { onOpen(page) }
         }
     }
@@ -436,13 +483,13 @@ private fun SpeechTimeoutSetting(seconds: Int, save: (Int) -> Unit) {
 }
 
 @Composable
-private fun AssistantRoomPicker(pickerTitle: AssistantSettingsPage, rooms: List<RoomSummary>, onDismiss: () -> Unit, onSelect: (RoomSummary) -> Unit) {
+private fun AssistantRoomPicker(@StringRes pickerTitle: Int, rooms: List<RoomSummary>, onDismiss: () -> Unit, onSelect: (RoomSummary) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(rooms, query) { rooms.filter { it.settingsName().contains(query.trim(), ignoreCase = true) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(stringResource(if (pickerTitle == AssistantSettingsPage.Bubble) R.string.screen_assistant_settings_choose_bubble else R.string.screen_assistant_settings_choose_chat))
+            Text(stringResource(pickerTitle))
         },
         text = {
             Column {

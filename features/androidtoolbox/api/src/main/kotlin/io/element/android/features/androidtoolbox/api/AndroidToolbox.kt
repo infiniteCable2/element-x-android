@@ -37,6 +37,7 @@ interface AndroidToolModule {
     val capability: String
     val definitions: List<AndroidToolDefinition>
     fun isAvailable(launcher: AndroidToolLauncher): Boolean
+    fun catalogDefinition(definition: AndroidToolDefinition, launcher: AndroidToolLauncher, grants: Set<String>): AndroidToolDefinition? = definition
     fun executionUnavailable(launcher: AndroidToolLauncher): AndroidToolResult.Failure? = if (isAvailable(launcher)) null else {
         AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AVAILABLE, "The required Android app is unavailable.")
     }

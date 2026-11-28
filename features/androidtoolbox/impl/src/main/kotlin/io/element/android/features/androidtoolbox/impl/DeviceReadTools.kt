@@ -95,14 +95,23 @@ class ToolboxDeviceSensors(@ApplicationContext private val context: Context) {
 @ContributesIntoSet(AppScope::class)
 class DeviceSensorToolModule @Inject constructor(private val reader: ToolboxDeviceSensors) : AndroidToolModule {
     override val capability = Capabilities.DEVICE
-    override val definitions = listOf(AndroidToolDefinition(
+    override val definitions = listOf(sensorDefinition(sensors.keys))
+    override fun isAvailable(launcher: AndroidToolLauncher) = true
+
+    override fun catalogDefinition(definition: AndroidToolDefinition, launcher: AndroidToolLauncher, grants: Set<String>): AndroidToolDefinition? {
+        if (launcher !== StandaloneAndroidToolLauncher) return definition
+        val manager = reader.manager() ?: return null
+        val allowed = sensors.filterValues { it.grant in grants && manager.getDefaultSensor(it.type) != null }.keys
+        return allowed.takeIf { it.isNotEmpty() }?.let(::sensorDefinition)
+    }
+
+    private fun sensorDefinition(kinds: Set<String>) = AndroidToolDefinition(
         "device.sensors.read", "Approved sensor",
         parameterSchema(mapOf("sensor" to buildJsonObject {
             put("type", "string")
-            put("enum", JsonArray(sensors.keys.map(::JsonPrimitive)))
+            put("enum", JsonArray(kinds.map(::JsonPrimitive)))
         }), "sensor"),
-    ))
-    override fun isAvailable(launcher: AndroidToolLauncher) = true
+    )
 
     override suspend fun execute(command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>): AndroidToolResult {
         val kind = (params["sensor"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return invalidToolParameters()

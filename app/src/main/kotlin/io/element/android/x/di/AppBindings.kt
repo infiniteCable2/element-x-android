@@ -36,6 +36,7 @@ import io.element.android.libraries.push.api.notifications.conversations.Notific
 import io.element.android.libraries.push.impl.intent.IntentProvider
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.services.analytics.api.AnalyticsService
+import io.element.android.x.assistant.AssistantChatCapability
 import io.element.android.x.assistant.AssistantNodeCoordinator
 import io.element.android.x.assistant.AssistantVoiceController
 
@@ -55,6 +56,7 @@ interface AppBindings {
     fun sessionStore(): SessionStore
     fun intentProvider(): IntentProvider
     fun assistantVoiceController(): AssistantVoiceController
+    fun assistantChatCapability(): AssistantChatCapability
     fun assistantNodeCoordinator(): AssistantNodeCoordinator
     fun androidToolbox(): AndroidToolbox
     fun androidToolTargets(): AndroidToolTargets

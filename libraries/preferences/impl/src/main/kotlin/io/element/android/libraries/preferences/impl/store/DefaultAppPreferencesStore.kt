@@ -50,7 +50,15 @@ private val assistantOverlayFontSizeKey = intPreferencesKey("assistantOverlayFon
 private val assistantSpeechTimeoutKey = intPreferencesKey("assistantSpeechTimeout")
 private val assistantChatRoomKey = stringPreferencesKey("assistantChatRoom")
 private val assistantVoiceEnabledKey = booleanPreferencesKey("assistantVoiceEnabled")
+private val androidAssistantSelectionSetKey = booleanPreferencesKey("androidAssistantSelectionSet")
+private val androidAssistantSessionKey = stringPreferencesKey("androidAssistantSession")
+private val androidAssistantRoomKey = stringPreferencesKey("androidAssistantRoom")
+private val androidAssistantUserKey = stringPreferencesKey("androidAssistantUser")
+private val androidAssistantDeviceKey = stringPreferencesKey("androidAssistantDevice")
+private val androidAssistantVoiceEnabledKey = booleanPreferencesKey("androidAssistantVoiceEnabled")
+private val androidAssistantWakeWhileLockedKey = booleanPreferencesKey("androidAssistantWakeWhileLocked")
 private val assistantToolCapabilitiesKey = stringSetPreferencesKey("assistantToolCapabilities")
+private val assistantToolboxEnabledKey = booleanPreferencesKey("assistantToolboxEnabled")
 private val assistantMapsNavigationHistoryKey = booleanPreferencesKey("assistantMapsNavigationHistory")
 private val assistantToolDefaultsKey = stringSetPreferencesKey("assistantToolDefaults")
 private val assistantToolAppsKey = stringSetPreferencesKey("assistantToolApps")
@@ -139,6 +147,7 @@ class DefaultAppPreferencesStore(
                 toolCalendarIds = prefs[assistantToolCalendarsKey].orEmpty().mapNotNull(String::toLongOrNull).filter { it > 0 }.toSet(),
                 goEChargerSerials = prefs.goEChargerSerials(),
                 networkNodeEnabled = prefs[assistantNetworkNodeEnabledKey] == true,
+                toolboxEnabled = prefs[assistantToolboxEnabledKey] ?: true,
                 approvedWifiAccessPoints = prefs[assistantWifiAccessPointsKey].orEmpty().mapNotNull { entry ->
                     val separator = entry.indexOf('=')
                     if (separator <= 0) null else entry.substring(0, separator) to entry.substring(separator + 1)
@@ -147,11 +156,81 @@ class DefaultAppPreferencesStore(
         }.getOrNull()
     }.distinctUntilChanged()
 
+    override fun getAndroidAssistantChatFlow(): Flow<AssistantChat?> = store.data.map { it.androidAssistantChat() }.distinctUntilChanged()
+
+    private fun Preferences.androidAssistantChat(): AssistantChat? {
+        val migrated = this[androidAssistantSelectionSetKey] == true
+        val session = this[if (migrated) androidAssistantSessionKey else assistantChatSessionKey] ?: return null
+        val room = this[if (migrated) androidAssistantRoomKey else assistantChatRoomKey] ?: return null
+        return runCatching {
+            AssistantChat(
+                sessionId = SessionId(session),
+                roomId = RoomId(room),
+                voiceEnabled = this[if (migrated) androidAssistantVoiceEnabledKey else assistantVoiceEnabledKey] == true,
+                wakeWordWhileLocked = this[if (migrated) androidAssistantWakeWhileLockedKey else assistantWakeWordWhileLockedKey] == true,
+                confirmedAssistantUserId = this[androidAssistantUserKey],
+                confirmedAssistantDeviceId = this[androidAssistantDeviceKey],
+            )
+        }.getOrNull()
+    }
+
+    override suspend fun setAndroidAssistantChat(chat: AssistantChat?) {
+        store.edit { prefs ->
+            val previous = prefs.androidAssistantChat()?.takeIf { chat?.hasSameTargetAs(it) == true }
+            prefs[androidAssistantSelectionSetKey] = true
+            if (chat == null) {
+                prefs.remove(androidAssistantSessionKey)
+                prefs.remove(androidAssistantRoomKey)
+                prefs.remove(androidAssistantUserKey)
+                prefs.remove(androidAssistantDeviceKey)
+                prefs.remove(androidAssistantVoiceEnabledKey)
+                prefs.remove(androidAssistantWakeWhileLockedKey)
+            } else {
+                prefs[androidAssistantSessionKey] = chat.sessionId.value
+                prefs[androidAssistantRoomKey] = chat.roomId.value
+                prefs[androidAssistantUserKey] = requireNotNull(chat.confirmedAssistantUserId)
+                prefs[androidAssistantDeviceKey] = requireNotNull(chat.confirmedAssistantDeviceId)
+                prefs[androidAssistantVoiceEnabledKey] = previous?.voiceEnabled == true
+                prefs[androidAssistantWakeWhileLockedKey] = previous?.wakeWordWhileLocked == true
+            }
+        }
+    }
+
+    override suspend fun setAndroidAssistantDirectVoice(chat: AssistantChat, enabled: Boolean) {
+        store.edit { prefs ->
+            val selected = prefs.androidAssistantChat()
+            if (selected?.hasSameTargetAs(chat) == true && selected.confirmedAssistantDeviceId != null) {
+                prefs[androidAssistantVoiceEnabledKey] = enabled
+                if (!enabled) prefs.remove(androidAssistantWakeWhileLockedKey)
+            }
+        }
+    }
+
+    override suspend fun setAndroidAssistantWakeWhileLocked(chat: AssistantChat, enabled: Boolean) {
+        store.edit { prefs ->
+            val selected = prefs.androidAssistantChat()
+            if (selected?.hasSameTargetAs(chat) == true && selected.confirmedAssistantDeviceId != null && selected.voiceEnabled) {
+                prefs[androidAssistantWakeWhileLockedKey] = enabled
+            }
+        }
+    }
+
     override suspend fun setAssistantChatEnabled(chat: AssistantChat, enabled: Boolean) {
         store.edit { prefs ->
             val sameTarget = prefs.matchesAssistantChat(chat)
+            if (enabled != sameTarget && prefs[androidAssistantSelectionSetKey] != true) {
+                val legacySelection = prefs.androidAssistantChat()
+                prefs[androidAssistantSelectionSetKey] = true
+                legacySelection?.let { legacy ->
+                    prefs[androidAssistantSessionKey] = legacy.sessionId.value
+                    prefs[androidAssistantRoomKey] = legacy.roomId.value
+                    prefs[androidAssistantVoiceEnabledKey] = legacy.voiceEnabled
+                    prefs[androidAssistantWakeWhileLockedKey] = legacy.wakeWordWhileLocked
+                }
+            }
             if (enabled) {
                 if (!sameTarget) {
+                    prefs.remove(assistantToolboxEnabledKey)
                     prefs.remove(assistantVoiceEnabledKey)
                     prefs.remove(assistantToolCapabilitiesKey)
                     prefs.remove(assistantWakeWordWhileLockedKey)
@@ -170,6 +249,7 @@ class DefaultAppPreferencesStore(
                 prefs[assistantChatSessionKey] = chat.sessionId.value
                 prefs[assistantChatRoomKey] = chat.roomId.value
             } else if (sameTarget) {
+                prefs.remove(assistantToolboxEnabledKey)
                 prefs.remove(assistantChatSessionKey)
                 prefs.remove(assistantChatRoomKey)
                 prefs.remove(assistantVoiceEnabledKey)
@@ -210,6 +290,12 @@ class DefaultAppPreferencesStore(
         }
     }
 
+    override suspend fun setAssistantToolboxEnabled(chat: AssistantChat, enabled: Boolean) {
+        store.edit { prefs ->
+            if (prefs.matchesAssistantChat(chat)) prefs[assistantToolboxEnabledKey] = enabled
+        }
+    }
+
     override suspend fun setAssistantToolEnabled(chat: AssistantChat, capability: String, enabled: Boolean) {
         store.edit { prefs ->
             if (prefs.matchesAssistantChat(chat)) {
@@ -221,7 +307,7 @@ class DefaultAppPreferencesStore(
 
     override suspend fun setAssistantMapsNavigationHistoryEnabled(chat: AssistantChat, enabled: Boolean) {
         store.edit { prefs ->
-            if (prefs.matchesAssistantChat(chat) && prefs[assistantVoiceEnabledKey] == true) {
+            if (prefs.matchesAssistantChat(chat) && prefs[assistantToolboxEnabledKey] != false) {
                 prefs[assistantMapsNavigationHistoryKey] = enabled
             }
         }

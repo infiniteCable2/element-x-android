@@ -88,8 +88,48 @@ class InMemoryAppPreferencesStore(
         assistantVoiceOptions.update { it.copy(speechTimeoutSeconds = seconds).normalised() }
     }
 
+    private val androidAssistantSelection = MutableStateFlow<AssistantChat?>(null)
+    private val androidAssistantSelectionSet = MutableStateFlow(false)
+
+    override fun getAndroidAssistantChatFlow(): Flow<AssistantChat?> =
+        combine(assistantChat, androidAssistantSelection, androidAssistantSelectionSet) { legacy, selected, migrated ->
+            if (migrated) selected else legacy
+        }
+
+    override suspend fun setAndroidAssistantChat(chat: AssistantChat?) {
+        val previous = (if (androidAssistantSelectionSet.value) androidAssistantSelection.value else assistantChat.value)
+            ?.takeIf { chat?.hasSameTargetAs(it) == true }
+        androidAssistantSelection.value = chat?.copy(
+            voiceEnabled = previous?.voiceEnabled == true,
+            wakeWordWhileLocked = previous?.wakeWordWhileLocked == true,
+        )
+        androidAssistantSelectionSet.value = true
+    }
+
+    override suspend fun setAndroidAssistantDirectVoice(chat: AssistantChat, enabled: Boolean) {
+        androidAssistantSelection.update { current ->
+            if (current?.hasSameTargetAs(chat) == true && current.confirmedAssistantDeviceId != null) {
+                current.copy(voiceEnabled = enabled, wakeWordWhileLocked = enabled && current.wakeWordWhileLocked)
+            } else current
+        }
+    }
+
+    override suspend fun setAndroidAssistantWakeWhileLocked(chat: AssistantChat, enabled: Boolean) {
+        androidAssistantSelection.update { current ->
+            if (current?.hasSameTargetAs(chat) == true && current.confirmedAssistantDeviceId != null && current.voiceEnabled) {
+                current.copy(wakeWordWhileLocked = enabled)
+            } else current
+        }
+    }
+
     override suspend fun setAssistantChatEnabled(chat: AssistantChat, enabled: Boolean) {
-        if (enabled != (assistantChat.value?.hasSameTargetAs(chat) == true)) assistantWifiBands.value = emptyMap()
+        if (enabled != (assistantChat.value?.hasSameTargetAs(chat) == true)) {
+            if (!androidAssistantSelectionSet.value) {
+                androidAssistantSelection.value = assistantChat.value
+                androidAssistantSelectionSet.value = true
+            }
+            assistantWifiBands.value = emptyMap()
+        }
         assistantChat.update { current ->
             val sameTarget = current?.hasSameTargetAs(chat) == true
             when {
@@ -120,6 +160,12 @@ class InMemoryAppPreferencesStore(
         }
     }
 
+    override suspend fun setAssistantToolboxEnabled(chat: AssistantChat, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) == true) current.copy(toolboxEnabled = enabled) else current
+        }
+    }
+
     override suspend fun setAssistantToolEnabled(chat: AssistantChat, capability: String, enabled: Boolean) {
         assistantChat.update { current ->
             if (current?.hasSameTargetAs(chat) == true) {
@@ -132,7 +178,7 @@ class InMemoryAppPreferencesStore(
 
     override suspend fun setAssistantMapsNavigationHistoryEnabled(chat: AssistantChat, enabled: Boolean) {
         assistantChat.update { current ->
-            if (current?.hasSameTargetAs(chat) == true && current.voiceEnabled) {
+            if (current?.hasSameTargetAs(chat) == true && current.toolboxEnabled) {
                 current.copy(mapsNavigationHistoryEnabled = enabled)
             } else {
                 current

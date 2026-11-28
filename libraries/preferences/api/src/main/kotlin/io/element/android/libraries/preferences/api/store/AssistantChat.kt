@@ -22,6 +22,9 @@ data class AssistantChat(
     val goEChargerSerials: Set<String> = emptySet(),
     val networkNodeEnabled: Boolean = false,
     val approvedWifiAccessPoints: Map<String, String> = emptyMap(),
+    val toolboxEnabled: Boolean = true,
+    val confirmedAssistantUserId: String? = null,
+    val confirmedAssistantDeviceId: String? = null,
 ) {
     fun hasSameTargetAs(other: AssistantChat): Boolean = sessionId == other.sessionId && roomId == other.roomId
 }

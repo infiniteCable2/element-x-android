@@ -57,7 +57,7 @@
     <string name="screen_assistant_voice_enable_audio">Sprachausgabe des Assistenten einschalten</string>
     <string name="screen_assistant_voice_audio_unavailable">Die Sprachausgabe lässt sich derzeit nicht umschalten</string>
     <string name="screen_network_settings_title">Netzwerkfunktion</string>
-    <string name="screen_network_settings_switch">Netzwerk-Node aktivieren</string>
+    <string name="screen_network_settings_switch">Netzwerk-Plugins aktivieren</string>
     <string name="screen_network_settings_off">Aus. Die Node funktioniert nur an freigegebenen WLAN-Zugangspunkten.</string>
     <string name="screen_network_settings_waiting_for_wifi">Pausiert. Verbinde dich mit einem erkennbaren, gesicherten WLAN ohne VPN.</string>
     <string name="screen_network_settings_wifi_not_approved">Pausiert. Dieser WLAN-Zugangspunkt ist noch nicht freigegeben.</string>
@@ -122,11 +122,11 @@
     <string name="screen_assistant_toolbox_connection_connected">Android Toolbox verbunden</string>
     <string name="screen_assistant_toolbox_connection_rejected">Das Gateway hat den letzten Verbindungsversuch abgelehnt.</string>
     <string name="screen_assistant_toolbox_connection_timeout">Der letzte Verbindungsversuch hat zu lange gedauert.</string>
-    <string name="screen_assistant_toolbox_standalone">Außerhalb von Anrufen verbinden</string>
-    <string name="screen_assistant_toolbox_standalone_description">Gerätestatus und freigegebene Wallboxen auslesen. Die Verbindung pausiert während eines Anrufs und wird danach fortgesetzt, solange sie aktiviert ist. Standort und App-Aktionen brauchen den Anrufmodus.</string>
-    <string name="screen_assistant_toolbox_standalone_notification">Toolbox-Verbindung außerhalb von Anrufen</string>
+    <string name="screen_assistant_toolbox_standalone">Node verbunden halten</string>
+    <string name="screen_assistant_toolbox_standalone_description">Die Node bleibt bei ausgeschaltetem Bildschirm erreichbar. Gerätestatus und freigegebene Netzwerk-Plugins funktionieren unabhängig von der Android Toolbox.</string>
+    <string name="screen_assistant_toolbox_standalone_notification">Node-Hintergrundverbindung ist aktiviert</string>
     <string name="screen_assistant_toolbox_standalone_stop">Verbindung trennen</string>
-    <string name="screen_assistant_toolbox_standalone_failed">Android Toolbox konnte außerhalb von Anrufen nicht gestartet werden.</string>
+    <string name="screen_assistant_toolbox_standalone_failed">Die Node-Verbindung konnte nicht gestartet werden.</string>
     <string name="screen_assistant_toolbox_read_only_call">Android Toolbox in diesem Anruf nur für Lesezugriffe</string>
     <string name="screen_assistant_toolbox_connection_failed">Die Verbindung zur Android Toolbox konnte nicht aufgebaut werden oder wurde unterbrochen.</string>
     <string name="screen_room_details_node_description">Trage die Gerätekennung und den einmaligen Einrichtungscode von deinem Assistenten-Administrator ein. Dafür ist ein persönlich verifizierter, verschlüsselter Einzelchat nötig. Den App-Zugriff erlaubst du separat darunter.</string>
@@ -153,7 +153,7 @@
     <string name="screen_assistant_settings_bubble_pin">Die Blase ist bei aktiver Element-PIN nicht verfügbar.</string>
     <string name="screen_assistant_settings_bubble_error">Die Chat-Verknüpfung konnte nicht erstellt werden.</string>
     <string name="screen_assistant_settings_bubble_android">Android-Einstellungen für Blasen</string>
-    <string name="screen_assistant_settings_tools_require_chat">Wähle in diesem Konto einen Assistenten-Chat mit Sprachgesprächen.</string>
+    <string name="screen_assistant_settings_tools_require_chat">Wähle in den Netzwerkeinstellungen den Node-Chat für dieses Konto.</string>
     <string name="screen_assistant_settings_maps_status">Google-Maps-Navigationsstatus freigeben</string>
     <string name="screen_assistant_settings_maps_status_android">Android-Benachrichtigungszugriff öffnen</string>
     <string name="screen_assistant_settings_maps_status_android_on">Der Benachrichtigungszugriff für Element ist erlaubt.</string>
@@ -248,4 +248,10 @@
     <string name="screen_assistant_toolbox_notifications">App-Benachrichtigungen</string>
     <string name="screen_assistant_toolbox_notifications_read">Aktive Benachrichtigungen lesen</string>
     <string name="screen_assistant_toolbox_notifications_access">Benachrichtigungszugriff in Android öffnen</string>
+    <string name="screen_assistant_toolbox_enabled">Android Toolbox aktivieren</string>
+    <string name="screen_assistant_toolbox_enabled_description">Einzeln freigegebene Handyfunktionen zulassen. Netzwerk-Plugins werden separat eingerichtet.</string>
+    <string name="screen_network_settings_choose_node_chat">Matrix-Direktchat für die Node auswählen</string>
+    <string name="screen_assistant_confirm_chat">Assistentenchat bestätigen</string>
+    <string name="screen_assistant_checking_chat">Chat wird mit OpenClaw geprüft…</string>
+    <string name="screen_assistant_chat_unconfirmed">OpenClaw hat diesen Assistentenchat noch nicht bestätigt. Prüfe die Verbindung und versuche es erneut.</string>
 </resources>

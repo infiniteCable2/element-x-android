@@ -60,9 +60,14 @@ internal class AssistantRtcStateEvents(
     private var current: Attempt? = null
 
     @Synchronized
-    fun begin(roomId: String, peerId: String, sendMedia: suspend (AssistantVoicePeer, String) -> Boolean = { _, _ -> false }): AssistantVoiceAttempt? {
+    fun begin(
+        roomId: String,
+        peerId: String,
+        peerDeviceId: String? = null,
+        sendMedia: suspend (AssistantVoicePeer, String) -> Boolean = { _, _ -> false },
+    ): AssistantVoiceAttempt? {
         if (current != null) return null
-        return Attempt(roomId, peerId, sendMedia).also { current = it }
+        return Attempt(roomId, peerId, peerDeviceId, sendMedia).also { current = it }
     }
 
     @Synchronized
@@ -105,6 +110,7 @@ internal class AssistantRtcStateEvents(
             if (event.sender != attempt.peerId) return@mapNotNull null
             val content = parseObject(event.contentJson) ?: return@mapNotNull null
             val deviceId = content.string("device_id")?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            if (attempt.peerDeviceId != null && deviceId != attempt.peerDeviceId) return@mapNotNull null
             if (!isDefaultStateKey(event.stateKey, event.sender, deviceId) || !content.isDefaultCall()) return@mapNotNull null
             val created = content.unsigned("created_ts")?.coerceAtMost(event.originServerTs) ?: event.originServerTs
             val expires = content.unsigned("expires") ?: DEFAULT_EXPIRES_MS
@@ -156,6 +162,7 @@ internal class AssistantRtcStateEvents(
         val attempt = current?.takeIf { it.caller != null && it.peerId == event.sender } ?: return
         if (event.eventType !in toDeviceEventTypes || !event.encryption.encrypted || event.encryption.senderConfirmed != true) return
         val deviceId = event.encryption.senderDeviceId ?: return
+        if (attempt.peerDeviceId != null && deviceId != attempt.peerDeviceId) return
         if (event.contentJson.length > MAX_CAPTION_JSON) return
         val payload = parseObject(event.contentJson) ?: return
         if (payload["version"] != JsonPrimitive(VERSION) ||
@@ -207,6 +214,7 @@ internal class AssistantRtcStateEvents(
     private inner class Attempt(
         val roomId: String,
         val peerId: String,
+        val peerDeviceId: String?,
         private val sendMedia: suspend (AssistantVoicePeer, String) -> Boolean,
     ) : AssistantVoiceAttempt {
         val requestId: String = UUID.randomUUID().toString()

@@ -127,6 +127,7 @@ private fun AssistantChatDialog(
         val message = when (state) {
             AssistantChatState.NotConfigured -> R.string.screen_assistant_chat_not_configured
             AssistantChatState.Locked -> R.string.screen_assistant_chat_locked
+            AssistantChatState.Unconfirmed -> R.string.screen_assistant_chat_unconfirmed
             else -> R.string.screen_assistant_chat_unavailable
         }
         AlertDialog(title = title, content = stringResource(message), onDismiss = onDismiss)

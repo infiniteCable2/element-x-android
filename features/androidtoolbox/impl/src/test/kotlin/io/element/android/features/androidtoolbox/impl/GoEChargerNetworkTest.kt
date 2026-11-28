@@ -42,7 +42,8 @@ class GoEChargerNetworkTest {
         val chat = AssistantChat(
             SessionId("@sample:example.org"),
             RoomId("!sample:example.org"),
-            voiceEnabled = true,
+            voiceEnabled = false,
+            toolboxEnabled = false,
             toolCapabilities = setOf(AndroidToolCapabilities.NETWORK),
             goEChargerSerials = setOf("000123"),
             networkNodeEnabled = true,
