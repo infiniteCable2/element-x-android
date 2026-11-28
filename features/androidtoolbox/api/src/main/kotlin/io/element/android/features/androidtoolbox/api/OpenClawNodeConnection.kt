@@ -56,6 +56,10 @@ class OpenClawNodeConnection(
     private val pending = mutableMapOf<String, String>()
     private var readLinkDrainStartedAt: Long? = null
 
+    /** Read under the same lock that serializes incoming frames and catalog updates. */
+    val acceptsInvocations: Boolean
+        get() = !initialSetup && mutablePhase.value == Phase.Ready && pendingCatalog == null && readLinkDrainStartedAt == null
+
     /** Read links stop accepting new work before capacity runs out and retire after all tracked replies are acknowledged. */
     fun canRenewReadLink(): Boolean = readLinkDrainStartedAt != null && pending.isEmpty() && mutablePhase.value == Phase.Ready
 

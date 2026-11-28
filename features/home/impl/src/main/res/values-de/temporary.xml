@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_roomlist_node">Node</string>
+    <string name="screen_roomlist_assistant">Assistent</string>
+    <string name="a11y_roomlist_connection_connected">%1$s verbunden</string>
+    <string name="a11y_roomlist_connection_connecting">%1$s verbindet sich</string>
+    <string name="a11y_roomlist_connection_disconnected">%1$s getrennt</string>
+    <string name="a11y_roomlist_connection_no_conversation">%1$s hat kein aktives Gespräch</string>
+</resources>

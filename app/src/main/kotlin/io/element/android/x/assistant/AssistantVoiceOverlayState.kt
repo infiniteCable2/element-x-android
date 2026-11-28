@@ -6,6 +6,8 @@
 package io.element.android.x.assistant
 
 import io.element.android.features.callnative.impl.AssistantVoiceCaption
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -17,6 +19,8 @@ internal class AssistantVoiceOverlayState {
         val captions: List<AssistantVoiceCaption> = emptyList(),
         val spokenCaptionSequence: Long? = null,
         val toolboxReadOnly: Boolean = false,
+        val sessionId: SessionId? = null,
+        val roomId: RoomId? = null,
     )
 
     private val mutablePresentation = MutableStateFlow(Presentation())

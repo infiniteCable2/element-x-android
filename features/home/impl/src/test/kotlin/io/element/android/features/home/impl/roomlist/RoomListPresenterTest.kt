@@ -13,6 +13,9 @@ import im.vector.app.features.analytics.plan.Interaction
 import io.element.android.features.announcement.api.Announcement
 import io.element.android.features.announcement.api.AnnouncementService
 import io.element.android.features.announcement.test.FakeAnnouncementService
+import io.element.android.features.home.api.RoomConnectionStatus
+import io.element.android.features.home.api.RoomConnectionStatus.Connection
+import io.element.android.features.home.api.RoomConnectionStatuses
 import io.element.android.features.home.impl.FakeDateTimeObserver
 import io.element.android.features.home.impl.datasource.RoomListDataSource
 import io.element.android.features.home.impl.datasource.aRoomListRoomSummaryFactory
@@ -90,6 +93,7 @@ import io.element.android.tests.testutils.testCoroutineDispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -100,6 +104,40 @@ import kotlin.time.Duration.Companion.seconds
 class RoomListPresenterTest {
     @get:Rule
     val warmUpRule = WarmUpRule()
+
+    @Test
+    fun `node and assistant change independently on the selected room`() = runTest {
+        val selected = RoomId("!assistant:example.org")
+        val other = RoomId("!other:example.org")
+        val roomList = FakeDynamicRoomList(
+            summaries = MutableStateFlow(listOf(aRoomSummary(roomId = selected), aRoomSummary(roomId = other))),
+            loadingState = MutableStateFlow(RoomList.LoadingState.Loaded(2)),
+        )
+        val client = FakeMatrixClient(roomListService = FakeRoomListService(createRoomListLambda = { roomList }))
+        val readyNode = RoomConnectionStatus(node = Connection.Connected, assistant = Connection.NoConversation)
+        val connected = readyNode.copy(assistant = Connection.Connected)
+        val statuses = MutableStateFlow(mapOf(selected to readyNode))
+        val presenter = createRoomListPresenter(
+            client = client,
+            roomConnectionStatuses = RoomConnectionStatuses { session ->
+                assertThat(session).isEqualTo(client.sessionId)
+                statuses
+            },
+        )
+        presenter.test {
+            val rooms = consumeItemsUntilPredicate {
+                (it.contentState as? RoomListContentState.Rooms)?.roomConnections?.get(selected) == readyNode
+            }.last().contentAsRooms()
+            assertThat(rooms.summaries.map { it.roomId }).containsExactly(selected, other)
+            assertThat(rooms.roomConnections).doesNotContainKey(other)
+            statuses.value = mapOf(selected to connected)
+            assertThat(awaitItem().contentAsRooms().roomConnections).containsExactly(selected, connected)
+            val disconnectedNode = connected.copy(node = Connection.Disconnected)
+            statuses.value = mapOf(selected to disconnectedNode)
+            assertThat(awaitItem().contentAsRooms().roomConnections).containsExactly(selected, disconnectedNode)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     @Test
     fun `present - load 1 room with success`() = runTest {
@@ -771,6 +809,7 @@ class RoomListPresenterTest {
         featureFlagService: FeatureFlagService = FakeFeatureFlagService(),
         markRoomAsRead: MarkRoomAsRead? = null,
         sessionStore: SessionStore = InMemorySessionStore(),
+        roomConnectionStatuses: RoomConnectionStatuses = RoomConnectionStatuses { flowOf(emptyMap()) },
     ) = RoomListPresenter(
         client = client,
         leaveRoomPresenter = { leaveRoomState },
@@ -804,5 +843,6 @@ class RoomListPresenterTest {
         coldStartWatcher = FakeAnalyticsColdStartWatcher(),
         featureFlagService = featureFlagService,
         sessionStore = sessionStore,
+        roomConnectionStatuses = roomConnectionStatuses,
     )
 }

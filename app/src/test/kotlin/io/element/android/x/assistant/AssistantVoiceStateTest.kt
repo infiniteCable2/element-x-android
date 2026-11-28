@@ -24,6 +24,10 @@ import io.element.android.features.callnative.impl.AssistantVoicePeer
 import io.element.android.features.callnative.impl.AssistantVoicePresentation
 import io.element.android.features.callnative.impl.TalkActivity
 import io.element.android.features.callnative.impl.TalkSessionState
+import io.element.android.features.home.api.RoomConnectionStatus.Connection
+import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.core.RoomId as ChatRoomId
+import io.element.android.libraries.preferences.api.store.AssistantChat
 import kotlinx.collections.immutable.persistentMapOf
 import org.junit.Test
 
@@ -44,6 +48,22 @@ class AssistantVoiceStateTest {
         TalkActivity.Work(2, 1, 1),
         TalkActivity.Output(1, TalkActivity.OutputState.SUBMITTED, TalkActivity.OutputPurpose.SPEECH),
     )
+
+    @Test
+    fun `room indicator follows only the active session in the confirmed chat`() {
+        val account = SessionId("@caller:example.org")
+        val room = ChatRoomId("!assistant:example.org")
+        val chat = AssistantChat(account, room, confirmedAssistantUserId = "@assistant:example.org", confirmedAssistantDeviceId = "REMOTE")
+        val connecting = AssistantVoiceOverlayState.Presentation("attempt", sessionId = account, roomId = room)
+        val ready = connecting.copy(voice = AssistantVoiceState(AssistantVoicePhase.Muted, activity = activity))
+        assertThat(assistantConnection(chat, "attempt", connecting)).isEqualTo(Connection.Connecting)
+        assertThat(assistantConnection(chat, "attempt", ready)).isEqualTo(Connection.Connected)
+        assertThat(assistantConnection(chat, null, ready)).isEqualTo(Connection.NoConversation)
+        assertThat(assistantConnection(chat, "redial", ready)).isEqualTo(Connection.NoConversation)
+        assertThat(assistantConnection(chat.copy(roomId = ChatRoomId("!other:example.org")), "attempt", ready)).isEqualTo(Connection.NoConversation)
+        assertThat(assistantConnection(chat.copy(sessionId = SessionId("@other:example.org")), "attempt", ready)).isEqualTo(Connection.NoConversation)
+        assertThat(assistantConnection(chat.copy(confirmedAssistantDeviceId = null), "attempt", ready)).isEqualTo(Connection.Disconnected)
+    }
 
     @Test
     fun `lock screen setup stays muted until the paired RTC peer is ready and ends if it is lost`() {

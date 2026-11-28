@@ -109,15 +109,19 @@ class AssistantNodeCoordinator(
     private class TransportInterrupted(cause: Throwable? = null) : IOException(cause)
     private enum class SessionEnd { Terminal, TransportInterrupted, ReadLinkRenewal }
 
-    internal fun observeStandalone(chat: AssistantChat) = standaloneTarget.map {
-        it == (chat.sessionId.value to chat.roomId.value)
+    internal fun observeStandalone(chat: AssistantChat) = observeStandalone(chat.sessionId, chat.roomId)
+
+    internal fun observeStandalone(sessionId: SessionId, roomId: RoomId) = standaloneTarget.map {
+        it == (sessionId.value to roomId.value)
     }
 
-    internal fun observeStatus(chat: AssistantChat) = combine(
+    internal fun observeStatus(chat: AssistantChat) = observeStatus(chat.sessionId, chat.roomId)
+
+    internal fun observeStatus(sessionId: SessionId, roomId: RoomId) = combine(
         pairingRevision.map { bindings.load() },
         liveStatus,
     ) { saved, live ->
-        val binding = saved.getOrNull()?.takeIf { it.sessionId == chat.sessionId.value && it.roomId == chat.roomId.value }
+        val binding = saved.getOrNull()?.takeIf { it.sessionId == sessionId.value && it.roomId == roomId.value }
         when {
             saved.isFailure -> AssistantToolboxStatus(AssistantToolboxStatus.Pairing.Unavailable)
             binding == null -> AssistantToolboxStatus(AssistantToolboxStatus.Pairing.Missing)
@@ -318,10 +322,8 @@ class AssistantNodeCoordinator(
                         recoveringTransport = recoveringTransport,
                         pendingCloses = pendingCloses,
                         useWifiObservation = ::useWifiObservation,
-                        onReady = { confirmed ->
-                            onCallScope(confirmed)
-                            setStatus(selected, AssistantToolboxStatus.Connection.Connected)
-                        },
+                        onReady = onCallScope,
+                        onConnectionStatus = { setStatus(selected, it) },
                     ) {
                         isInvocationCurrent(selected.peerUserId, selected.peerDeviceId)
                     }
@@ -379,6 +381,7 @@ class AssistantNodeCoordinator(
         pendingCloses: ArrayDeque<String>? = null,
         useWifiObservation: (Boolean) -> Unit = {},
         onReady: (Boolean) -> Unit = {},
+        onConnectionStatus: (AssistantToolboxStatus.Connection) -> Unit = {},
         isInvocationCurrent: () -> Boolean,
     ) = coroutineScope {
         suspend fun selected() = peers.resolve(binding.sessionId, binding.roomId, binding.peerDeviceId)?.takeIf { it.second == binding }
@@ -460,6 +463,16 @@ class AssistantNodeCoordinator(
             val incoming = channel.messages.produceIn(subscription)
             val connectionMessages = Mutex()
             var callScopeConfirmed = false
+            fun publishConnectionStatus() {
+                if (!executing) return
+                val status = if (channel.isActive && connection.acceptsInvocations) {
+                    AssistantToolboxStatus.Connection.Connected
+                } else {
+                    AssistantToolboxStatus.Connection.Connecting
+                }
+                onConnectionStatus(status)
+            }
+
             suspend fun receiveFrame(): Boolean {
                 val frame = incoming.nextFrame(carrier)
                 return connectionMessages.withLock {
@@ -477,6 +490,7 @@ class AssistantNodeCoordinator(
                     } finally {
                         invokeDeadline = null
                     }
+                    publishConnectionStatus()
                     connection.canRenewReadLink()
                 }
             }
@@ -485,7 +499,10 @@ class AssistantNodeCoordinator(
                     delay(1.seconds)
                     check(selected() != null && isInvocationCurrent()) { "The assistant selection or verification changed." }
                     // The receive flow owns the reason for detachment, including verification loss.
-                    if (channel.isActive) connectionMessages.withLock { connection.refreshNetworkTool() }
+                    if (channel.isActive) connectionMessages.withLock {
+                        connection.refreshNetworkTool()
+                        publishConnectionStatus()
+                    }
                 }
             }
             val trust = launch {
@@ -515,12 +532,14 @@ class AssistantNodeCoordinator(
                 executing = !pairingOnly
                 if (!pairingOnly) {
                     onReady(callScopeConfirmed)
+                    connectionMessages.withLock { publishConnectionStatus() }
                     while (!receiveFrame()) {
                         // The connection owns the decision to drain and renew this read link.
                     }
                 }
             } finally {
                 executing = false
+                if (!pairingOnly) onConnectionStatus(AssistantToolboxStatus.Connection.Idle)
                 watchdog.cancel()
                 trust.cancel()
                 try {

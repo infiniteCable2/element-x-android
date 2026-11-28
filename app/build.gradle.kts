@@ -303,6 +303,7 @@ dependencies {
     allFeaturesImpl(project)
     implementation(projects.features.migration.api)
     implementation(projects.appnav)
+    implementation(projects.features.home.api)
     implementation(projects.appconfig)
     implementation(projects.libraries.appupdater.impl)
     implementation(projects.libraries.uiStrings)

@@ -233,7 +233,9 @@ class AssistantVoiceController(
             ?: return update(attemptId, AssistantVoicePhase.Failed)
         voiceAttempt = attempt
         val assistantName = (peer.displayName?.takeIf(String::isNotBlank) ?: peer.userId.extractedDisplayName).takeUnless { restricted }
-        overlay.update(attemptId) { it.copy(voice = it.voice.copy(assistantName = assistantName)) }
+        overlay.update(attemptId) {
+            it.copy(voice = it.voice.copy(assistantName = assistantName), sessionId = target.sessionId, roomId = target.roomId)
+        }
         val callData = ElementCallData(roomId = roomId, isAudioCall = true, isStartingCall = true)
         controller = call
         controllerAttempt = attemptId
