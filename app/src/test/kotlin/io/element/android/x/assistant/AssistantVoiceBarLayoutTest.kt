@@ -8,8 +8,10 @@
 package io.element.android.x.assistant
 
 import android.app.Application
+import android.graphics.Region
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,14 +37,155 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.callnative.impl.AssistantVoiceCaption
 import io.element.android.features.callnative.impl.TalkActivity
 import io.element.android.features.callnative.impl.TalkInputOutcome
+import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
 import io.element.android.x.R
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @Config(application = Application::class, qualifiers = "w360dp-h700dp")
 class AssistantVoiceBarLayoutTest : RobolectricTest() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the status card keeps open chat available only on the unlocked screen`() = runAndroidComposeUiTest {
+        val locked = mutableStateOf(false)
+        var opened = 0
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantVoiceStatusCard(
+                    state = AssistantVoiceState(AssistantVoicePhase.OpenChat, assistantName = "Avery"),
+                    lockscreen = locked.value,
+                    transparency = 0,
+                    onOpenChat = { opened++ },
+                )
+            }
+        }
+        val context = requireNotNull(activity)
+        val openChat = onNodeWithText(context.getString(R.string.screen_assistant_chat_open))
+        onNodeWithText("Avery").assertIsDisplayed()
+        openChat.assertIsDisplayed().performClick()
+        runOnIdle {
+            assertThat(opened).isEqualTo(1)
+            locked.value = true
+        }
+        openChat.assertDoesNotExist()
+        onNodeWithText("Avery").assertDoesNotExist()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `dot text and controls keep separate rounded touch regions and the text scroll position`() = runAndroidComposeUiTest {
+        val panels = mutableStateOf(AssistantOverlayPanels.start(AssistantOverlayOptions(
+            openControlsOnStart = false, textOnStart = AssistantOverlayOptions.TextOnStart.AlongsideDot,
+        )))
+        val orientation = mutableStateOf(AssistantOverlayOptions.Orientation.Horizontal)
+        val position = AssistantDotPosition()
+        val pendingCaptions = (1L..20L).map { AssistantVoiceCaption(it, AssistantVoiceCaption.Role.User, "Sentence $it") }
+        val frame = mutableStateOf(
+            AssistantVoiceOverlayState.Presentation(voice = AssistantVoiceState(AssistantVoicePhase.Connected, assistantName = "Avery")),
+        )
+        val touchable = mutableMapOf<DotPart, AssistantTouchablePanel>()
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantDotSession(
+                    frame = frame.value, panels = panels.value, orientation = orientation.value, position = position,
+                    avatar = null, transparency = 0,
+                    onToggleControls = { panels.value = panels.value.toggleControls() },
+                    onToggleText = { panels.value = panels.value.toggleText() },
+                    onMute = {}, onToggleAudio = null, onHangUp = {}, confirmation = null,
+                    onBounds = { part, panel -> if (panel == null) touchable.remove(part) else touchable[part] = panel },
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                )
+            }
+        }
+        val context = requireNotNull(activity)
+        val dot = onNodeWithContentDescription(context.getString(AssistantVoicePhase.Connected.label()))
+        val identity = onNodeWithText("Avery")
+        val status = onNodeWithText(context.getString(AssistantVoicePhase.Connected.label()))
+        val middle = onNodeWithText(pendingCaptions[6].text)
+        val region = Region()
+        val anchor = runOnIdle {
+            assertThat(touchable.keys).containsExactly(DotPart.Dot)
+            frame.value = frame.value.copy(captions = pendingCaptions)
+            touchable.getValue(DotPart.Dot).bounds
+        }
+        onNode(hasScrollAction()).performScrollToIndex(6)
+        middle.assertIsDisplayed()
+        runOnIdle { assertThat(touchable.keys).containsExactly(DotPart.Dot, DotPart.Transcript) }
+        dot.performClick()
+        identity.assertIsDisplayed()
+        status.assertIsDisplayed()
+        assertThat(identity.fetchSemanticsNode().boundsInRoot.left).isGreaterThan(dot.fetchSemanticsNode().boundsInRoot.left)
+        assertThat(status.fetchSemanticsNode().boundsInRoot.top).isGreaterThan(identity.fetchSemanticsNode().boundsInRoot.top)
+        runOnIdle {
+            assertThat(touchable.keys).containsExactly(DotPart.Controls, DotPart.Transcript)
+            assertThat(touchable.getValue(DotPart.Controls).bounds.right).isEqualTo(anchor.right)
+            assertThat(touchable.getValue(DotPart.Transcript).bounds.bottom).isLessThan(anchor.top)
+            region.setAssistantTouchablePanels(touchable.values)
+            for (panel in touchable.values) {
+                val bounds = panel.bounds
+                assertThat(region.contains(bounds.center.x.toInt(), bounds.center.y.toInt())).isTrue()
+                assertThat(region.contains(bounds.left.toInt() + 1, bounds.top.toInt() + 1)).isFalse()
+            }
+        }
+        dot.performClick()
+        middle.assertIsDisplayed()
+        runOnIdle {
+            assertThat(touchable.keys).containsExactly(DotPart.Dot, DotPart.Transcript)
+            assertThat(touchable.getValue(DotPart.Dot).bounds).isEqualTo(anchor)
+            orientation.value = AssistantOverlayOptions.Orientation.Vertical
+        }
+        dot.performClick()
+        identity.assertIsDisplayed()
+        status.assertIsDisplayed()
+        runOnIdle {
+            assertThat(touchable.keys).containsExactly(DotPart.Controls, DotPart.Transcript)
+            val controls = touchable.getValue(DotPart.Controls).bounds
+            assertThat(controls.right).isEqualTo(anchor.right)
+            assertThat(touchable.getValue(DotPart.Transcript).bounds.right).isLessThan(controls.left)
+        }
+        onNodeWithContentDescription(context.getString(R.string.screen_assistant_dot_hide_text)).performClick()
+        runOnIdle { assertThat(touchable.keys).containsExactly(DotPart.Controls) }
+        dot.performClick()
+        runOnIdle {
+            assertThat(touchable.keys).containsExactly(DotPart.Dot)
+            region.setAssistantTouchablePanels(touchable.values)
+            assertThat(region.contains(anchor.center.x.toInt(), anchor.center.y.toInt())).isTrue()
+            assertThat(region.contains(1, 1)).isFalse()
+            region.setAssistantTouchablePanels(emptyList())
+            assertThat(region.isEmpty).isTrue()
+        }
+    }
+
+    @Test
+    fun `collapsed dot exposes the repeat instruction and still opens its controls`() = runAndroidComposeUiTest {
+        val repeat = mutableStateOf(false)
+        var clicked = false
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantDot(
+                    avatar = null,
+                    phase = AssistantVoicePhase.Connected,
+                    actionLabel = "Open controls",
+                    onTap = { clicked = true },
+                    onDrag = {},
+                    repeatSpeech = repeat.value,
+                )
+            }
+        }
+        val prompt = requireNotNull(activity).getString(R.string.screen_assistant_repeat_speech)
+        onNodeWithContentDescription(prompt).assertDoesNotExist()
+        runOnIdle { repeat.value = true }
+        onNodeWithContentDescription(prompt).assertIsDisplayed().performClick()
+        runOnIdle {
+            assertThat(clicked).isTrue()
+            repeat.value = false
+        }
+        onNodeWithContentDescription(prompt).assertDoesNotExist()
+    }
+
     @Test
     fun `caption text is immediate and only audible output allows automatic following`() = runAndroidComposeUiTest {
         val full = (1L..18L).map { sequence ->
@@ -59,7 +202,6 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
                     onMute = {},
                     onHangUp = {},
                     onHide = {},
-                    onOpenChat = {},
                     maxTranscriptHeight = 120.dp,
                     audioOutputEnabled = audio.value,
                     spokenCaptionSequence = spoken.value,
@@ -124,7 +266,6 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
                     onMute = { micPresses++ },
                     onHangUp = {},
                     onHide = {},
-                    onOpenChat = {},
                     compact = compact.value,
                     audioOutputEnabled = output.value,
                     onToggleAudioOutput = if (changing.value) null else ({ speakerPresses++ }),
@@ -179,7 +320,6 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
                         onMute = {},
                         onHangUp = {},
                         onHide = {},
-                        onOpenChat = {},
                         compact = compact.value,
                         onMove = move,
                         maxTranscriptHeight = limit,
@@ -240,7 +380,6 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
                     onMute = {},
                     onHangUp = {},
                     onHide = { compact.value = true },
-                    onOpenChat = {},
                     compact = compact.value,
                     onExpand = { compact.value = false },
                     lockscreen = true,
@@ -289,7 +428,6 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
                         onMute = {},
                         onHangUp = {},
                         onHide = { compact.value = true },
-                        onOpenChat = {},
                         compact = compact.value,
                         onExpand = { compact.value = false },
                         modifier = Modifier.onGloballyPositioned { panelHeight = with(density) { it.size.height.toDp() } },
@@ -338,7 +476,6 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
                     onMute = {},
                     onHangUp = {},
                     onHide = { compact.value = true },
-                    onOpenChat = {},
                     onExpand = { compact.value = false },
                     compact = compact.value,
                     animateBand = false,

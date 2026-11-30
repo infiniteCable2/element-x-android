@@ -492,18 +492,20 @@ private fun ConnectionBadge(label: String, connection: Connection) {
         Connection.Connected -> R.string.a11y_roomlist_connection_connected
         Connection.Connecting -> R.string.a11y_roomlist_connection_connecting
         Connection.Disconnected -> R.string.a11y_roomlist_connection_disconnected
-        Connection.NoConversation -> R.string.a11y_roomlist_connection_no_conversation
+        Connection.Confirmed -> R.string.a11y_roomlist_connection_confirmed
     }
     val description = stringResource(status, label)
+    val dotColor = when (connection) {
+        Connection.Connected, Connection.Confirmed -> ElementTheme.colors.iconSuccessPrimary
+        Connection.Disconnected -> ElementTheme.colors.iconCriticalPrimary
+        Connection.Connecting -> ElementTheme.colors.iconSecondary
+    }
     Row(
         modifier = Modifier.clearAndSetSemantics { contentDescription = description },
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RedIndicatorAtom(
-            size = 7.dp,
-            color = if (connection == Connection.Connected) ElementTheme.colors.iconSuccessPrimary else ElementTheme.colors.iconCriticalPrimary,
-        )
+        RedIndicatorAtom(size = 7.dp, color = dotColor)
         Text(text = label, style = ElementTheme.typography.fontBodySmMedium, color = ElementTheme.colors.textSecondary)
     }
 }
@@ -516,7 +518,7 @@ internal fun RoomConnectionsPreview() = ElementPreview {
             RoomConnectionStatus(node = Connection.Connected),
             RoomConnectionStatus(assistant = Connection.Connecting),
             RoomConnectionStatus(node = Connection.Disconnected, assistant = Connection.Connected),
-            RoomConnectionStatus(node = Connection.Connected, assistant = Connection.NoConversation),
+            RoomConnectionStatus(node = Connection.Connected, assistant = Connection.Confirmed),
         ).forEach { status ->
             RoomSummaryRow(
                 room = aRoomListRoomSummary(name = "Lumen"),

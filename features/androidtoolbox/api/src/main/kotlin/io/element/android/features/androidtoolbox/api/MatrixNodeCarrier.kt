@@ -24,6 +24,7 @@ class MatrixNodeCarrier(
     private var closeSent = false
     private var sent = 0L
     private var received = 0L
+    private var heartbeatsSent = 0L
     private var openedAtMs: Long? = null
     private var serverChallengeAtMs: Long? = null
 
@@ -32,17 +33,23 @@ class MatrixNodeCarrier(
     }
 
     @Synchronized
-    fun open(): String {
+    fun open(profileActions: Boolean = false): String {
         check(!opened && !closed)
         openedAtMs = elapsedRealtimeMs().also { require(it >= 0) }
         opened = true
-        return encode("open")
+        return encode("open", profileActions = profileActions)
     }
 
     @Synchronized
     fun frame(frame: JsonObject): String {
         check(opened && !closed && sent < Long.MAX_VALUE)
         return encode("frame", frame).also { sent++ }
+    }
+
+    @Synchronized
+    fun heartbeat(sequence: Long): String {
+        check(opened && !closed && serverChallengeAtMs != null && sequence == heartbeatsSent && sequence < MAX_SAFE_INTEGER)
+        return encode("heartbeat", heartbeatSequence = sequence).also { heartbeatsSent++ }
     }
 
     @Synchronized
@@ -65,6 +72,14 @@ class MatrixNodeCarrier(
         if (envelope.text("room_id") != roomId || envelope.text("link_id") != linkId) return Incoming.Ignored
         if (envelope["version"] != JsonPrimitive(1)) return fail()
         return when (envelope.text("kind")) {
+            "heartbeat" -> {
+                val sequence = (envelope["seq"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                when {
+                    envelope.keys != BASE_KEYS + "seq" || sequence == null || sequence !in 0..MAX_SAFE_INTEGER -> fail()
+                    sequence >= heartbeatsSent -> Incoming.Ignored
+                    else -> Incoming.Heartbeat(sequence)
+                }
+            }
             "close" -> if (envelope.keys == BASE_KEYS) {
                 closed = true
                 closeSent = true
@@ -119,11 +134,18 @@ class MatrixNodeCarrier(
         return Incoming.Invalid
     }
 
-    private fun encode(kind: String, frame: JsonObject? = null): String = buildJsonObject {
+    private fun encode(
+        kind: String,
+        frame: JsonObject? = null,
+        profileActions: Boolean = false,
+        heartbeatSequence: Long? = null,
+    ): String = buildJsonObject {
         put("version", 1)
         put("room_id", roomId)
         put("link_id", linkId)
         put("kind", kind)
+        if (profileActions) put("profile_actions", true)
+        if (heartbeatSequence != null) put("seq", heartbeatSequence)
         if (frame != null) {
             put("seq", sent)
             put("frame", frame)
@@ -135,6 +157,7 @@ class MatrixNodeCarrier(
 
     sealed interface Incoming {
         class Frame(val value: JsonObject, val deadline: OpenClawInvokeDeadline?) : Incoming
+        data class Heartbeat(val sequence: Long) : Incoming
         data object Ignored : Incoming
         data object Closed : Incoming
         data object Invalid : Incoming

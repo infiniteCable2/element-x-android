@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+internal enum class AssistantOverlaySurface { Dot, LockscreenPanel, StatusCard, Preparing, Hidden }
+
 internal class AssistantVoiceOverlayState {
     data class Presentation(
         val attemptId: String? = null,
@@ -21,8 +23,18 @@ internal class AssistantVoiceOverlayState {
         val toolboxReadOnly: Boolean = false,
         val sessionId: SessionId? = null,
         val roomId: RoomId? = null,
+        val confirmedAssistantUserId: String? = null,
+        val confirmedAssistantDeviceId: String? = null,
         val panels: AssistantOverlayPanels? = null,
-    )
+    ) {
+        fun surface(lockscreen: Boolean): AssistantOverlaySurface = when {
+            voice.phase == AssistantVoicePhase.Ended -> AssistantOverlaySurface.Hidden
+            !voice.phase.isOngoing -> AssistantOverlaySurface.StatusCard
+            lockscreen -> AssistantOverlaySurface.LockscreenPanel
+            panels != null -> AssistantOverlaySurface.Dot
+            else -> AssistantOverlaySurface.Preparing
+        }
+    }
 
     private val mutablePresentation = MutableStateFlow(Presentation())
     val presentation = mutablePresentation.asStateFlow()

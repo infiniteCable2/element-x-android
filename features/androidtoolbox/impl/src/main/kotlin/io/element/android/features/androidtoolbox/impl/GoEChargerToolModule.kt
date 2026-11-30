@@ -40,7 +40,9 @@ class GoEChargerToolModule @Inject constructor(
                 put("additionalProperties", false)
                 put("properties", JsonObject(emptyMap()))
             },
+            requiresForeground = false,
             enabledWithLegacyGroup = true,
+            nodePluginId = GoEChargerProfile.PLUGIN_ID,
         ),
         deviceDefinition(
             AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
@@ -183,8 +185,11 @@ private fun deviceDefinition(
             }
         })
     },
+    // The charger stop has its own local confirmation, including on a verified profile link.
+    requiresForeground = false,
     enabledWithLegacyGroup = legacyGroup,
     selectionCommand = selectionCommand,
+    nodePluginId = GoEChargerProfile.PLUGIN_ID,
 )
 
 private fun integerRange(minimum: Long, maximum: Long) = buildJsonObject {

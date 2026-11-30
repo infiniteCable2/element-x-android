@@ -6,6 +6,7 @@
 package io.element.android.x.assistant
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.callnative.impl.AssistantOpeningAudioResult
 import io.element.android.features.callnative.impl.TalkActivity
 import org.junit.Test
 
@@ -24,6 +25,32 @@ class AssistantDisplayStatusTest {
         assertThat(connected.talkStatus()).isNull()
         assertThat(connected.copy(activity = ready.copy(input = ready.input.copy(available = false))).isReadyForSpeech).isFalse()
         assertThat(connected.copy(activity = ready).isReadyForSpeech).isTrue()
+    }
+
+    @Test
+    fun `repeat prompt follows an earlier opening cue and clears on recognised speech`() {
+        val live = connected.copy(activity = ready)
+        val opening = live.copy(openingAudioPending = true, localOpeningMicrophoneReady = true)
+        val stalled = opening.copy(localOpeningMicrophoneReady = false)
+        assertThat(opening.talkStatus()).isEqualTo(AssistantTalkStatus.Ready)
+        assertThat(stalled.talkStatus()).isEqualTo(AssistantTalkStatus.PreparingInput)
+        assertThat(AssistantSpeechPrompt.None.next(opening, null)).isEqualTo(AssistantSpeechPrompt.Opening)
+        assertThat(AssistantSpeechPrompt.Opening.next(stalled, null)).isEqualTo(AssistantSpeechPrompt.Opening)
+        val repeat = AssistantSpeechPrompt.Opening.next(live, AssistantOpeningAudioResult.LiveOnly)
+        assertThat(repeat).isEqualTo(AssistantSpeechPrompt.Repeat)
+        assertThat(live.copy(repeatOpeningSpeech = true).talkStatus()).isEqualTo(AssistantTalkStatus.RepeatSpeech)
+        val speaking = live.copy(activity = ready.copy(input = ready.input.copy(phase = TalkActivity.InputPhase.SPEECH)))
+        assertThat(repeat.next(speaking, AssistantOpeningAudioResult.LiveOnly)).isEqualTo(AssistantSpeechPrompt.Live)
+        assertThat(AssistantSpeechPrompt.Live.next(live, AssistantOpeningAudioResult.LiveOnly)).isEqualTo(AssistantSpeechPrompt.Live)
+    }
+
+    @Test
+    fun `successful prefix or ordinary live input needs no repeat prompt`() {
+        val live = connected.copy(activity = ready)
+        val processing = live.copy(activity = ready.copy(work = TalkActivity.Work(0, 0, 1)))
+        assertThat(AssistantSpeechPrompt.None.next(live, AssistantOpeningAudioResult.LiveOnly)).isEqualTo(AssistantSpeechPrompt.Live)
+        assertThat(AssistantSpeechPrompt.Opening.next(live, AssistantOpeningAudioResult.Transferred)).isEqualTo(AssistantSpeechPrompt.Live)
+        assertThat(AssistantSpeechPrompt.Opening.next(processing, AssistantOpeningAudioResult.LiveOnly)).isEqualTo(AssistantSpeechPrompt.Live)
     }
 
     @Test

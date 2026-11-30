@@ -25,40 +25,82 @@ import io.element.android.libraries.push.api.notifications.NotificationIdProvide
 import io.element.android.x.R
 import io.element.android.x.di.AppBindings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
-/** A user-started Matrix data session with a separate, process-local lifetime. */
+/** Keeps the enabled Matrix Node running when the app leaves the foreground. */
 class AssistantToolboxService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var link: Job? = null
+    private var target: Target? = null
+    private var latestStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != START) {
-            scope.cancel()
-            stopSelf()
+        latestStartId = startId
+        val requested = intent?.target()
+        if (intent == null || requested == null) {
+            if (link?.isActive != true) stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (link?.isActive == true) return START_NOT_STICKY
-        val sessionId = intent.getStringExtra(SESSION)
-        val roomId = intent.getStringExtra(ROOM)
-        if (sessionId == null || roomId == null || !showNotification()) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        link = scope.launch {
-            try {
-                bindings<AppBindings>().assistantNodeCoordinator().runStandalone(sessionId, roomId)
-            } finally {
-                stopSelf()
+        when (intent.action) {
+            STOP -> scope.launch {
+                val preferences = bindings<AppBindings>().preferencesStore()
+                val selected = preferences.getAssistantChatFlow().first()
+                if (selected != null && requested.isEnabledFor(selected)) {
+                    preferences.setAssistantNetworkNodeEnabled(selected, false)
+                }
+                if (link?.isActive != true) stopSelf(startId)
             }
+            START -> startLink(requested, startId)
         }
         return START_NOT_STICKY
+    }
+
+    private fun startLink(requested: Target, startId: Int) {
+        if (target == requested && link?.isActive == true) return
+        val previous = link
+        if (!showNotification(requested)) {
+            previous?.cancel()
+            stopSelf(startId)
+            return
+        }
+        target = requested
+        link = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                previous?.join()
+                keepNodeConnected(requested, currentCoroutineContext().job)
+            } finally {
+                if (link === currentCoroutineContext().job) stopSelf(latestStartId)
+            }
+        }
+        previous?.cancel()
+        link?.start()
+    }
+
+    private suspend fun keepNodeConnected(requested: Target, serviceLink: Job) = coroutineScope {
+        val app = bindings<AppBindings>()
+        val selected = app.preferencesStore().getAssistantChatFlow()
+        if (!requested.isEnabledFor(selected.first())) return@coroutineScope
+        val revoke = launch(start = CoroutineStart.UNDISPATCHED) {
+            selected.first { !requested.isEnabledFor(it) }
+            // A new enable may arrive while the old link is still sending its bounded close.
+            serviceLink.cancel()
+        }
+        try {
+            app.assistantNodeCoordinator().runStandalone(requested.sessionId, requested.roomId)
+        } finally {
+            revoke.cancel()
+        }
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
@@ -72,21 +114,32 @@ class AssistantToolboxService : Service() {
         super.onDestroy()
     }
 
-    private fun showNotification(): Boolean = runCatching {
+    private fun showNotification(requested: Target): Boolean = runCatching {
         val manager = NotificationManagerCompat.from(this)
-        val title = getString(R.string.screen_assistant_settings_tools)
+        val title = getString(R.string.screen_network_settings_node)
         val channel = NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
             .setName(title)
+            .setSound(null, null)
+            .setShowBadge(false)
             .build()
         manager.createNotificationChannel(channel)
         val stop = PendingIntent.getService(
-            this, 0, Intent(this, AssistantToolboxService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE,
+            this,
+            0,
+            Intent(this, AssistantToolboxService::class.java).setAction(STOP)
+                .putExtra(SESSION, requested.sessionId)
+                .putExtra(ROOM, requested.roomId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
         )
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(CommonDrawables.ic_notification)
             .setContentTitle(title)
             .setContentText(getString(R.string.screen_assistant_toolbox_standalone_notification))
             .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .addAction(0, getString(R.string.screen_assistant_toolbox_standalone_stop), stop)
             .build()
@@ -102,6 +155,15 @@ class AssistantToolboxService : Service() {
         )
     }.isSuccess
 
+    private fun Intent.target() = getStringExtra(SESSION)?.let { session ->
+        getStringExtra(ROOM)?.let { room -> Target(session, room) }
+    }
+
+    private data class Target(val sessionId: String, val roomId: String) {
+        fun isEnabledFor(chat: AssistantChat?) = chat != null &&
+            chat.networkNodeEnabled && chat.sessionId.value == sessionId && chat.roomId.value == roomId
+    }
+
     companion object {
         private const val CHANNEL = "assistant_toolbox_standalone"
         private const val START = "startToolbox"
@@ -109,16 +171,13 @@ class AssistantToolboxService : Service() {
         private const val SESSION = "session"
         private const val ROOM = "room"
 
-        fun start(context: Context, chat: AssistantChat): Boolean = runCatching {
+        fun start(context: Context, sessionId: String, roomId: String): Boolean = runCatching {
             val intent = Intent(context, AssistantToolboxService::class.java)
                 .setAction(START)
-                .putExtra(SESSION, chat.sessionId.value)
-                .putExtra(ROOM, chat.roomId.value)
+                .putExtra(SESSION, sessionId)
+                .putExtra(ROOM, roomId)
             ContextCompat.startForegroundService(context, intent)
         }.isSuccess
 
-        fun stop(context: Context) {
-            context.stopService(Intent(context, AssistantToolboxService::class.java))
-        }
     }
 }

@@ -41,6 +41,14 @@ plugins {
 
 // The private prototype bundle is provided locally with -PassistantWakeWordBundle=<directory>.
 val assistantWakeWordBundle = providers.gradleProperty("assistantWakeWordBundle").orNull?.let(::file)
+val assistantOpeningAudio = providers.gradleProperty("assistantOpeningAudio").orNull == "true"
+val assistantMicrophoneDiagnostics = providers.gradleProperty("assistantMicrophoneDiagnostics").orNull == "true"
+require(!assistantOpeningAudio || !providers.gradleProperty("elementCallLocalVersion").orNull.isNullOrBlank()) {
+    "Assistant opening audio requires a local Element Call SDK build with microphone buffering."
+}
+require(!assistantMicrophoneDiagnostics || (!assistantOpeningAudio && !providers.gradleProperty("elementCallLocalVersion").orNull.isNullOrBlank())) {
+    "Assistant microphone diagnostics require the updated local Element Call SDK and standard audio."
+}
 assistantWakeWordBundle?.let {
     require(it.resolve("lib/arm64-v8a/libwakeprobe.so").isFile && it.resolve("assets/wakeword.tflite").isFile) {
         "The assistant wake-word bundle needs the ARM64 engine and the model asset."
@@ -50,8 +58,13 @@ assistantWakeWordBundle?.let {
 android {
     namespace = "io.element.android.x"
     testOptions.unitTests.isIncludeAndroidResources = true
+    sourceSets.named("main") {
+        kotlin.directories += if (assistantOpeningAudio) "src/assistantOpeningAudio/kotlin" else "src/assistantStandardAudio/kotlin"
+        kotlin.directories += if (assistantMicrophoneDiagnostics) "src/assistantMicrophoneDiagnostics/kotlin" else "src/assistantWithoutDiagnostics/kotlin"
+    }
 
     defaultConfig {
+        buildConfigField("boolean", "HAS_ASSISTANT_MICROPHONE_DIAGNOSTICS", assistantMicrophoneDiagnostics.toString())
         buildConfigField("boolean", "HAS_ASSISTANT_WAKE_WORD", (assistantWakeWordBundle != null).toString())
         val wakeWordCutoffFile = assistantWakeWordBundle?.resolve("assets/wakeword-cutoff.txt")?.takeIf { it.isFile }
         val wakeWordCutoff = wakeWordCutoffFile?.let {
@@ -304,6 +317,7 @@ dependencies {
     implementation(projects.features.migration.api)
     implementation(projects.appnav)
     implementation(projects.features.home.api)
+    implementation(projects.features.networkmonitor.api)
     implementation(projects.appconfig)
     implementation(projects.libraries.appupdater.impl)
     implementation(projects.libraries.uiStrings)

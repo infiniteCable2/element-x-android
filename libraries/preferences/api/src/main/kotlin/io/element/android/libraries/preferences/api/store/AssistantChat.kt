@@ -27,6 +27,10 @@ data class AssistantChat(
     val confirmedAssistantDeviceId: String? = null,
 ) {
     fun hasSameTargetAs(other: AssistantChat): Boolean = sessionId == other.sessionId && roomId == other.roomId
+
+    fun hasSameConfirmedAssistantAs(other: AssistantChat): Boolean = hasSameTargetAs(other) &&
+        confirmedAssistantUserId != null && confirmedAssistantUserId == other.confirmedAssistantUserId &&
+        confirmedAssistantDeviceId != null && confirmedAssistantDeviceId == other.confirmedAssistantDeviceId
 }
 
 data class AssistantToolApp(val alias: String, val packageName: String, val commands: Set<String> = emptySet(), val enabled: Boolean = true)

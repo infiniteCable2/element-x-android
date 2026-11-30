@@ -40,11 +40,180 @@ class AssistantRtcStateEventsTest {
         assertThat(marker["captions"]).isEqualTo(JsonPrimitive(true))
         assertThat(marker["talk_events"]).isEqualTo(JsonPrimitive(true))
         assertThat(marker["audio_output_control"]).isEqualTo(JsonPrimitive(true))
+        assertThat(marker["opening_audio"]).isNull()
         assertThat(marker["existing"]?.jsonPrimitive?.content).isEqualTo("preserved")
         assertThat(JsonObject(join - NAMESPACE)).isEqualTo(JsonObject(Json.parseToJsonElement(JOIN).jsonObject - NAMESPACE))
         assertThat(requestId()).isEqualTo(request)
         attempt.close()
         assertThat(outgoing()).isEqualTo(JOIN)
+    }
+
+    @Test
+    fun `opening audio waits for a verified device reply and accepts only the exact handoff`() = runTest {
+        val sent = mutableListOf<JsonObject>()
+        val attempt = checkNotNull(events.begin(ROOM, PEER, PEER_DEVICE, requestOpeningAudio = true) { peer, json ->
+            assertThat(peer.deviceId).isEqualTo(PEER_DEVICE)
+            sent += Json.parseToJsonElement(json).jsonObject
+            true
+        })
+        val id = requestId()
+        val marker = Json.parseToJsonElement(outgoing()).jsonObject.getValue(NAMESPACE).jsonObject
+        assertThat(marker["opening_audio"]).isEqualTo(JsonPrimitive(true))
+        val media = checkNotNull(attempt.openingAudio)
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersTalk = "session", offersOpeningAudio = true)))
+        val offer = checkNotNull(media.state.value).offer
+        val append = AssistantOpeningAudioCommand.Append(0, 480, ByteArray(960))
+        assertThat(media.send(offer, append)).isFalse()
+        assertThat(media.send(offer, AssistantOpeningAudioCommand.Probe)).isTrue()
+        assertThat(sent.single()["pcm"]).isNull()
+
+        val ready = openingReply(id, "opening_ready")
+        events.receivedToDevice(ready)
+        events.receivedToDevice(ready.copy(encryption = ready.encryption.copy(senderConfirmed = false)), senderVerified = true)
+        events.receivedToDevice(ready.copy(encryption = ready.encryption.copy(senderDeviceId = "UNKNOWN")), senderVerified = true)
+        events.receivedToDevice(openingReply(id, "opening_ready", session = "stale-session"), senderVerified = true)
+        assertThat(media.state.value?.verified).isFalse()
+        events.receivedToDevice(ready, senderVerified = true)
+        assertThat(media.state.value?.verified).isTrue()
+
+        assertThat(media.send(offer, append)).isTrue()
+        assertThat(sent.last()["start_sample"]).isEqualTo(JsonPrimitive(0))
+        assertThat(sent.last()["end_sample"]).isEqualTo(JsonPrimitive(480))
+        assertThat(sent.last()["pcm"]?.jsonPrimitive?.content).isEqualTo("A".repeat(1_280))
+        events.receivedToDevice(openingReply(id, "opening_ack", sample = 480), senderVerified = true)
+        events.receivedToDevice(openingReply(id, "opening_ack", sample = 120), senderVerified = true)
+        assertThat(media.state.value?.acknowledgedSample).isEqualTo(480L)
+        val applied = openingReply(id, "opening_live_applied", sampleKey = "live_start_sample", sample = 480)
+        events.receivedToDevice(applied, senderVerified = true)
+        assertThat(media.state.value?.handoff).isNull()
+        assertThat(media.send(offer, AssistantOpeningAudioCommand.Live(480))).isTrue()
+        events.receivedToDevice(applied, senderVerified = true)
+        assertThat(media.state.value?.handoff).isEqualTo(AssistantOpeningAudioHandoff.Live(480))
+        attempt.close()
+        assertThat(media.send(offer, AssistantOpeningAudioCommand.Probe)).isFalse()
+    }
+
+    @Test
+    fun `sender retries a lost batch and switches once after the accepted boundary`() = runTest {
+        val outcome = relayOpeningBatch(acknowledgeAppend = true, acknowledgeLive = true)
+        assertThat(outcome.result).isEqualTo(AssistantOpeningAudioResult.Transferred)
+        assertThat(outcome.released).isFalse()
+        assertThat(outcome.sent).containsExactly("opening_probe", "opening_append", "opening_append", "opening_live").inOrder()
+    }
+
+    @Test
+    fun `sender discards an unconfirmed prefix before the handoff deadline`() = runTest {
+        val outcome = relayOpeningBatch(acknowledgeAppend = false, acknowledgeLive = false)
+        assertThat(outcome.result).isEqualTo(AssistantOpeningAudioResult.LiveOnly)
+        assertThat(outcome.released).isTrue()
+        assertThat(outcome.sent).contains("opening_append")
+        assertThat(outcome.sent.last()).isEqualTo("opening_discard")
+        assertThat(outcome.sent).doesNotContain("opening_live")
+    }
+
+    @Test
+    fun `sender cannot discard after requesting the live boundary`() = runTest {
+        val outcome = relayOpeningBatch(acknowledgeAppend = true, acknowledgeLive = false)
+        assertThat(outcome.result).isEqualTo(AssistantOpeningAudioResult.Failed)
+        assertThat(outcome.released).isFalse()
+        assertThat(outcome.sent).contains("opening_live")
+        assertThat(outcome.sent).doesNotContain("opening_discard")
+    }
+
+    private suspend fun relayOpeningBatch(acknowledgeAppend: Boolean, acknowledgeLive: Boolean): OpeningRelayOutcome {
+        val sent = mutableListOf<String>()
+        var released = false
+        val attempt = checkNotNull(events.begin(ROOM, PEER, PEER_DEVICE, requestOpeningAudio = true) { _, json ->
+            val payload = Json.parseToJsonElement(json).jsonObject
+            val type = payload.getValue("type").jsonPrimitive.content
+            val id = payload.getValue("request_id").jsonPrimitive.content
+            sent += type
+            when (type) {
+                "opening_probe" -> events.receivedToDevice(openingReply(id, "opening_ready"), senderVerified = true)
+                "opening_append" -> if (acknowledgeAppend && sent.count { it == "opening_append" } == 2) {
+                    events.receivedToDevice(openingReply(id, "opening_ack", sample = 480), senderVerified = true)
+                }
+                "opening_live" -> if (acknowledgeLive) events.receivedToDevice(
+                    openingReply(id, "opening_live_applied", sampleKey = "live_start_sample", sample = 480),
+                    senderVerified = true,
+                )
+                "opening_discard" -> {
+                    assertThat(released).isFalse()
+                    events.receivedToDevice(openingReply(id, "opening_discard_applied"), senderVerified = true)
+                }
+            }
+            true
+        })
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(requestId(), offersTalk = "session", offersOpeningAudio = true)))
+        val capture = object : AssistantOpeningCapture {
+            private var issued = false
+            private var acknowledged = false
+            private var switched = false
+            private var sealed = false
+            override val status = AssistantOpeningCapture.Status.Buffering
+            override fun nextBatch() = if (issued) null else retryBatch(0).also {
+                assertThat(sealed).isTrue()
+                issued = true
+            }
+            override fun retryBatch(startSample: Long) = AssistantOpeningAudioCommand.Append(startSample, 480, ByteArray(960))
+            override fun acknowledge(endSample: Long): Boolean {
+                acknowledged = endSample == 480L
+                return acknowledged
+            }
+            override fun sealOpeningAudio() {
+                assertThat(sent.first()).isEqualTo("opening_probe")
+                sealed = true
+            }
+            override fun startLiveIfCaughtUp() = if (acknowledged && !switched) 480L.also { switched = true } else null
+            override fun discardOpeningAudio() {
+                assertThat(sent.last()).isEqualTo("opening_discard")
+                released = true
+            }
+        }
+        try {
+            val result = AssistantOpeningAudioSender.run(attempt, capture)
+            return OpeningRelayOutcome(result, released, sent.toList())
+        } finally {
+            attempt.close()
+        }
+    }
+
+    private data class OpeningRelayOutcome(val result: AssistantOpeningAudioResult, val released: Boolean, val sent: List<String>)
+
+    @Test
+    fun `sender reports live-only only after the verified peer confirms discarding the prefix`() = runTest {
+        val sent = mutableListOf<String>()
+        val attempt = checkNotNull(events.begin(ROOM, PEER, PEER_DEVICE, requestOpeningAudio = true) { _, json ->
+            val payload = Json.parseToJsonElement(json).jsonObject
+            val type = payload.getValue("type").jsonPrimitive.content
+            val id = payload.getValue("request_id").jsonPrimitive.content
+            sent += type
+            when (type) {
+                "opening_probe" -> events.receivedToDevice(openingReply(id, "opening_ready"), senderVerified = true)
+                "opening_discard" -> if (sent.count { it == "opening_discard" } == 2) {
+                    events.receivedToDevice(openingReply(id, "opening_discard_applied"), senderVerified = true)
+                }
+            }
+            true
+        })
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(requestId(), offersTalk = "session", offersOpeningAudio = true)))
+        var released = false
+        val capture = object : AssistantOpeningCapture {
+            override val status = AssistantOpeningCapture.Status.DiscardRequired
+            override fun nextBatch() = error("discarded prefix must not send audio")
+            override fun retryBatch(startSample: Long) = error("discarded prefix must not retry audio")
+            override fun acknowledge(endSample: Long) = error("discarded prefix has no audio acknowledgement")
+            override fun sealOpeningAudio() = error("discarded prefix cannot be sealed")
+            override fun startLiveIfCaughtUp() = error("discarded prefix cannot be transferred")
+            override fun discardOpeningAudio() {
+                assertThat(sent.count { it == "opening_discard" }).isEqualTo(2)
+                released = true
+            }
+        }
+        assertThat(AssistantOpeningAudioSender.run(attempt, capture)).isEqualTo(AssistantOpeningAudioResult.LiveOnly)
+        assertThat(released).isTrue()
+        assertThat(sent).containsExactly("opening_probe", "opening_discard", "opening_discard").inOrder()
+        attempt.close()
     }
 
     @Test
@@ -410,6 +579,7 @@ class AssistantRtcStateEventsTest {
         offersCaptions: Boolean? = null,
         offersTalk: String? = null,
         offersAudioOutput: Boolean = false,
+        offersOpeningAudio: Boolean = false,
     ) = FfiEventIn(
         eventId = "\$ready",
         sender = sender,
@@ -422,9 +592,32 @@ class AssistantRtcStateEventsTest {
              ${offersCaptions?.let { """"captions":$it,""" }.orEmpty()}
              ${offersTalk?.let { """"talk_events":true,"talk_session_id":"$it",""" }.orEmpty()}
              "audio_output_control":$offersAudioOutput,
+             "opening_audio":$offersOpeningAudio,
              "caller":{"user_id":"$CALLER","device_id":"$callerDevice","member_id":"$callerMember"}}}
         """.trimIndent(),
         encryption = FfiEventEncryption(encrypted = false, senderDeviceId = null, senderConfirmed = null),
+    )
+
+    private fun openingReply(
+        request: String,
+        type: String,
+        session: String = "session",
+        sampleKey: String = "end_sample",
+        sample: Long? = null,
+    ) = FfiToDeviceMessageIn(
+        sender = PEER,
+        eventType = ASSISTANT_MEDIA_EVENT_TYPE,
+        contentJson = buildJsonObject {
+            put("version", 1)
+            put("room_id", ROOM)
+            put("request_id", request)
+            put("talk_session_id", session)
+            put("type", type)
+            put("direction", "input")
+            put("medium", "audio")
+            if (sample != null) put(sampleKey, sample)
+        }.toString(),
+        encryption = FfiEventEncryption(encrypted = true, senderDeviceId = PEER_DEVICE, senderConfirmed = true),
     )
 }
 

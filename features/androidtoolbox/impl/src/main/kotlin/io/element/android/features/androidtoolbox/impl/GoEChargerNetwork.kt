@@ -491,7 +491,7 @@ internal fun goEFailure(reason: Reason) = AndroidToolResult.Failure(reason, when
     Reason.GO_E_INVALID_RESPONSE -> "The local charger API did not return a readable status object."
     Reason.GO_E_IDENTITY_MISMATCH -> "The charger API response did not confirm the approved device identity."
     Reason.GO_E_STOP_DECLINED -> "The user declined the charging stop in Element."
-    Reason.GO_E_CONFIRMATION_EXPIRED -> "The charging stop confirmation expired or the assistant window became unavailable."
+    Reason.GO_E_CONFIRMATION_EXPIRED -> "Element could not confirm the charging stop. Unlock the phone and respond to the confirmation before it expires."
     Reason.GO_E_HISTORY_UNAVAILABLE -> "The charging history is unavailable from the go-e export service."
     else -> "The local charger read is unavailable."
 })

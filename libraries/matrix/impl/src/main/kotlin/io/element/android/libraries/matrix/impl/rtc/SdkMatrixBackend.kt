@@ -131,8 +131,8 @@ class SdkMatrixBackend(
 
     override fun subscribeToDevice(eventTypes: List<String>, sink: ToDeviceSink): BackendSubscription {
         val subscribed = (eventTypes + applicationEvents.toDeviceEventTypes).distinct()
-        return JobSubscription(sessionScope.deliver("to-device events", client.toDeviceMessages(subscribed, dispatchers)) { event ->
-            if (event.eventType in applicationEvents.toDeviceEventTypes) applicationEvents.receivedToDevice(event)
+        return JobSubscription(sessionScope.deliver("to-device events", client.toDeviceMessages(subscribed, dispatchers)) { (event, senderVerified) ->
+            if (event.eventType in applicationEvents.toDeviceEventTypes) applicationEvents.receivedToDevice(event, senderVerified)
             if (event.eventType in eventTypes) sink.onToDeviceMessage(event)
         })
     }

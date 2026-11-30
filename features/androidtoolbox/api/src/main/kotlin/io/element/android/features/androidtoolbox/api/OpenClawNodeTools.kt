@@ -44,7 +44,7 @@ class OpenClawNodeTools(
         put("tools", buildJsonArray {
             catalogSession.catalog().forEach { tool ->
                 add(buildJsonObject {
-                    put("pluginId", "android-toolbox")
+                    put("pluginId", tool.nodePluginId)
                     put("name", tool.command.replace('.', '_'))
                     put("command", tool.command)
                     put("description", tool.description)

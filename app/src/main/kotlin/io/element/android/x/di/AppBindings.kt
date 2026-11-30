@@ -38,6 +38,7 @@ import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.x.assistant.AssistantChatCapability
 import io.element.android.x.assistant.AssistantNodeCoordinator
+import io.element.android.x.assistant.AssistantToolSurface
 import io.element.android.x.assistant.AssistantVoiceController
 
 @ContributesTo(AppScope::class)
@@ -58,6 +59,7 @@ interface AppBindings {
     fun assistantVoiceController(): AssistantVoiceController
     fun assistantChatCapability(): AssistantChatCapability
     fun assistantNodeCoordinator(): AssistantNodeCoordinator
+    fun assistantToolSurface(): AssistantToolSurface
     fun androidToolbox(): AndroidToolbox
     fun androidToolTargets(): AndroidToolTargets
     fun toolboxCalendars(): ToolboxCalendars

@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,11 +21,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -45,13 +48,19 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.callnative.impl.AssistantVoiceCaption
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
@@ -61,6 +70,8 @@ import io.element.android.x.R
 import kotlin.math.roundToInt
 
 internal val assistantDotSize = 52.dp
+private val assistantControlsCornerRadius = 24.dp
+private val assistantConfirmationCornerRadius = 16.dp
 
 internal class AssistantDotPosition {
     private var horizontal by mutableFloatStateOf(1f)
@@ -78,7 +89,9 @@ internal class AssistantDotPosition {
     )
 }
 
-internal enum class DotPart { Dot, Controls, Transcript, Confirmation, LegacyPanel }
+internal enum class DotPart { Dot, Controls, Transcript, Confirmation, LockscreenPanel, StatusCard }
+
+internal data class AssistantTouchablePanel(val bounds: Rect, val cornerRadiusPx: Float)
 
 @Composable
 internal fun AssistantDot(
@@ -89,9 +102,10 @@ internal fun AssistantDot(
     onDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
     signal: AssistantVoiceSignal? = null,
+    repeatSpeech: Boolean = false,
 ) {
     val move by rememberUpdatedState(onDrag)
-    val status = phase?.let { stringResource(it.label()) }
+    val status = if (repeatSpeech) stringResource(R.string.screen_assistant_repeat_speech) else phase?.let { stringResource(it.label()) }
     val colour by animateColorAsState((signal ?: AssistantVoiceSignal.Neutral).colour(), label = "Assistant dot outline")
     Box(
         modifier = modifier.size(assistantDotSize)
@@ -99,7 +113,10 @@ internal fun AssistantDot(
             .background(ElementTheme.colors.bgCanvasDefault)
             .border(2.dp, colour, CircleShape)
             .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap)
-            .semantics { contentDescription = status ?: actionLabel }
+            .semantics {
+                contentDescription = status ?: actionLabel
+                if (repeatSpeech) liveRegion = LiveRegionMode.Polite
+            }
             .pointerInput(Unit) {
                 detectDragGestures { change, offset ->
                     change.consume()
@@ -109,7 +126,16 @@ internal fun AssistantDot(
             .padding(4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (avatar == null) {
+        if (repeatSpeech) {
+            Text(
+                text = stringResource(R.string.screen_assistant_repeat_speech_compact),
+                modifier = Modifier.clearAndSetSemantics {},
+                style = ElementTheme.typography.fontBodyXsMedium,
+                color = ElementTheme.colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else if (avatar == null) {
             Icon(CompoundIcons.MicOn(), contentDescription = null)
         } else {
             Image(
@@ -135,38 +161,70 @@ internal fun AssistantDotSession(
     onMute: () -> Unit,
     onToggleAudio: (() -> Unit)?,
     onHangUp: () -> Unit,
-    onBounds: (DotPart, Rect?) -> Unit,
+    onBounds: (DotPart, AssistantTouchablePanel?) -> Unit,
     confirmation: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val state = frame.voice
+    val talkStatus = state.talkStatus()
+    val signal = talkStatus?.signal ?: state.phase.signal()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
+        val maxControlsWidth = maxWidth.coerceAtMost(400.dp)
+        val nameWidth = if (orientation == Orientation.Vertical) 104.dp else {
+            val horizontalInsets = 20.dp
+            val actionWidth = 48.dp * 4f
+            (maxControlsWidth - assistantDotSize - horizontalInsets - actionWidth).coerceIn(56.dp, 104.dp)
+        }
         val dotPx = with(density) { assistantDotSize.roundToPx() }
         val travel = IntOffset((constraints.maxWidth - dotPx).coerceAtLeast(0), (constraints.maxHeight - dotPx).coerceAtLeast(0))
         val maxTextHeight = (maxHeight * 0.48f).coerceAtMost(260.dp)
+        val actionLabel = stringResource(
+            if (panels.controlsOpen) R.string.screen_assistant_dot_close_controls else R.string.screen_assistant_dot_open_controls,
+        )
+        val dot: @Composable (Modifier, Boolean) -> Unit = { dotModifier, compact ->
+            AssistantDot(
+                avatar = avatar,
+                phase = state.phase,
+                actionLabel = actionLabel,
+                onTap = onToggleControls,
+                onDrag = { position.move(it, travel) },
+                signal = signal,
+                repeatSpeech = compact && talkStatus == AssistantTalkStatus.RepeatSpeech,
+                modifier = dotModifier,
+            )
+        }
         Layout(content = {
             Box {
-                AssistantDot(
-                    avatar = avatar,
-                    phase = state.phase,
-                    actionLabel = stringResource(
-                        if (panels.controlsOpen) R.string.screen_assistant_dot_close_controls else R.string.screen_assistant_dot_open_controls,
-                    ),
-                    onTap = onToggleControls,
-                    onDrag = { position.move(it, travel) },
-                    signal = state.talkStatus()?.signal ?: state.phase.signal(),
-                    modifier = dotTouchBounds(DotPart.Dot, onBounds),
-                )
+                if (!panels.controlsOpen) dot(dotTouchBounds(DotPart.Dot, assistantDotSize / 2f, onBounds), true)
             }
             Box {
                 if (panels.controlsOpen) {
                     Surface(
-                        modifier = dotTouchBounds(DotPart.Controls, onBounds),
-                        shape = RoundedCornerShape(24.dp),
+                        modifier = dotTouchBounds(DotPart.Controls, assistantControlsCornerRadius, onBounds),
+                        shape = RoundedCornerShape(assistantControlsCornerRadius),
                         color = ElementTheme.colors.bgCanvasDefault,
                         shadowElevation = 6.dp,
                     ) {
+                        val identity: @Composable () -> Unit = {
+                            Column(Modifier.widthIn(min = 56.dp, max = nameWidth)) {
+                                Text(
+                                    text = state.assistantName ?: stringResource(R.string.screen_assistant_chat_title),
+                                    style = ElementTheme.typography.fontBodySmMedium,
+                                    color = ElementTheme.colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(talkStatus?.compactLabel ?: state.phase.label()),
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    style = ElementTheme.typography.fontBodyXsMedium,
+                                    color = if (ElementTheme.isLightTheme) ElementTheme.colors.textSecondary else signal.colour(),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                         val actions: @Composable () -> Unit = {
                             AssistantMicrophoneButton(state, onMute)
                             AssistantAudioOutputButton(state.audioOutput?.available, onToggleAudio)
@@ -176,6 +234,8 @@ internal fun AssistantDotSession(
                                     stringResource(if (panels.textOpen) R.string.screen_assistant_dot_hide_text else R.string.screen_assistant_dot_show_text),
                                 )
                             }
+                        }
+                        val hangUp: @Composable () -> Unit = {
                             IconButton(onClick = onHangUp) {
                                 Icon(
                                     CompoundIcons.EndCall(),
@@ -184,19 +244,36 @@ internal fun AssistantDotSession(
                                 )
                             }
                         }
-                        if (orientation == Orientation.Vertical) Column(Modifier.verticalScroll(rememberScrollState())) { actions() }
-                        else Row(Modifier.horizontalScroll(rememberScrollState())) { actions() }
+                        if (orientation == Orientation.Vertical) {
+                            Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    dot(Modifier, false)
+                                    identity()
+                                }
+                                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { actions() }
+                                hangUp()
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                dot(Modifier, false)
+                                Box(Modifier.padding(start = 8.dp, end = 4.dp)) { identity() }
+                                Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) { actions() }
+                                hangUp()
+                            }
+                        }
                     }
                 }
             }
-            Box(modifier = dotTouchBounds(DotPart.Transcript, onBounds)) {
+            Box(modifier = dotTouchBounds(DotPart.Transcript, assistantExpandedPanelCornerRadius, onBounds)) {
                 AssistantVoiceBar(
                     state = state,
                     captions = frame.captions,
                     onMute = onMute,
                     onHangUp = onHangUp,
                     onHide = {},
-                    onOpenChat = {},
                     spokenCaptionSequence = frame.spokenCaptionSequence,
                     audioOutputEnabled = state.audioOutput?.available,
                     toolboxReadOnly = frame.toolboxReadOnly,
@@ -211,8 +288,8 @@ internal fun AssistantDotSession(
             Box {
                 confirmation?.let {
                     Surface(
-                        modifier = dotTouchBounds(DotPart.Confirmation, onBounds),
-                        shape = RoundedCornerShape(16.dp),
+                        modifier = dotTouchBounds(DotPart.Confirmation, assistantConfirmationCornerRadius, onBounds),
+                        shape = RoundedCornerShape(assistantConfirmationCornerRadius),
                         color = ElementTheme.colors.bgCanvasDefault,
                         shadowElevation = 6.dp,
                     ) { it() }
@@ -222,32 +299,34 @@ internal fun AssistantDotSession(
             val width = constraints.maxWidth
             val height = constraints.maxHeight
             val gap = 8.dp.roundToPx()
-            val sideWidth = (width - dotPx - gap).coerceAtLeast(0)
-            val dot = children[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val collapsedDot = children[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
             val anchor = position.offset(travel)
             val right = position.isRight
-            val verticalRoom = maxOf(anchor.y - gap, height - anchor.y - dot.height - gap, 0)
             val vertical = orientation == Orientation.Vertical
             val controls = children[1].measure(constraints.copy(
                 minWidth = 0, minHeight = 0,
-                maxWidth = if (vertical) dotPx.coerceAtMost(width) else sideWidth,
-                maxHeight = if (vertical) verticalRoom else height,
+                maxWidth = width.coerceAtMost(400.dp.roundToPx()),
             ))
+            val panelWidth = maxOf(collapsedDot.width, controls.width)
+            val panelHeight = maxOf(collapsedDot.height, controls.height)
+            val panelX = if (right) width - panelWidth else 0
+            val panelY = anchor.y.coerceIn(0, height - panelHeight)
+            val verticalRoom = maxOf(panelY - gap, height - panelY - panelHeight - gap, 0)
+            val sideWidth = (width - panelWidth - gap).coerceAtLeast(0)
             val transcript = children[2].measure(constraints.copy(
                 minWidth = 0, minHeight = 0,
                 maxWidth = (if (vertical) sideWidth else width).coerceAtMost(400.dp.roundToPx()),
                 maxHeight = if (vertical) height else verticalRoom,
             ))
             val prompt = children[3].measure(constraints.copy(minWidth = 0, minHeight = 0))
-            fun nextTo(panelWidth: Int) = if (right) anchor.x - gap - panelWidth else anchor.x + dot.width + gap
-            fun aboveOrBelow(panelHeight: Int) = if (anchor.y >= panelHeight + gap) anchor.y - gap - panelHeight else anchor.y + dot.height + gap
+            fun nextTo(textWidth: Int) = if (right) panelX - gap - textWidth else panelX + panelWidth + gap
+            fun aboveOrBelow(textHeight: Int) = if (panelY >= textHeight + gap) panelY - gap - textHeight else panelY + panelHeight + gap
             layout(width, height) {
-                dot.place(anchor.x, anchor.y)
+                collapsedDot.place(panelX, panelY)
+                controls.place(panelX, panelY)
                 if (vertical) {
-                    controls.place(anchor.x, aboveOrBelow(controls.height).coerceIn(0, height - controls.height))
-                    transcript.place(nextTo(transcript.width).coerceIn(0, width - transcript.width), anchor.y.coerceIn(0, height - transcript.height))
+                    transcript.place(nextTo(transcript.width).coerceIn(0, width - transcript.width), panelY.coerceIn(0, height - transcript.height))
                 } else {
-                    controls.place(nextTo(controls.width).coerceIn(0, width - controls.width), anchor.y.coerceIn(0, height - controls.height))
                     val textX = if (right) width - transcript.width else 0
                     transcript.place(textX, aboveOrBelow(transcript.height).coerceIn(0, height - transcript.height))
                 }
@@ -260,13 +339,15 @@ internal fun AssistantDotSession(
 @Composable
 internal fun dotTouchBounds(
     part: DotPart,
-    onBounds: (DotPart, Rect?) -> Unit,
+    cornerRadius: Dp,
+    onBounds: (DotPart, AssistantTouchablePanel?) -> Unit,
 ): Modifier {
     val report by rememberUpdatedState(onBounds)
+    val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
     DisposableEffect(part) { onDispose { report(part, null) } }
     return Modifier.onGloballyPositioned {
         val bounds = it.boundsInWindow()
-        report(part, bounds.takeUnless { rect -> rect.isEmpty })
+        report(part, bounds.takeUnless { it.isEmpty }?.let { AssistantTouchablePanel(it, radiusPx) })
     }
 }
 
@@ -274,4 +355,34 @@ internal fun dotTouchBounds(
 @Composable
 private fun AssistantDotPreview() = ElementPreview {
     AssistantDot(null, AssistantVoicePhase.Connecting, "Open controls", {}, {})
+}
+
+@PreviewsDayNight
+@Composable
+private fun AssistantDotRepeatPreview() = ElementPreview {
+    AssistantDot(null, AssistantVoicePhase.Connected, "Open controls", {}, {}, signal = AssistantVoiceSignal.Ready, repeatSpeech = true)
+}
+
+@PreviewsDayNight
+@Composable
+private fun AssistantExpandedDotPreview() = ElementPreview {
+    AssistantDotSession(
+        frame = AssistantVoiceOverlayState.Presentation(
+            voice = AssistantVoiceState(AssistantVoicePhase.Connected, assistantName = "Avery"),
+            captions = listOf(AssistantVoiceCaption(1, AssistantVoiceCaption.Role.Assistant, "About twelve minutes.")),
+        ),
+        panels = AssistantOverlayPanels(controlsOpen = true, textOpen = true),
+        orientation = Orientation.Horizontal,
+        position = remember { AssistantDotPosition() },
+        avatar = null,
+        transparency = 0,
+        onToggleControls = {},
+        onToggleText = {},
+        onMute = {},
+        onToggleAudio = {},
+        onHangUp = {},
+        onBounds = { _, _ -> },
+        confirmation = null,
+        modifier = Modifier.size(width = 360.dp, height = 220.dp).padding(8.dp),
+    )
 }

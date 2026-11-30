@@ -35,15 +35,11 @@ internal class AssistantRoomConnectionStatuses(
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observe(sessionId: SessionId) = combine(
         prefs.getAssistantChatFlow()
-            .map { it?.takeIf { chat -> chat.sessionId == sessionId }?.let { chat -> chat.roomId to (chat.networkNodeEnabled || chat.toolboxEnabled) } }
+            .map { it?.takeIf { chat -> chat.sessionId == sessionId && chat.networkNodeEnabled }?.roomId }
             .distinctUntilChanged()
-            .flatMapLatest { target ->
-                if (target == null) flowOf(null) else {
-                    val (roomId, enabled) = target
-                    combine(nodes.observeStatus(sessionId, roomId), nodes.observeStandalone(sessionId, roomId)) { status, standalone ->
-                        (roomId to status.connection).takeIf { enabled || standalone }
-                    }
-                }
+            .flatMapLatest { roomId ->
+                if (roomId == null) flowOf(null)
+                else nodes.observeStatus(sessionId, roomId).map { roomId to it.connection }
             },
         combine(prefs.getAndroidAssistantChatFlow(), voice.activeAttempt, voice.presentation) { chat, attempt, frame ->
             chat?.takeIf { it.sessionId == sessionId && it.voiceEnabled }
@@ -67,8 +63,13 @@ internal class AssistantRoomConnectionStatuses(
 
 internal fun assistantConnection(chat: AssistantChat, attempt: String?, frame: AssistantVoiceOverlayState.Presentation): Connection = when {
     chat.confirmedAssistantUserId == null || chat.confirmedAssistantDeviceId == null -> Connection.Disconnected
-    attempt == null || frame.attemptId != attempt || frame.sessionId != chat.sessionId || frame.roomId != chat.roomId -> Connection.NoConversation
-    !frame.voice.phase.isOngoing -> Connection.NoConversation
-    frame.voice.phase != AssistantVoicePhase.Connecting && frame.voice.activity?.connection == TalkActivity.Connection.READY -> Connection.Connected
+    frame.attemptId == null || (attempt != null && frame.attemptId != attempt) ||
+        frame.sessionId != chat.sessionId || frame.roomId != chat.roomId -> Connection.Confirmed
+    frame.confirmedAssistantUserId != chat.confirmedAssistantUserId ||
+        frame.confirmedAssistantDeviceId != chat.confirmedAssistantDeviceId -> Connection.Confirmed
+    frame.voice.phase == AssistantVoicePhase.Failed -> Connection.Disconnected
+    attempt == null || !frame.voice.phase.isOngoing -> Connection.Confirmed
+    frame.voice.phase != AssistantVoicePhase.Connecting && !frame.voice.openingAudioPending &&
+        frame.voice.activity?.connection == TalkActivity.Connection.READY -> Connection.Connected
     else -> Connection.Connecting
 }

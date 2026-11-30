@@ -11,9 +11,23 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.matrix.rtc.FfiToDeviceRecipient
 import org.matrix.rustcomponents.sdk.ShieldState
+import org.matrix.rustcomponents.sdk.TimelineEventShieldStateCode
 import org.matrix.rustcomponents.sdk.ToDeviceMessage
 
 class SdkToDeviceTest {
+    @Test
+    fun `sender confirmation does not imply a fully verified device`() {
+        val origin = ToDeviceMessage(
+            eventType = A_KEY_TYPE,
+            senderId = ALICE,
+            content = A_CONTENT,
+            encryptionInfo = anEncryptionInfo(ALICE, ShieldState.Grey(TimelineEventShieldStateCode.UNSIGNED_DEVICE)),
+        )
+        assertThat(origin.toRtcDelivery().event.encryption.senderConfirmed).isTrue()
+        assertThat(origin.toRtcDelivery().senderVerified).isFalse()
+        assertThat(origin.copy(encryptionInfo = anEncryptionInfo(ALICE, ShieldState.None)).toRtcDelivery().senderVerified).isTrue()
+    }
+
     @Test
     fun `an encrypted message comes from its attested sender, not the claimed one`() {
         val message = ToDeviceMessage(

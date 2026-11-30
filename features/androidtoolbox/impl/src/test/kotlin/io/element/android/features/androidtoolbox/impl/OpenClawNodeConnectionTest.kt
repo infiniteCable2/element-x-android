@@ -128,13 +128,13 @@ class OpenClawNodeConnectionTest {
         assertThat(second.acceptsInvocations).isTrue()
         fixture.wifiReady = false
         second.refreshNetworkTool()
-        assertThat(second.acceptsInvocations).isFalse()
+        assertThat(second.acceptsInvocations).isTrue()
         val withdrawalRequest = fixture.sent.last()
         val tools = withdrawalRequest.params().getValue("tools").jsonArray
         assertThat(tools.map { it.jsonObject["command"] }).containsNoneIn(networkCommands)
-        second.receive(invocation(), validDeadline())
-        assertThat(fixture.sent.last().params()["error"]?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NODE_NOT_READY"))
-        assertThat(fixture.launcher.submissions).isEmpty()
+        second.receive(invocation("during-withdrawal"), validDeadline())
+        assertThat(fixture.sent.last().params()["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.launcher.submissions).hasSize(1)
         fixture.wifiReady = true
         val sentCount = fixture.sent.size
         repeat(3) {
@@ -154,7 +154,54 @@ class OpenClawNodeConnectionTest {
         assertThat(second.acceptsInvocations).isTrue()
         assertThat(fixture.sent).hasSize(sentCount + 1)
         second.receive(invocation(), validDeadline())
-        assertThat(fixture.launcher.submissions).hasSize(1)
+        assertThat(fixture.launcher.submissions).hasSize(2)
+    }
+
+    @Test
+    fun `profile link keeps phone actions usable while approved WLAN adds and withdraws LAN tools`() = runTest {
+        val fixture = Fixture(this)
+        fixture.store.entry = savedGrant()
+        val reserved = setOf(
+            AndroidToolCapabilities.NETWORK_DEVICE_READ,
+            AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
+            AndroidToolCapabilities.NETWORK_DEVICE_HISTORY,
+        )
+        val node = fixture.node(setup = false, configuredNetwork = reserved)
+        val charger = AndroidToolCapabilities.NETWORK_DEVICE_READ_V2
+        val deadline = validDeadline()
+        fun lastCatalogCommands() = fixture.sent.last().params().getValue("tools").jsonArray.map { it.jsonObject["command"] }
+        suspend fun chargerIsUnavailable(id: String) {
+            node.receive(invocation(id, charger), deadline)
+            assertThat(fixture.sent.last().params()["error"]?.jsonObject?.get("code")).isEqualTo(JsonPrimitive("NODE_NOT_READY"))
+        }
+
+        node.receive(challenge())
+        assertThat(fixture.sent.single().params().getValue("commands").jsonArray).containsAtLeastElementsIn(reserved.map(::JsonPrimitive))
+        node.receive(fixture.response(hello()))
+        assertThat(lastCatalogCommands()).doesNotContain(JsonPrimitive(charger))
+        node.receive(fixture.response(json("{}")))
+        chargerIsUnavailable("mobile")
+
+        fixture.wifiReady = true
+        node.refreshNetworkTool()
+        val added = fixture.sent.last()
+        assertThat(lastCatalogCommands()).contains(JsonPrimitive(charger))
+        assertThat(node.acceptsInvocations).isTrue()
+        chargerIsUnavailable("awaiting-addition")
+        node.receive(invocation("while-joining-wlan"), deadline)
+        assertThat(fixture.sent.last().params()["ok"]).isEqualTo(JsonPrimitive(true))
+        node.receive(fixture.response(json("{}"), request = added))
+
+        fixture.wifiReady = false
+        node.refreshNetworkTool()
+        val withdrawn = fixture.sent.last()
+        assertThat(lastCatalogCommands()).doesNotContain(JsonPrimitive(charger))
+        chargerIsUnavailable("awaiting-withdrawal")
+        node.receive(invocation("while-leaving-wlan"), deadline)
+        assertThat(fixture.sent.last().params()["ok"]).isEqualTo(JsonPrimitive(true))
+        node.receive(fixture.response(json("{}"), request = withdrawn))
+        assertThat(fixture.sent.count { it["method"] == JsonPrimitive("connect") }).isEqualTo(1)
+        assertThat(fixture.launcher.submissions).hasSize(2)
     }
 
     @Test
@@ -342,7 +389,7 @@ class OpenClawNodeConnectionTest {
             }
         }
 
-        fun node(setup: Boolean): OpenClawNodeConnection {
+        fun node(setup: Boolean, configuredNetwork: Set<String> = emptySet()): OpenClawNodeConnection {
             val code = Base64.getUrlEncoder().withoutPadding().encodeToString(
                 """{"url":"wss://example.org","bootstrapToken":"synthetic-bootstrap"}""".toByteArray()
             )
@@ -365,7 +412,7 @@ class OpenClawNodeConnectionTest {
             }, { sent.add(it) }, { elapsedMs }, {
                 check(store.entry?.token == "synthetic-device-token")
                 paired = true
-            })
+            }, renewReadLink = configuredNetwork.isNotEmpty(), configuredNetworkCommands = { configuredNetwork })
         }
 
         fun response(payload: JsonObject, ok: Boolean = true, request: JsonObject = sent.last()) = buildJsonObject {
@@ -406,14 +453,14 @@ class OpenClawNodeConnectionTest {
         }
         private fun savedGrant() = OpenClawDeviceAuthEntry("saved-device-token", "node", emptyList(), 1)
         private fun validDeadline() = OpenClawInvokeDeadline(10_000) { 1234 }
-        private fun invocation(id: String = "invoke-1") = buildJsonObject {
+        private fun invocation(id: String = "invoke-1", command: String = "maps.search") = buildJsonObject {
             put("type", "event")
             put("event", "node.invoke.request")
             put("payload", buildJsonObject {
                 put("id", id)
                 put("nodeId", "sample-node")
-                put("command", "maps.search")
-                put("paramsJSON", """{"query":"Sample museum"}""")
+                put("command", command)
+                put("paramsJSON", if (command == "maps.search") """{"query":"Sample museum"}""" else "{}")
             })
         }
         private fun JsonObject.params() = get("params")!!.jsonObject

@@ -21,10 +21,11 @@ internal suspend fun ElementCallController.followAssistantAudioRoute(roomId: Roo
                 it.connection !is ElementCallConnection.Ended &&
                 it.connection !is ElementCallConnection.Failed &&
                 it.connection !is ElementCallConnection.RingNotSent &&
-                it.selectedAudioDevice?.type == CallAudioDeviceType.EARPIECE
+                it.selectedAudioDevice?.type == CallAudioDeviceType.EARPIECE &&
+                // The available-device update can arrive before the native controller selects the headset.
+                it.audioDevices.all { device -> device.type.isBuiltIn }
         }?.audioDevices?.firstOrNull { it.type == CallAudioDeviceType.SPEAKER }
     }.distinctUntilChanged().collect { speaker ->
-        // Leave connected headsets and vehicle hands-free routes to the native audio controller.
         if (speaker != null) selectAudioDevice(speaker)
     }
 }

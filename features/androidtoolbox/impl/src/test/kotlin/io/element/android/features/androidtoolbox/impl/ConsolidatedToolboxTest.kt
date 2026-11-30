@@ -330,18 +330,22 @@ class ConsolidatedToolboxTest : RobolectricTest() {
     }
 
     @Test
-    fun `all 33 toolbox commands fit the native Matrix connect and catalog update with headroom`() = runTest {
+    fun `phone tools and the separate wallbox plugin fit the native Matrix catalog with headroom`() = runTest {
         every { context.getSystemService(LocationManager::class.java) } returns mockk()
         val chargerNetwork = mockk<GoEChargerNetwork> { every { availabilityFailure() } returns null }
+        val sensors = mockk<ToolboxDeviceSensors> {
+            every { manager() } returns mockk { every { getDefaultSensor(any<Int>()) } returns mockk() }
+        }
         val modules = setOf(
             GoogleMapsToolModule(), MapsNavigationStatusToolModule(mockk()), DeviceLocationToolModule(context), ClockIntentToolModule(targets),
             CalendarIntentToolModule(targets), CalendarReadToolModule(mockk(), targets), SmsIntentToolModule(targets), EmailIntentToolModule(targets),
             PhoneIntentToolModule(targets), MediaPlaybackToolModule(mockk(), targets), SpotifyItemToolModule(targets),
-            DeviceStatusToolModule(context), DeviceSensorToolModule(mockk()), AppNotificationToolModule(mockk(), targets),
+            DeviceStatusToolModule(context), DeviceSensorToolModule(sensors), AppNotificationToolModule(mockk(), targets),
             GoEChargerToolModule(chargerNetwork, preferences),
         )
         val definitions = modules.flatMap { it.definitions }
-        val grants = modules.map { it.capability }.toSet() + definitions.filterNot { it.enabledWithLegacyGroup }.map { it.command }
+        val sensorGrants = setOf(Capabilities.DEVICE_LIGHT, Capabilities.DEVICE_PRESSURE, Capabilities.DEVICE_ACCELERATION, Capabilities.DEVICE_GYROSCOPE)
+        val grants = modules.map { it.capability }.toSet() + definitions.filterNot { it.enabledWithLegacyGroup }.map { it.command } + sensorGrants
         val toolbox = DefaultAndroidToolbox(modules, testCoroutineDispatchers())
         val apkApps = object : AndroidToolLauncher by launcher {
             override fun isAppAvailable(packageName: String) = true
@@ -403,6 +407,17 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         assertThat(updateParams.keys).containsExactly("tools")
         val tools = updateParams.getValue("tools").jsonArray
         assertThat(tools).hasSize(33)
+        val commandsByPlugin = tools.map { it.jsonObject }.groupBy(
+            keySelector = { it.getValue("pluginId").jsonPrimitive.content },
+            valueTransform = { it.getValue("command").jsonPrimitive.content },
+        )
+        val wallboxCommands = setOf(
+            Capabilities.NETWORK_DEVICE_READ, Capabilities.NETWORK_DEVICE_READ_V2,
+            Capabilities.NETWORK_DEVICE_HISTORY, Capabilities.NETWORK_DEVICE_STOP,
+        )
+        assertThat(commandsByPlugin.keys).containsExactly("android-toolbox", "go-e")
+        assertThat(commandsByPlugin.getValue("go-e")).containsExactlyElementsIn(wallboxCommands)
+        assertThat(commandsByPlugin.getValue("android-toolbox")).containsExactlyElementsIn(definitions.map { it.command } - wallboxCommands)
         val schemas = tools.map { it.jsonObject }.associate { it.getValue("command").jsonPrimitive.content to it.getValue("parameters") }
         assertThat(schemas).containsExactlyEntriesIn(definitions.associate { it.command to it.parameters })
         acknowledge(update, objectFrom("{}"))

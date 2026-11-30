@@ -154,6 +154,36 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
     }
 
     @Test
+    fun `confirming another device in the same room requires its own voice approvals`() = runTest {
+        val data = FakePreferenceDataStoreFactory().create("test")
+        val store = DefaultAppPreferencesStore(buildMeta, object : PreferenceDataStoreFactory {
+            override fun create(name: String) = data
+        })
+        val selected = AssistantChat(
+            SessionId("@sample:example.org"), RoomId("!sample:example.org"),
+            confirmedAssistantUserId = "@bot:example.org", confirmedAssistantDeviceId = "BOT",
+        )
+        store.setAndroidAssistantChat(selected)
+        store.setAndroidAssistantDirectVoice(selected, true)
+        store.setAndroidAssistantWakeWhileLocked(selected, true)
+        store.setAndroidAssistantChat(selected)
+        assertThat(store.getAndroidAssistantChatFlow().first()?.voiceEnabled).isTrue()
+        assertThat(store.getAndroidAssistantChatFlow().first()?.wakeWordWhileLocked).isTrue()
+
+        val replacement = selected.copy(confirmedAssistantDeviceId = "NEWBOT")
+        store.setAndroidAssistantChat(replacement)
+        store.setAndroidAssistantDirectVoice(selected, true)
+        store.setAndroidAssistantWakeWhileLocked(selected, true)
+        assertThat(store.getAndroidAssistantChatFlow().first()).isEqualTo(replacement)
+
+        store.setAndroidAssistantDirectVoice(replacement, true)
+        store.setAndroidAssistantWakeWhileLocked(selected, true)
+        assertThat(store.getAndroidAssistantChatFlow().first()).isEqualTo(replacement.copy(voiceEnabled = true))
+        store.setAndroidAssistantWakeWhileLocked(replacement, true)
+        assertThat(store.getAndroidAssistantChatFlow().first()).isEqualTo(replacement.copy(voiceEnabled = true, wakeWordWhileLocked = true))
+    }
+
+    @Test
     fun `go-e serial remains local to the selected assistant chat`()  = runTest {
         val data = FakePreferenceDataStoreFactory().create("test")
         val store = DefaultAppPreferencesStore(buildMeta, object : PreferenceDataStoreFactory {

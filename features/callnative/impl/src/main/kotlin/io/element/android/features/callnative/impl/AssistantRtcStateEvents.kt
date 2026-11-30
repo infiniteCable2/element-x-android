@@ -38,6 +38,7 @@ interface AssistantVoiceAttempt : AutoCloseable {
     val transcript: StateFlow<AssistantVoiceTranscript>
     val talkStates: StateFlow<Map<AssistantVoicePeer, TalkSessionState>>
     val presentation: StateFlow<AssistantVoicePresentation>
+    val openingAudio: AssistantVoiceOpeningAudio? get() = null
     suspend fun toggleAudioOutput(peer: AssistantVoicePeer)
 }
 
@@ -64,10 +65,11 @@ internal class AssistantRtcStateEvents(
         roomId: String,
         peerId: String,
         peerDeviceId: String? = null,
+        requestOpeningAudio: Boolean = false,
         sendMedia: suspend (AssistantVoicePeer, String) -> Boolean = { _, _ -> false },
     ): AssistantVoiceAttempt? {
         if (current != null) return null
-        return Attempt(roomId, peerId, peerDeviceId, sendMedia).also { current = it }
+        return Attempt(roomId, peerId, peerDeviceId, requestOpeningAudio && !peerDeviceId.isNullOrBlank(), sendMedia).also { current = it }
     }
 
     @Synchronized
@@ -86,16 +88,20 @@ internal class AssistantRtcStateEvents(
             attempt.updateCaptionSessions(emptyMap(), resetCaptions = true)
             attempt.talk.clear()
             attempt.updateAudioOffers(emptyMap())
+            attempt.updateOpeningOffer(null)
             attempt.publishPresentation()
         }
         val marker = buildJsonObject {
-            (content[NAMESPACE] as? JsonObject)?.forEach { (key, value) -> put(key, value) }
+            (content[NAMESPACE] as? JsonObject)?.forEach { (key, value) ->
+                if (key != "opening_audio") put(key, value)
+            }
             put("version", VERSION)
             put("purpose", PURPOSE)
             put("request_id", attempt.requestId)
             put("captions", true)
             put("talk_events", true)
             put("audio_output_control", true)
+            if (attempt.requestOpeningAudio) put("opening_audio", true)
         }
         return JsonObject(content + (NAMESPACE to marker)).toString()
     }
@@ -138,6 +144,7 @@ internal class AssistantRtcStateEvents(
                 marker["captions"] == JsonPrimitive(true),
                 talkSession,
                 marker["audio_output_control"] == JsonPrimitive(true),
+                marker["opening_audio"] == JsonPrimitive(true),
             )
         }
         val captionDevices = ready.filter { (_, offersCaptions, _) -> offersCaptions }.mapTo(mutableSetOf()) { (peer, _, _) -> peer.deviceId }
@@ -152,13 +159,17 @@ internal class AssistantRtcStateEvents(
         attempt.updateAudioOffers(ready.mapNotNull { (peer, captions, session, audioControl) ->
             session?.takeIf { captions && audioControl }?.let { peer to it }
         }.toMap())
+        val opening = ready.filter(ReadyPeer::offersOpeningAudio).singleOrNull()
+        attempt.updateOpeningOffer(
+            opening?.talkSessionId?.let { AssistantOpeningAudioOffer(opening.peer, it) },
+        )
         attempt.mutableReadyPeers.value = ready.mapTo(mutableSetOf(), ReadyPeer::peer)
         attempt.publishPresentation()
         attempt.publishCaptions()
     }
 
     @Synchronized
-    override fun receivedToDevice(event: FfiToDeviceMessageIn) {
+    override fun receivedToDevice(event: FfiToDeviceMessageIn, senderVerified: Boolean) {
         val attempt = current?.takeIf { it.caller != null && it.peerId == event.sender } ?: return
         if (event.eventType !in toDeviceEventTypes || !event.encryption.encrypted || event.encryption.senderConfirmed != true) return
         val deviceId = event.encryption.senderDeviceId ?: return
@@ -179,6 +190,8 @@ internal class AssistantRtcStateEvents(
         if (event.eventType == ASSISTANT_MEDIA_EVENT_TYPE) {
             if (payload.string("type") == "caption_progress") {
                 attempt.receiveCaptionProgress(deviceId, payload)
+            } else if (payload["direction"] == JsonPrimitive("input")) {
+                if (senderVerified) attempt.receiveOpeningAudio(deviceId, payload)
             } else {
                 attempt.receiveAudioOutput(deviceId, payload)
             }
@@ -202,10 +215,17 @@ internal class AssistantRtcStateEvents(
         attempt.updateCaptionSessions(emptyMap(), resetCaptions = true)
         attempt.talk.clear()
         attempt.updateAudioOffers(emptyMap())
+        attempt.updateOpeningOffer(null)
         attempt.publishPresentation()
     }
 
-    private data class ReadyPeer(val peer: AssistantVoicePeer, val captions: Boolean, val talkSessionId: String?, val audioControl: Boolean)
+    private data class ReadyPeer(
+        val peer: AssistantVoicePeer,
+        val captions: Boolean,
+        val talkSessionId: String?,
+        val audioControl: Boolean,
+        val offersOpeningAudio: Boolean,
+    )
 
     private data class AudioChange(val sessionId: String, val generation: Long, val available: Boolean)
 
@@ -215,6 +235,7 @@ internal class AssistantRtcStateEvents(
         val roomId: String,
         val peerId: String,
         val peerDeviceId: String?,
+        val requestOpeningAudio: Boolean,
         private val sendMedia: suspend (AssistantVoicePeer, String) -> Boolean,
     ) : AssistantVoiceAttempt {
         val requestId: String = UUID.randomUUID().toString()
@@ -229,6 +250,45 @@ internal class AssistantRtcStateEvents(
         private var audioGeneration = 0L
         private val audioOutputs = mutableMapOf<AssistantVoicePeer, AssistantVoiceAudioOutput>()
         private val audioChanges = mutableMapOf<AssistantVoicePeer, AudioChange>()
+        private val mutableOpeningState = MutableStateFlow<AssistantOpeningAudioState?>(null)
+        private var expectedOpeningHandoff: AssistantOpeningAudioHandoff? = null
+        override val openingAudio: AssistantVoiceOpeningAudio? = if (requestOpeningAudio) {
+            object : AssistantVoiceOpeningAudio {
+                override val state = mutableOpeningState.asStateFlow()
+
+                override suspend fun send(offer: AssistantOpeningAudioOffer, command: AssistantOpeningAudioCommand): Boolean {
+                    val payload = synchronized(this@AssistantRtcStateEvents) {
+                        val selected = mutableOpeningState.value?.takeIf { current === this@Attempt && it.offer == offer } ?: return false
+                        val json = AssistantOpeningAudioEvent.request(roomId, requestId, selected, command) ?: return false
+                        when (command) {
+                            is AssistantOpeningAudioCommand.Live -> expectedOpeningHandoff = AssistantOpeningAudioHandoff.Live(command.startSample)
+                            AssistantOpeningAudioCommand.Discard -> expectedOpeningHandoff = AssistantOpeningAudioHandoff.Discarded
+                            else -> Unit
+                        }
+                        json
+                    }
+                    return sendMedia(offer.peer, payload)
+                }
+            }
+        } else {
+            null
+        }
+
+        fun updateOpeningOffer(offer: AssistantOpeningAudioOffer?) {
+            val next = offer?.takeIf { requestOpeningAudio }
+            if (mutableOpeningState.value?.offer != next) {
+                expectedOpeningHandoff = null
+                mutableOpeningState.value = next?.let { AssistantOpeningAudioState(it) }
+            }
+        }
+
+        fun receiveOpeningAudio(deviceId: String, payload: JsonObject) {
+            val previous = mutableOpeningState.value ?: return
+            val next = AssistantOpeningAudioEvent.receive(previous, deviceId, payload)
+            if (next.handoff == null || next.handoff == expectedOpeningHandoff) {
+                mutableOpeningState.value = next
+            }
+        }
 
         fun publishPresentation() {
             mutablePresentation.value = AssistantVoicePresentation(readyPeers.value, talkStates.value, audioOutputs.toMap())

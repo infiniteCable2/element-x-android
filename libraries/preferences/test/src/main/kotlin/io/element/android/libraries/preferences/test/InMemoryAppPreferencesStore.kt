@@ -103,7 +103,10 @@ class InMemoryAppPreferencesStore(
 
     override suspend fun setAndroidAssistantChat(chat: AssistantChat?) {
         val previous = (if (androidAssistantSelectionSet.value) androidAssistantSelection.value else assistantChat.value)
-            ?.takeIf { chat?.hasSameTargetAs(it) == true }
+            ?.takeIf {
+                chat != null && chat.hasSameTargetAs(it) &&
+                    (chat.hasSameConfirmedAssistantAs(it) || it.confirmedAssistantUserId == null && it.confirmedAssistantDeviceId == null)
+            }
         androidAssistantSelection.value = chat?.copy(
             voiceEnabled = previous?.voiceEnabled == true,
             wakeWordWhileLocked = previous?.wakeWordWhileLocked == true,
@@ -113,7 +116,7 @@ class InMemoryAppPreferencesStore(
 
     override suspend fun setAndroidAssistantDirectVoice(chat: AssistantChat, enabled: Boolean) {
         androidAssistantSelection.update { current ->
-            if (current?.hasSameTargetAs(chat) == true && current.confirmedAssistantDeviceId != null) {
+            if (current?.hasSameConfirmedAssistantAs(chat) == true) {
                 current.copy(voiceEnabled = enabled, wakeWordWhileLocked = enabled && current.wakeWordWhileLocked)
             } else current
         }
@@ -121,7 +124,7 @@ class InMemoryAppPreferencesStore(
 
     override suspend fun setAndroidAssistantWakeWhileLocked(chat: AssistantChat, enabled: Boolean) {
         androidAssistantSelection.update { current ->
-            if (current?.hasSameTargetAs(chat) == true && current.confirmedAssistantDeviceId != null && current.voiceEnabled) {
+            if (current?.hasSameConfirmedAssistantAs(chat) == true && current.voiceEnabled) {
                 current.copy(wakeWordWhileLocked = enabled)
             } else current
         }

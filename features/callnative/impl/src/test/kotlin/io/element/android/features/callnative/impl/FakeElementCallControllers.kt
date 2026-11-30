@@ -33,7 +33,13 @@ class FakeElementCallControllers(
     override fun setStartingFromAssistant(sessionId: SessionId?) = Unit
     override fun setLockscreenAssistantCall(sessionId: SessionId?) = Unit
 
-    override fun beginAssistantVoice(sessionId: SessionId, roomId: RoomId, peerId: UserId, peerDeviceId: String?): AssistantVoiceAttempt? = null
+    override fun beginAssistantVoice(
+        sessionId: SessionId,
+        roomId: RoomId,
+        peerId: UserId,
+        peerDeviceId: String?,
+        requestOpeningAudio: Boolean,
+    ): AssistantVoiceAttempt? = null
 
     override fun withRunningCall(): ElementCallController? =
         controller?.takeIf { it.state.value != null }

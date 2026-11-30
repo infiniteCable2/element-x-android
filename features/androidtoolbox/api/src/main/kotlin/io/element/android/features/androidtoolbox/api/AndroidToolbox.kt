@@ -23,6 +23,7 @@ data class AndroidToolDefinition(
     val enabledWithLegacyGroup: Boolean = false,
     val requiresTargetApp: Boolean = false,
     private val selectionCommand: String? = null,
+    val nodePluginId: String = "android-toolbox",
 ) {
     val selectionKey: String
         get() {
@@ -54,6 +55,7 @@ data class AndroidAppLaunch(val packageName: String, val uri: String)
 /** A launch surface belongs to a visible, user-initiated assistant session, not to remote JSON. */
 interface AndroidToolLauncher {
     val requiresBackgroundLocationPermission: Boolean get() = false
+    val permitsBackgroundActions: Boolean get() = false
 
     fun isInteractive(): Boolean
     fun isAppAvailable(packageName: String): Boolean
@@ -66,7 +68,7 @@ interface AndroidToolLauncher {
 }
 
 sealed interface ChargerStopConfirmation {
-    class Approved(val isCurrent: () -> Boolean) : ChargerStopConfirmation
+    class Approved(val release: () -> Unit = {}, val isCurrent: () -> Boolean) : ChargerStopConfirmation
     data object Declined : ChargerStopConfirmation
     data object Expired : ChargerStopConfirmation
     data object Unavailable : ChargerStopConfirmation

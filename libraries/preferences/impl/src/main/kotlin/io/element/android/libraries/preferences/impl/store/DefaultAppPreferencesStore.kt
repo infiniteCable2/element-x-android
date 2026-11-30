@@ -201,7 +201,10 @@ class DefaultAppPreferencesStore(
 
     override suspend fun setAndroidAssistantChat(chat: AssistantChat?) {
         store.edit { prefs ->
-            val previous = prefs.androidAssistantChat()?.takeIf { chat?.hasSameTargetAs(it) == true }
+            val previous = prefs.androidAssistantChat()?.takeIf {
+                chat != null && chat.hasSameTargetAs(it) &&
+                    (chat.hasSameConfirmedAssistantAs(it) || it.confirmedAssistantUserId == null && it.confirmedAssistantDeviceId == null)
+            }
             prefs[androidAssistantSelectionSetKey] = true
             if (chat == null) {
                 prefs.remove(androidAssistantSessionKey)
@@ -224,7 +227,7 @@ class DefaultAppPreferencesStore(
     override suspend fun setAndroidAssistantDirectVoice(chat: AssistantChat, enabled: Boolean) {
         store.edit { prefs ->
             val selected = prefs.androidAssistantChat()
-            if (selected?.hasSameTargetAs(chat) == true && selected.confirmedAssistantDeviceId != null) {
+            if (selected?.hasSameConfirmedAssistantAs(chat) == true) {
                 prefs[androidAssistantVoiceEnabledKey] = enabled
                 if (!enabled) prefs.remove(androidAssistantWakeWhileLockedKey)
             }
@@ -234,7 +237,7 @@ class DefaultAppPreferencesStore(
     override suspend fun setAndroidAssistantWakeWhileLocked(chat: AssistantChat, enabled: Boolean) {
         store.edit { prefs ->
             val selected = prefs.androidAssistantChat()
-            if (selected?.hasSameTargetAs(chat) == true && selected.confirmedAssistantDeviceId != null && selected.voiceEnabled) {
+            if (selected?.hasSameConfirmedAssistantAs(chat) == true && selected.voiceEnabled) {
                 prefs[androidAssistantWakeWhileLockedKey] = enabled
             }
         }

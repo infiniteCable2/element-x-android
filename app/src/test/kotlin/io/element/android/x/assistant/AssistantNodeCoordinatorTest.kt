@@ -8,6 +8,7 @@ package io.element.android.x.assistant
 import com.google.common.truth.Truth.assertThat
 import io.element.android.appnav.session.ToolboxSyncRequest
 import io.element.android.features.androidtoolbox.api.AndroidAppLaunch
+import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
 import io.element.android.features.androidtoolbox.api.AndroidToolDefinition
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncherFactory
@@ -26,6 +27,8 @@ import io.element.android.features.androidtoolbox.api.OpenClawNodeBinding
 import io.element.android.features.androidtoolbox.api.OpenClawNodeBindingStore
 import io.element.android.features.androidtoolbox.impl.DefaultAndroidToolbox
 import io.element.android.features.androidtoolbox.impl.GoogleMapsToolModule
+import io.element.android.features.networkmonitor.api.NetworkMonitor
+import io.element.android.features.networkmonitor.api.NetworkStatus
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -64,6 +67,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Test
@@ -74,7 +78,7 @@ import java.util.Base64
 class AssistantNodeCoordinatorTest {
     @Test
     fun `settings pairing stores the binding on the strict targeted channel without publishing a catalog`() = runTest {
-        val fixture = Fixture(this)
+        val fixture = Fixture(this).apply { nodeEnabled = false }
         assertThat(fixture.status().pairing).isEqualTo(AssistantToolboxStatus.Pairing.Missing)
         val result = async { fixture.pair() }
         assertThat(result.await()).isEqualTo(AssistantNodePairing.Outcome.Paired)
@@ -89,6 +93,21 @@ class AssistantNodeCoordinatorTest {
         assertThat(fixture.status()).isEqualTo(AssistantToolboxStatus(AssistantToolboxStatus.Pairing.Saved))
         assertThat(fixture.coordinator.observeStatus(fixture.chat.copy(roomId = RoomId("!other:example.org"))).first().pairing)
             .isEqualTo(AssistantToolboxStatus.Pairing.Missing)
+    }
+
+    @Test
+    fun `Node off blocks both links even with a saved pairing and approved Toolbox actions`() = runTest {
+        val fixture = Fixture(this).apply {
+            nodeEnabled = false
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+        }
+        fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
+
+        assertThat(fixture.gateway.opened.isCompleted).isFalse()
+        assertThat(fixture.syncStarts).isEqualTo(0)
+        assertThat(fixture.status().pairing).isEqualTo(AssistantToolboxStatus.Pairing.Saved)
     }
 
     @Test
@@ -347,6 +366,97 @@ class AssistantNodeCoordinatorTest {
     }
 
     @Test
+    fun `profile link works without a call and a separate visible voice room can share the exact verified peer`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+            visible = false
+            chargerConfigured = true
+        }
+        val discovery = fixture.gateway.apply {
+            answerOpen = false
+            foregroundScopeProof = JsonPrimitive(true)
+            supportsProfileActions = true
+        }
+        val running = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { discovery.opened.await() }
+        val profile = fixture.nextGateway().apply {
+            requireRetirementOf = discovery
+            profileActionsProof = JsonPrimitive(true)
+        }
+        discovery.challenge()
+        withTimeout(5_000) { profile.catalogPublished.await() }
+        assertThat(discovery.connectAuth).isNull()
+        assertThat(profile.profileActionsRequested).isTrue()
+        assertThat(profile.announcedCommands).containsAtLeast(JsonPrimitive("device.status"), JsonPrimitive("maps.search"))
+        val chargerRead = JsonPrimitive(AndroidToolCapabilities.NETWORK_DEVICE_READ_V2)
+        assertThat(profile.announcedCommands).contains(chargerRead)
+        assertThat(profile.catalogCommands).doesNotContain(chargerRead)
+        assertThat(profile.invokeTool("charger-on-mobile", AndroidToolCapabilities.NETWORK_DEVICE_READ_V2, "{}")["error"]?.jsonObject?.get("code"))
+            .isEqualTo(JsonPrimitive("NODE_NOT_READY"))
+        assertThat(profile.readStatus("background-status")["ok"]).isEqualTo(JsonPrimitive(true))
+        val blocked = profile.invokeTool("no-visible-surface", "maps.search", """{"query":"Sample museum"}""")
+        assertThat(blocked.getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("DEVICE_INACTIVE"))
+        assertThat(fixture.actions).isEmpty()
+
+        fixture.appForeground.value = true
+        assertThat(profile.invokeTool("foreground-app", "maps.search", """{"query":"Sample museum"}""")["ok"]).isEqualTo(JsonPrimitive(true))
+        fixture.mapsEnabled = false
+        val revoked = profile.invokeTool("revoked-grant", "maps.search", """{"query":"Sample museum"}""")
+        assertThat(revoked.getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("NOT_AUTHORIZED"))
+        fixture.mapsEnabled = true
+        fixture.appForeground.value = false
+        fixture.visible = true
+        val voiceRoom = "!voice:example.org"
+        var rejected = false
+        withTimeout(500) {
+            fixture.coordinator.runAssistant(fixture.binding.sessionId, voiceRoom, onReadOnlyLink = { rejected = true }) { _, _ -> false }
+        }
+        assertThat(rejected).isTrue()
+        assertThat(profile.invokeTool("unmatched-peer", "maps.search", """{"query":"Sample museum"}""")
+            .getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("DEVICE_INACTIVE"))
+        val call = backgroundScope.launch {
+            fixture.coordinator.runAssistant(fixture.binding.sessionId, voiceRoom) { userId, deviceId ->
+                userId == fixture.binding.peerUserId && deviceId == fixture.binding.peerDeviceId
+            }
+        }
+        runCurrent()
+        assertThat(profile.invokeTool("visible-call", "maps.search", """{"query":"Sample museum"}""")["ok"]).isEqualTo(JsonPrimitive(true))
+        call.cancelAndJoin()
+        assertThat(profile.readStatus("after-call")["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(profile.invokeTool("old-voice-window", "maps.search", """{"query":"Sample museum"}""")
+            .getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("DEVICE_INACTIVE"))
+        assertThat(profile.openCount).isEqualTo(1)
+        assertThat(fixture.actions).hasSize(2)
+        running.cancelAndJoin()
+    }
+
+    @Test
+    fun `requested profile authority requires confirmation from the pinned gateway`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+        }
+        val discovery = fixture.gateway.apply {
+            answerOpen = false
+            foregroundScopeProof = JsonPrimitive(true)
+            supportsProfileActions = true
+        }
+        val running = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(5_000) { discovery.opened.await() }
+        val profile = fixture.nextGateway().apply { profileActionsProof = JsonPrimitive("true") }
+        discovery.challenge()
+        withTimeout(5_000) { running.join() }
+        assertThat(profile.profileActionsRequested).isTrue()
+        assertThat(profile.connectAuth).isNull()
+        assertThat(profile.catalogPublished.isCompleted).isFalse()
+    }
+
+    @Test
     fun `independent link ends when the saved peer can no longer be verified`() = runTest {
         val fixture = Fixture(this)
         fixture.bindingSaved = true
@@ -399,11 +509,129 @@ class AssistantNodeCoordinatorTest {
     }
 
     @Test
+    fun `a second service waits for the cancelled reader to finish closing before opening`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+        }
+        val first = fixture.gateway.apply { blockClose = true }
+        val oldService = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(500) { first.catalogPublished.await() }
+
+        oldService.cancel()
+        withTimeout(500) { first.closeRequested.await() }
+        val replacement = fixture.nextGateway().apply { requireRetirementOf = first }
+        val newService = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        runCurrent()
+        assertThat(replacement.opened.isCompleted).isFalse()
+        assertThat(newService.isActive).isTrue()
+
+        first.allowClose.complete(Unit)
+        withTimeout(500) { replacement.catalogPublished.await() }
+        assertThat(first.closed).isTrue()
+        assertThat(replacement.connectNodeId).isEqualTo(first.connectNodeId)
+        newService.cancelAndJoin()
+    }
+
+    @Test
+    fun `reenabling the same Node resends a lost close before opening against the gateway`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+        }
+        val oldGatewayLink = fixture.gateway.apply { blockClose = true }
+        val oldService = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(500) { oldGatewayLink.catalogPublished.await() }
+
+        oldService.cancel()
+        withTimeout(4_000) { oldService.join() }
+        assertThat(oldGatewayLink.closeRequested.isCompleted).isTrue()
+        assertThat(oldGatewayLink.closed).isFalse()
+
+        val replacement = fixture.nextGateway().apply { requireRetirementOf = oldGatewayLink }
+        val newService = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(500) { replacement.catalogPublished.await() }
+        assertThat(oldGatewayLink.closed).isTrue()
+        assertThat(replacement.connectNodeId).isEqualTo(oldGatewayLink.connectNodeId)
+        newService.cancelAndJoin()
+    }
+
+    @Test
+    fun `a missing heartbeat reply reconnects the same paired Node while Matrix sync is running`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+        }
+        val first = fixture.gateway.apply { supportsHeartbeat = true }
+        val service = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(500) { first.catalogPublished.await() }
+        runCurrent()
+        assertThat(first.heartbeats).containsExactly(JsonPrimitive(0))
+        advanceTimeBy(25_000)
+        runCurrent()
+        assertThat(first.heartbeats).containsExactly(JsonPrimitive(0), JsonPrimitive(1)).inOrder()
+        assertThat(first.isActive).isTrue()
+
+        val replacement = fixture.nextGateway().apply { supportsHeartbeat = true }
+        first.answerHeartbeat = false
+        advanceTimeBy(50_000)
+        runCurrent()
+        assertThat(first.closed).isTrue()
+        assertThat(replacement.opened.isCompleted).isFalse()
+        withTimeout(3_000) { replacement.catalogPublished.await() }
+        runCurrent()
+        assertThat(replacement.connectNodeId).isEqualTo(first.connectNodeId)
+        assertThat(replacement.heartbeats).containsExactly(JsonPrimitive(0))
+        service.cancelAndJoin()
+    }
+
+    @Test
+    fun `the first background handshake timeout retries even while Matrix sync is running`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+        }
+        val original = fixture.gateway.apply { answerOpen = false }
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        withTimeout(500) { original.opened.await() }
+        val replacement = fixture.nextGateway().apply {
+            requireRetirementOf = original
+            expiresAtMs = testScheduler.currentTime + 150_000L
+        }
+
+        advanceTimeBy(90_000)
+        runCurrent()
+        assertThat(fixture.status().lastFailure).isEqualTo(AssistantToolboxStatus.Failure.TimedOut)
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+        assertThat(replacement.opened.isCompleted).isFalse()
+        assertThat(original.connectAuth).isNull()
+
+        withTimeout(3_000) { replacement.catalogPublished.await() }
+        assertThat(replacement.peer).isEqualTo(original.peer)
+        assertThat(replacement.connectAuth?.keys).containsExactly("deviceToken")
+        assertThat(fixture.syncStarts).isEqualTo(2)
+        reading.cancelAndJoin()
+    }
+
+    @Test
     fun `stop binding revocation and lost verification prevent retry after a transport failure`() = runTest {
         val withdraw = listOf<(Fixture) -> Unit>(
             { },
             { it.bindingSaved = false },
             { it.current = false },
+            { it.nodeEnabled = false },
         )
         for ((index, revoke) in withdraw.withIndex()) {
             val fixture = Fixture(this).apply {
@@ -472,7 +700,7 @@ class AssistantNodeCoordinatorTest {
     }
 
     @Test
-    fun `repeated transient sync startup failure has two delayed retries`() = runTest {
+    fun `backoff keeps retrying at the ceiling and resets after a stable usable link`() = runTest {
         val fixture = Fixture(this).apply {
             bindingSaved = true
             deviceToken = "saved-device-token"
@@ -482,13 +710,62 @@ class AssistantNodeCoordinatorTest {
             fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
         }
         runCurrent()
-        assertThat(fixture.syncStarts).isEqualTo(1)
-        advanceTimeBy(2_001)
-        assertThat(fixture.syncStarts).isEqualTo(2)
-        withTimeout(5_500) { reading.join() }
-        assertThat(fixture.syncStarts).isEqualTo(3)
+        for ((index, pauseMs) in listOf(2_000L, 5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L).withIndex()) {
+            advanceTimeBy(pauseMs - 1)
+            assertThat(fixture.syncStarts).isEqualTo(index + 1)
+            advanceTimeBy(1)
+            runCurrent()
+            assertThat(fixture.syncStarts).isEqualTo(index + 2)
+        }
         assertThat(fixture.gateway.openCount).isEqualTo(0)
-        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isFalse()
+        assertThat(fixture.coordinator.observeStandalone(fixture.chat).first()).isTrue()
+
+        fixture.syncStartFailure = null
+        val connected = fixture.gateway.apply { expiresAtMs = testScheduler.currentTime + 120_000L }
+        withTimeout(60_001) { connected.catalogPublished.await() }
+        advanceTimeBy(30_000)
+        assertThat(fixture.status().connection).isEqualTo(AssistantToolboxStatus.Connection.Connected)
+
+        val replacement = fixture.nextGateway().apply { expiresAtMs = testScheduler.currentTime + 60_000L }
+        connected.disconnect(IOException("Synthetic network interruption"))
+        advanceTimeBy(1_999)
+        assertThat(replacement.opened.isCompleted).isFalse()
+        withTimeout(2_001) { replacement.catalogPublished.await() }
+        assertThat(replacement.connectNodeId).isEqualTo(connected.connectNodeId)
+        reading.cancelAndJoin()
+    }
+
+    @Test
+    fun `standalone start and reconnect wait for available unblocked Android networking`() = runTest {
+        val fixture = Fixture(this).apply {
+            bindingSaved = true
+            deviceToken = "saved-device-token"
+            networkStatus.value = NetworkStatus.Disconnected
+            networkBlocked.value = true
+        }
+        val reading = backgroundScope.launch {
+            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        }
+        advanceTimeBy(120_000)
+        fixture.networkStatus.value = NetworkStatus.Connected
+        advanceTimeBy(120_000)
+        assertThat(fixture.syncStarts).isEqualTo(0)
+        val original = fixture.gateway.apply { expiresAtMs = testScheduler.currentTime + 60_000L }
+        fixture.networkBlocked.value = false
+        withTimeout(500) { original.catalogPublished.await() }
+
+        val replacement = fixture.nextGateway()
+        fixture.networkStatus.value = NetworkStatus.Disconnected
+        original.disconnect(IOException("Synthetic network interruption"))
+        advanceTimeBy(120_000)
+        assertThat(fixture.syncStarts).isEqualTo(1)
+        assertThat(replacement.opened.isCompleted).isFalse()
+        replacement.expiresAtMs = testScheduler.currentTime + 60_000L
+        fixture.networkStatus.value = NetworkStatus.Connected
+        withTimeout(500) { replacement.catalogPublished.await() }
+        assertThat(replacement.peer).isEqualTo(original.peer)
+        assertThat(replacement.connectNodeId).isEqualTo(original.connectNodeId)
+        reading.cancelAndJoin()
     }
 
     @Test
@@ -571,6 +848,67 @@ class AssistantNodeCoordinatorTest {
         assertThat(replacement.readStatus("new-read")["ok"]).isEqualTo(JsonPrimitive(true))
         assertThat(fixture.deviceStatusReads).isEqualTo(121)
         reading.cancelAndJoin()
+    }
+
+    @Test
+    fun `missing a catalog acknowledgement recovers the same profile link without replaying any tools`() = runTest {
+        for (initialCatalog in listOf(true, false)) {
+            val fixture = Fixture(this).apply {
+                bindingSaved = true
+                deviceToken = "saved-device-token"
+                visible = false
+            }
+            val discovery = fixture.gateway.apply {
+                answerOpen = false
+                foregroundScopeProof = JsonPrimitive(true)
+                supportsProfileActions = true
+            }
+            val running = backgroundScope.launch {
+                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            }
+            withTimeout(5_000) { discovery.opened.await() }
+            val original = fixture.nextGateway().apply {
+                requireRetirementOf = discovery
+                profileActionsProof = JsonPrimitive(true)
+                catalogUpdateWithoutAck = if (initialCatalog) 1 else 2
+                expiresAtMs = testScheduler.currentTime + 60_000L
+            }
+            discovery.challenge()
+            withTimeout(5_000) { original.catalogPublished.await() }
+            if (!initialCatalog) {
+                assertThat(original.readStatus("before-refresh")["ok"]).isEqualTo(JsonPrimitive(true))
+                fixture.mapsEnabled = false
+            }
+            withTimeout(5_000) { original.unacknowledgedCatalog.await() }
+            val result = if (initialCatalog) {
+                original.readStatus("early-status")
+            } else {
+                assertThat(original.readStatus("during-refresh")["ok"]).isEqualTo(JsonPrimitive(true))
+                original.invokeTool("disabled-maps", "maps.search", """{"query":"Sample museum"}""")
+            }
+            assertThat(result.getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("NODE_NOT_READY"))
+            val readsBeforeRecovery = if (initialCatalog) 0 else 2
+            assertThat(fixture.deviceStatusReads).isEqualTo(readsBeforeRecovery)
+
+            val replacement = fixture.nextGateway().apply {
+                requireRetirementOf = original
+                profileActionsProof = JsonPrimitive(true)
+                expiresAtMs = testScheduler.currentTime + 60_000L
+            }
+            advanceTimeBy(29_000)
+            assertThat(original.closeRequested.isCompleted).isFalse()
+            assertThat(replacement.opened.isCompleted).isFalse()
+            withTimeout(6_000) { replacement.catalogPublished.await() }
+            assertThat(original.closed).isTrue()
+            assertThat(replacement.profileActionsRequested).isTrue()
+            assertThat(replacement.connectNodeId).isEqualTo(original.connectNodeId)
+            if (!initialCatalog) assertThat(replacement.catalogCommands).doesNotContain(JsonPrimitive("maps.search"))
+            assertThat(fixture.actions).isEmpty()
+            assertThat(fixture.deviceStatusReads).isEqualTo(readsBeforeRecovery)
+            assertThat(replacement.readStatus("after-recovery")["ok"]).isEqualTo(JsonPrimitive(true))
+            assertThat(fixture.deviceStatusReads).isEqualTo(readsBeforeRecovery + 1)
+            running.cancelAndJoin()
+        }
     }
 
     @Test
@@ -731,16 +1069,21 @@ class AssistantNodeCoordinatorTest {
         var deviceToken: String? = null
         var current = true
         var visible = true
+        val appForeground = MutableStateFlow(false)
         var mapsEnabled = true
         var locationEnabled = false
         var backgroundLocationEnabled = false
         var locationReads = 0
         var deviceStatusEnabled = false
         var deviceStatusReads = 0
+        var chargerConfigured = false
+        var nodeEnabled = true
         var syncStarts = 0
         val syncState = MutableStateFlow(SyncState.Running)
         val toolboxSyncRequest = ToolboxSyncRequest()
         var syncStartFailure: Throwable? = null
+        val networkStatus = MutableStateFlow(NetworkStatus.Connected)
+        val networkBlocked = MutableStateFlow(false)
         var elapsed = 0L
         var selectionReadsBeforeExpiry: Int? = null
         val actions = mutableListOf<AndroidAppLaunch>()
@@ -763,7 +1106,7 @@ class AssistantNodeCoordinatorTest {
             }
         }
         private val peers = mockk<AssistantNodePeerResolver> {
-            coEvery { resolve(binding.sessionId, binding.roomId, binding.peerDeviceId) } answers {
+            coEvery { resolve(binding.sessionId, binding.roomId, binding.peerDeviceId, any()) } answers {
                 selectionReadsBeforeExpiry?.let {
                     if (it == 0) {
                         elapsed = 60_000
@@ -784,7 +1127,11 @@ class AssistantNodeCoordinatorTest {
                         if (locationEnabled) addAll(listOf("location", "location.get"))
                         if (backgroundLocationEnabled) add("location.background")
                         if (deviceStatusEnabled) addAll(listOf("device", "device.status"))
+                        if (chargerConfigured) add(AndroidToolCapabilities.NETWORK)
                     },
+                    networkNodeEnabled = nodeEnabled,
+                    goEChargerSerials = if (chargerConfigured) setOf("000123") else emptySet(),
+                    approvedWifiAccessPoints = if (chargerConfigured) mapOf("sample-ap" to "Sample WLAN") else emptyMap(),
                 ) to binding
                 }
             }
@@ -824,7 +1171,7 @@ class AssistantNodeCoordinatorTest {
                     return AndroidToolResult.Success(buildJsonObject { put("status", "submitted") })
                 }
             }
-        }).apply { bind(this) { visible } }
+        }, mockk { every { isInForeground } returns appForeground }, mockk(relaxed = true)).apply { bind(this) { visible } }
 
         fun showReplacementSurface() = surface.bind(Any()) { visible }
 
@@ -845,7 +1192,7 @@ class AssistantNodeCoordinatorTest {
         }
         private val deviceStatus = object : AndroidToolModule {
             override val capability = "device"
-            override val definitions = listOf(AndroidToolDefinition("device.status", "Read device status", JsonObject(emptyMap())))
+            override val definitions = listOf(AndroidToolDefinition("device.status", "Read device status", JsonObject(emptyMap()), requiresForeground = false))
             override fun isAvailable(launcher: AndroidToolLauncher) = true
             override suspend fun execute(
                 command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>,
@@ -853,6 +1200,18 @@ class AssistantNodeCoordinatorTest {
                 deviceStatusReads++
                 return AndroidToolResult.Success(JsonObject(emptyMap()))
             }
+        }
+        private val chargerStatus = object : AndroidToolModule {
+            override val capability = AndroidToolCapabilities.NETWORK
+            override val definitions = listOf(AndroidToolDefinition(
+                AndroidToolCapabilities.NETWORK_DEVICE_READ_V2, "Read charger status", JsonObject(emptyMap()),
+                requiresForeground = false, enabledWithLegacyGroup = true,
+            ))
+            override fun isAvailable(launcher: AndroidToolLauncher) = true
+
+            override suspend fun execute(
+                command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>,
+            ): AndroidToolResult = error("Unadvertised charger command must never execute")
         }
 
         val coordinator = AssistantNodeCoordinator(
@@ -866,12 +1225,19 @@ class AssistantNodeCoordinatorTest {
             identities,
             tokens,
             store,
-            DefaultAndroidToolbox(setOf(GoogleMapsToolModule(), location, deviceStatus), scope.testCoroutineDispatchers()),
+            DefaultAndroidToolbox(setOf(GoogleMapsToolModule(), location, deviceStatus, chargerStatus), scope.testCoroutineDispatchers()),
             mockk { every { excludedStandardCatalogCommands(any()) } returns emptySet() },
             surface,
             mockk<AssistantNodeClock> { every { elapsedRealtimeMs() } answers { maxOf(scope.testScheduler.currentTime, elapsed) } },
-            mockk(),
+            mockk {
+                every { current() } returns null
+                every { observe() } returns mockk(relaxed = true)
+            },
             toolboxSyncRequest,
+            mockk<NetworkMonitor> {
+                every { connectivity } returns networkStatus
+                every { isNetworkBlocked } returns networkBlocked
+            },
         )
 
         suspend fun status() = coordinator.observeStatus(chat).first()
@@ -889,20 +1255,29 @@ class AssistantNodeCoordinatorTest {
         var connectAuth: JsonObject? = null
         var connectNodeId: JsonPrimitive? = null
         var foregroundScopeProof: JsonPrimitive? = null
+        var supportsProfileActions = false
+        var profileActionsProof: JsonPrimitive? = null
+        var profileActionsRequested = false
         var announcedCommands: JsonArray? = null
+        var catalogCommands = emptyList<JsonPrimitive>()
         var rejectConnect = false
         var operatorHello = false
         var skipSequence = false
         var answerOpen = true
+        var supportsHeartbeat = false
+        var answerHeartbeat = true
+        val heartbeats = mutableListOf<JsonPrimitive>()
         var openCount = 0
         var closed = false
         var blockClose = false
         var requireRetirementOf: Gateway? = null
         var resultAckToHold: String? = null
+        var catalogUpdateWithoutAck: Int? = null
         var expiresAtMs: Long? = 60_000L
         override val isActive: Boolean get() = !closed && !detached.isCompleted
         val opened = CompletableDeferred<Unit>()
         val catalogPublished = CompletableDeferred<Unit>()
+        val unacknowledgedCatalog = CompletableDeferred<Unit>()
         val result = CompletableDeferred<JsonObject>()
         private val replies = Channel<JsonObject>(Channel.UNLIMITED)
         private var heldResultRequest: JsonObject? = null
@@ -913,6 +1288,7 @@ class AssistantNodeCoordinatorTest {
         private val input = Channel<EncryptedDeviceMessage>(64)
         private var envelope: JsonObject? = null
         private var seq = 0L
+        private var catalogUpdates = 0
         override val messages: Flow<EncryptedDeviceMessage> = flow {
             subscribed.complete(Unit)
             try {
@@ -937,10 +1313,16 @@ class AssistantNodeCoordinatorTest {
             check(subscribed.isCompleted && eventType == MatrixNodeCarrier.EVENT_TYPE)
             val value = Json.parseToJsonElement(contentJson) as JsonObject
             when (value["kind"]) {
+                JsonPrimitive("heartbeat") -> {
+                    check(supportsHeartbeat && value["link_id"] == envelope?.get("link_id"))
+                    heartbeats.add(value.getValue("seq") as JsonPrimitive)
+                    if (answerHeartbeat) input.send(EncryptedDeviceMessage(MatrixNodeCarrier.EVENT_TYPE, contentJson))
+                }
                 JsonPrimitive("open") -> {
                     check(requireRetirementOf?.closed != false) { "The gateway still has the previous link." }
                     openCount++
-                    envelope = value
+                    profileActionsRequested = value["profile_actions"] == JsonPrimitive(true)
+                    envelope = JsonObject(value - "profile_actions")
                     opened.complete(Unit)
                     if (answerOpen) challenge()
                 }
@@ -982,7 +1364,12 @@ class AssistantNodeCoordinatorTest {
                         }
                         JsonPrimitive("node.pluginTools.update") -> {
                             check(connectAuth!!.containsKey("deviceToken"))
-                            ack(native, JsonObject(emptyMap()))
+                            catalogCommands = native["params"]!!.jsonObject.getValue("tools").jsonArray.map { it.jsonObject.getValue("command") as JsonPrimitive }
+                            if (++catalogUpdates == catalogUpdateWithoutAck) {
+                                unacknowledgedCatalog.complete(Unit)
+                            } else {
+                                ack(native, JsonObject(emptyMap()))
+                            }
                             catalogPublished.complete(Unit)
                         }
                         JsonPrimitive("node.invoke.result") -> {
@@ -1019,8 +1406,10 @@ class AssistantNodeCoordinatorTest {
             })
         }, recipient)
 
-        suspend fun readStatus(id: String): JsonObject {
-            invocation(id, "device.status", "{}")
+        suspend fun readStatus(id: String): JsonObject = invokeTool(id, "device.status", "{}")
+
+        suspend fun invokeTool(id: String, command: String, params: String): JsonObject {
+            invocation(id, command, params)
             return withTimeout(500) { replies.receive() }.also { check(it["id"] == JsonPrimitive(id)) }
         }
 
@@ -1036,6 +1425,9 @@ class AssistantNodeCoordinatorTest {
                 put("nonce", "sample-nonce")
                 put("ts", 1234)
                 foregroundScopeProof?.let { put("matrixForegroundCallsOnly", it) }
+                if (supportsProfileActions) put("matrixSupportsProfileActions", true)
+                if (supportsHeartbeat) put("matrixCarrierHeartbeat", true)
+                profileActionsProof?.let { put("matrixProfileActions", it) }
             })
         })
 

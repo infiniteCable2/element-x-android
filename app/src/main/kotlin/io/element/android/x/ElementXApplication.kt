@@ -22,6 +22,7 @@ import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.di.DependencyInjectionGraphOwner
 import io.element.android.libraries.matrix.api.SdkMetadata
 import io.element.android.libraries.workmanager.api.di.MetroWorkerFactory
+import io.element.android.x.assistant.AssistantNodeServiceStartup
 import io.element.android.x.call.ElementCallActivityHostDelegate
 import io.element.android.x.di.AppBindings
 import io.element.android.x.di.AppGraph
@@ -49,6 +50,7 @@ class ElementXApplication private constructor(
 
     @Inject lateinit var sdkMetadata: SdkMetadata
     @Inject lateinit var appUpdater: AppUpdater
+    @Inject lateinit var assistantNodeServiceStartup: AssistantNodeServiceStartup
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate() {
@@ -66,6 +68,7 @@ class ElementXApplication private constructor(
         elementCallActivityHost.bind { bindings<AppBindings>().nativeCallScreenHost() }
         logApplicationInfo(this, sdkMetadata.sdkGitSha)
         appUpdater.checkInBackground()
+        assistantNodeServiceStartup.startObserving()
 
         // Disable the strict offset check for anchored draggable components, as it can cause issues with bottom sheets.
         // Remove once https://issuetracker.google.com/issues/477038695 is fixed.

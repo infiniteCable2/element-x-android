@@ -77,6 +77,25 @@ class AssistantAudioRouteTest {
     }
 
     @Test
+    fun `leaves routing to the call while a newly available hands-free device is being selected`() = runTest {
+        backgroundScope.launch { controller.followAssistantAudioRoute(roomId) }
+        val handsFree = CallAudioDevice(3, CallAudioDeviceType.BLUETOOTH, "Example hands-free device")
+        val connectingHandsFree = snapshot.copy(audioDevices = persistentListOf(handsFree, earpiece, speaker))
+
+        state.value = connectingHandsFree
+        runCurrent()
+        verify(exactly = 0) { controller.selectAudioDevice(any()) }
+
+        state.value = connectingHandsFree.copy(selectedAudioDevice = handsFree)
+        runCurrent()
+        verify(exactly = 0) { controller.selectAudioDevice(any()) }
+
+        state.value = snapshot
+        runCurrent()
+        verify(exactly = 1) { controller.selectAudioDevice(speaker) }
+    }
+
+    @Test
     fun `does not reroute another call or a call with no speaker`() = runTest {
         backgroundScope.launch { controller.followAssistantAudioRoute(roomId) }
         state.value = snapshot.copy(callData = snapshot.callData.copy(roomId = RoomId("!other:example.org")))

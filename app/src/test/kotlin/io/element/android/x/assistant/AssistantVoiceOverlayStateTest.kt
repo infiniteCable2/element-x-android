@@ -11,6 +11,27 @@ import org.junit.Test
 
 class AssistantVoiceOverlayStateTest {
     @Test
+    fun `ending a call dismisses the session rather than showing the old call panel`() {
+        val live = AssistantVoiceOverlayState.Presentation(
+            attemptId = "call",
+            voice = AssistantVoiceState(AssistantVoicePhase.Connected),
+            panels = AssistantOverlayPanels(controlsOpen = true, textOpen = true),
+        )
+        assertThat(live.surface(lockscreen = false)).isEqualTo(AssistantOverlaySurface.Dot)
+        assertThat(live.surface(lockscreen = true)).isEqualTo(AssistantOverlaySurface.LockscreenPanel)
+        assertThat(live.copy(panels = null).surface(lockscreen = false)).isEqualTo(AssistantOverlaySurface.Preparing)
+
+        val ended = live.copy(voice = AssistantVoiceState(AssistantVoicePhase.Ended))
+        assertThat(ended.surface(lockscreen = false)).isEqualTo(AssistantOverlaySurface.Hidden)
+        assertThat(ended.surface(lockscreen = true)).isEqualTo(AssistantOverlaySurface.Hidden)
+        assertThat(ended.copy(panels = null).surface(lockscreen = false)).isEqualTo(AssistantOverlaySurface.Hidden)
+        assertThat(live.copy(voice = AssistantVoiceState(AssistantVoicePhase.Failed)).surface(lockscreen = false))
+            .isEqualTo(AssistantOverlaySurface.StatusCard)
+        assertThat(live.copy(voice = AssistantVoiceState(AssistantVoicePhase.NoSpeech)).surface(lockscreen = false))
+            .isEqualTo(AssistantOverlaySurface.StatusCard)
+    }
+
+    @Test
     fun `a quick redial starts connecting immediately and discards late state and captions from the previous attempt`() {
         val overlay = AssistantVoiceOverlayState()
         val caption = AssistantVoiceCaption(1, AssistantVoiceCaption.Role.User, "Sample request")

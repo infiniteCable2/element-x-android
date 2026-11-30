@@ -21,6 +21,17 @@ class MatrixNodeCarrierTest {
     private val frame = Json.parseToJsonElement("""{"type":"event","event":"connect.challenge","payload":{"nonce":"sample","ts":42}}""") as JsonObject
 
     @Test
+    fun `only an explicitly requested open carries the profile action scope`() {
+        val expanded = carrier()
+        val open = Json.parseToJsonElement(expanded.open(profileActions = true)) as JsonObject
+        assertThat(open["profile_actions"]).isEqualTo(JsonPrimitive(true))
+        assertThat(expanded.frame(frame)).isEqualTo(envelope("frame", 0))
+        assertThat(expanded.close()).isEqualTo(envelope("close"))
+        val legacy = Json.parseToJsonElement(carrier().open()) as JsonObject
+        assertThat(legacy["profile_actions"]).isNull()
+    }
+
+    @Test
     fun `open once native frames unchanged independent sequence and close`() {
         val carrier = carrier()
         assertThrows(IllegalStateException::class.java) { carrier.frame(frame) }
@@ -33,6 +44,23 @@ class MatrixNodeCarrierTest {
         assertThat(carrier.close()).isEqualTo(envelope("close"))
         assertThat(carrier.close()).isNull()
         assertThat(carrier.receive(envelope("frame", 1))).isEqualTo(MatrixNodeCarrier.Incoming.Ignored)
+    }
+
+    @Test
+    fun `heartbeat replies stay on their own sequence and require a sent probe on this link`() {
+        val carrier = carrier()
+        carrier.open()
+        assertThrows(IllegalStateException::class.java) { carrier.heartbeat(0) }
+        carrier.receive(envelope("frame", 0))
+        val probe = """{"version":1,"room_id":"$room","link_id":"$link","kind":"heartbeat","seq":0}"""
+        assertThat(carrier.receive(probe)).isEqualTo(MatrixNodeCarrier.Incoming.Ignored)
+        assertThat(carrier.heartbeat(0)).isEqualTo(probe)
+        assertThat(carrier.receive(probe.replace(link, "00000000-0000-4000-8000-000000000002")))
+            .isEqualTo(MatrixNodeCarrier.Incoming.Ignored)
+        assertThat(carrier.receive(probe)).isEqualTo(MatrixNodeCarrier.Incoming.Heartbeat(0))
+        assertThat(carrier.receive(probe.replace("\"seq\":0", "\"seq\":1"))).isEqualTo(MatrixNodeCarrier.Incoming.Ignored)
+        assertThat(carrier.frame(frame)).isEqualTo(envelope("frame", 0))
+        assertThat((carrier.receive(envelope("frame", 1)) as MatrixNodeCarrier.Incoming.Frame).value).isEqualTo(frame)
     }
 
     @Test

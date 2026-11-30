@@ -54,15 +54,37 @@ class AssistantVoiceStateTest {
         val account = SessionId("@caller:example.org")
         val room = ChatRoomId("!assistant:example.org")
         val chat = AssistantChat(account, room, confirmedAssistantUserId = "@assistant:example.org", confirmedAssistantDeviceId = "REMOTE")
-        val connecting = AssistantVoiceOverlayState.Presentation("attempt", sessionId = account, roomId = room)
+        val connecting = AssistantVoiceOverlayState.Presentation(
+            "attempt", sessionId = account, roomId = room,
+            confirmedAssistantUserId = chat.confirmedAssistantUserId, confirmedAssistantDeviceId = chat.confirmedAssistantDeviceId,
+        )
         val ready = connecting.copy(voice = AssistantVoiceState(AssistantVoicePhase.Muted, activity = activity))
         assertThat(assistantConnection(chat, "attempt", connecting)).isEqualTo(Connection.Connecting)
+        assertThat(assistantConnection(chat, "attempt", ready.copy(voice = ready.voice.copy(openingAudioPending = true))))
+            .isEqualTo(Connection.Connecting)
         assertThat(assistantConnection(chat, "attempt", ready)).isEqualTo(Connection.Connected)
-        assertThat(assistantConnection(chat, null, ready)).isEqualTo(Connection.NoConversation)
-        assertThat(assistantConnection(chat, "redial", ready)).isEqualTo(Connection.NoConversation)
-        assertThat(assistantConnection(chat.copy(roomId = ChatRoomId("!other:example.org")), "attempt", ready)).isEqualTo(Connection.NoConversation)
-        assertThat(assistantConnection(chat.copy(sessionId = SessionId("@other:example.org")), "attempt", ready)).isEqualTo(Connection.NoConversation)
+        assertThat(assistantConnection(chat, null, ready)).isEqualTo(Connection.Confirmed)
+        assertThat(assistantConnection(chat, "redial", ready)).isEqualTo(Connection.Confirmed)
+        assertThat(assistantConnection(chat.copy(roomId = ChatRoomId("!other:example.org")), "attempt", ready)).isEqualTo(Connection.Confirmed)
+        assertThat(assistantConnection(chat.copy(sessionId = SessionId("@other:example.org")), "attempt", ready)).isEqualTo(Connection.Confirmed)
+        assertThat(assistantConnection(chat.copy(confirmedAssistantDeviceId = "REPLACEMENT"), "attempt", ready)).isEqualTo(Connection.Confirmed)
         assertThat(assistantConnection(chat.copy(confirmedAssistantDeviceId = null), "attempt", ready)).isEqualTo(Connection.Disconnected)
+    }
+
+    @Test
+    fun `an ongoing call requires the same authorized assistant and respects revocation on the lockscreen`() {
+        val target = AssistantChat(
+            SessionId("@caller:example.org"), ChatRoomId("!assistant:example.org"), voiceEnabled = true,
+            wakeWordWhileLocked = true, confirmedAssistantUserId = "@assistant:example.org", confirmedAssistantDeviceId = "REMOTE",
+        )
+        assertThat(target.allowsAssistantConversation(target, restricted = true)).isTrue()
+        assertThat(target.allowsAssistantConversation(target.copy(toolboxEnabled = false), restricted = false)).isTrue()
+        assertThat(target.allowsAssistantConversation(target.copy(voiceEnabled = false), restricted = false)).isFalse()
+        assertThat(target.allowsAssistantConversation(target.copy(confirmedAssistantDeviceId = "REPLACEMENT"), restricted = false)).isFalse()
+        assertThat(target.allowsAssistantConversation(target.copy(confirmedAssistantUserId = "@other:example.org"), restricted = false)).isFalse()
+        assertThat(target.allowsAssistantConversation(target.copy(wakeWordWhileLocked = false), restricted = true)).isFalse()
+        assertThat(target.allowsAssistantConversation(target.copy(wakeWordWhileLocked = false), restricted = false)).isTrue()
+        assertThat(target.allowsAssistantConversation(null, restricted = false)).isFalse()
     }
 
     @Test

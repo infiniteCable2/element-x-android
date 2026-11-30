@@ -9,6 +9,10 @@ import io.element.android.features.androidtoolbox.api.AndroidToolResult.Reason
 import io.element.android.features.androidtoolbox.api.ChargerStopConfirmation
 import io.element.android.features.androidtoolbox.impl.GoEChargerNetwork.LocalRequest
 import io.openclaw.devices.network.plugin.goe.GoEChargeOperations
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -43,14 +47,41 @@ class GoEDeviceActionsTest {
     @Test
     fun `a revoked window or WiFi grant after approval prevents the write`() = runTest {
         var visible = true
+        var approvalsReleased = 0
         val request = Requests(status(car = 2), status(car = 2))
-        val outcome = stopVerifiedCharger("000123", { ChargerStopConfirmation.Approved { visible } }, { true }) { action, authorized ->
+        val outcome = stopVerifiedCharger(
+            "000123", { ChargerStopConfirmation.Approved(release = { approvalsReleased++ }) { visible } }, { true },
+        ) { action, authorized ->
             request.execute(action, authorized).also {
                 if (request.actions.size == 2) visible = false
             }
         }
         assertThat((outcome as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_CONFIRMATION_EXPIRED)
         assertThat(request.actions).containsExactly(LocalRequest.StopStatus, LocalRequest.StopStatus)
+        assertThat(approvalsReleased).isEqualTo(1)
+    }
+
+    @Test
+    fun `cancelling the invocation releases the local approval while checking the charger`() = runTest {
+        val checking = CompletableDeferred<Unit>()
+        var approvalsReleased = 0
+        var requests = 0
+        val stop = async {
+            stopVerifiedCharger(
+                "000123", { ChargerStopConfirmation.Approved(release = { approvalsReleased++ }) { true } }, { true },
+            ) { action, _ ->
+                assertThat(action).isEqualTo(LocalRequest.StopStatus)
+                if (++requests == 2) {
+                    checking.complete(Unit)
+                    awaitCancellation()
+                }
+                status(car = 2)
+            }
+        }
+        checking.await()
+        stop.cancelAndJoin()
+        assertThat(requests).isEqualTo(2)
+        assertThat(approvalsReleased).isEqualTo(1)
     }
 
     @Test

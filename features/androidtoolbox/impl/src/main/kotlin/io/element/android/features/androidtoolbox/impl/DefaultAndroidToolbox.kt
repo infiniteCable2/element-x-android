@@ -55,7 +55,7 @@ class DefaultAndroidToolbox(
             fun interactive() = when {
                 standalone -> StandaloneAndroidToolLauncher.allowsRead(command)
                 module.capability == AndroidToolCapabilities.LOCATION && launcher.requiresBackgroundLocationPermission -> true
-                else -> !definition.requiresForeground || launcher.isInteractive()
+                else -> (!definition.requiresForeground && launcher.permitsBackgroundActions) || launcher.isInteractive()
             }
             val initialGrants = grants()
             if (!allowed(initialGrants)) {
@@ -69,7 +69,7 @@ class DefaultAndroidToolbox(
             }
             if (!interactive()) {
                 return@withContext if (standalone) StandaloneAndroidToolLauncher.unavailable() else AndroidToolResult.Failure(
-                    AndroidToolResult.Reason.DEVICE_INACTIVE, "The assistant must be visible and the phone available.",
+                    AndroidToolResult.Reason.DEVICE_INACTIVE, "Unlock the phone and open Element or the assistant to perform this action.",
                 )
             }
             suspend fun liveGrants() = grants().takeIf { allowed(it) && hasLocationGrant(module.capability, launcher, it) && interactive() }.orEmpty()

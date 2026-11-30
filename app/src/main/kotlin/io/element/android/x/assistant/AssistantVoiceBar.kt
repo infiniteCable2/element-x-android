@@ -79,6 +79,52 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.x.R
 
+internal val assistantExpandedPanelCornerRadius = 28.dp
+internal val assistantCompactPanelCornerRadius = 16.dp
+
+@Composable
+internal fun AssistantVoiceStatusCard(
+    state: AssistantVoiceState,
+    lockscreen: Boolean,
+    transparency: Int,
+    onOpenChat: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.widthIn(max = 400.dp).fillMaxWidth(),
+        color = ElementTheme.colors.bgCanvasDefault.copy(alpha = 1f - transparency.coerceIn(0, 60) / 100f),
+        shape = RoundedCornerShape(assistantExpandedPanelCornerRadius),
+        shadowElevation = 6.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = state.assistantName?.takeUnless { lockscreen } ?: stringResource(R.string.screen_assistant_chat_title),
+                style = ElementTheme.typography.fontBodyMdMedium,
+            )
+            Text(
+                text = stringResource(state.phase.label()),
+                color = ElementTheme.colors.textSecondary,
+                style = ElementTheme.typography.fontBodySmRegular,
+            )
+            if (!lockscreen && state.phase == AssistantVoicePhase.OpenChat) {
+                TextButton(text = stringResource(R.string.screen_assistant_chat_open), onClick = onOpenChat)
+            }
+        }
+    }
+}
+
+@PreviewsDayNight
+@Composable
+private fun AssistantVoiceStatusCardPreview() = ElementPreview {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AssistantVoiceStatusCard(AssistantVoiceState(AssistantVoicePhase.Failed), lockscreen = false, transparency = 0, onOpenChat = {})
+        AssistantVoiceStatusCard(AssistantVoiceState(AssistantVoicePhase.OpenChat), lockscreen = false, transparency = 0, onOpenChat = {})
+    }
+}
+
 @Composable
 internal fun AssistantVoiceBar(
     state: AssistantVoiceState,
@@ -86,7 +132,6 @@ internal fun AssistantVoiceBar(
     onMute: () -> Unit,
     onHangUp: () -> Unit,
     onHide: () -> Unit,
-    onOpenChat: () -> Unit,
     transparency: Int = 0,
     compact: Boolean = false,
     onExpand: () -> Unit = {},
@@ -98,7 +143,6 @@ internal fun AssistantVoiceBar(
     audioOutputEnabled: Boolean? = null,
     onToggleAudioOutput: (() -> Unit)? = null,
     spokenCaptionSequence: Long? = null,
-    confirmation: (@Composable () -> Unit)? = null,
     toolboxReadOnly: Boolean = false,
     transcriptOnly: Boolean = false,
     transcriptOpen: Boolean = true,
@@ -136,7 +180,7 @@ internal fun AssistantVoiceBar(
     } else {
         rememberUpdatedState(1f)
     }
-    val radius = if (compact) 16.dp else 28.dp
+    val radius = if (compact) assistantCompactPanelCornerRadius else assistantExpandedPanelCornerRadius
     val title = state.assistantName?.takeUnless { lockscreen } ?: stringResource(R.string.screen_assistant_chat_title)
     val scroll = rememberLazyListState()
     var following by remember(scroll) { mutableStateOf(true) }
@@ -173,7 +217,6 @@ internal fun AssistantVoiceBar(
                 audioOutputEnabled = audioOutputEnabled,
                 onToggleAudioOutput = onToggleAudioOutput,
             )
-            if (!lockscreen && callActive) confirmation?.invoke()
             if (toolboxReadOnly && callActive) {
                 Text(
                     text = stringResource(R.string.screen_assistant_toolbox_read_only_call),
@@ -201,12 +244,6 @@ internal fun AssistantVoiceBar(
                         modifier = Modifier.align(Alignment.End).padding(horizontal = 8.dp),
                     )
                 }
-            } else if (!compact && !lockscreen && phase == AssistantVoicePhase.OpenChat) {
-                TextButton(
-                    text = stringResource(R.string.screen_assistant_chat_open),
-                    onClick = onOpenChat,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
             }
         }
     }
@@ -482,7 +519,7 @@ internal class AssistantVoicePreviewStates : PreviewParameterProvider<AssistantV
 @PreviewsDayNight
 @Composable
 private fun AssistantVoicePreview(@PreviewParameter(AssistantVoicePreviewStates::class) state: AssistantVoiceState) = ElementPreview {
-    AssistantVoiceBar(state, captions = emptyList(), onMute = {}, onHangUp = {}, onHide = {}, onOpenChat = {})
+    AssistantVoiceBar(state, captions = emptyList(), onMute = {}, onHangUp = {}, onHide = {})
 }
 
 @PreviewsDayNight
@@ -497,7 +534,6 @@ private fun AssistantVoiceTranscriptPreview() = ElementPreview {
         onMute = {},
         onHangUp = {},
         onHide = {},
-        onOpenChat = {},
         audioOutputEnabled = true,
         onToggleAudioOutput = {},
     )
@@ -512,7 +548,6 @@ private fun AssistantCompactVoicePreview() = ElementPreview {
         onMute = {},
         onHangUp = {},
         onHide = {},
-        onOpenChat = {},
         compact = true,
         transparency = 35,
         audioOutputEnabled = false,
@@ -544,5 +579,5 @@ internal class AssistantActivityPreviewStates : PreviewParameterProvider<Assista
 @PreviewsDayNight
 @Composable
 private fun AssistantActivityPreview(@PreviewParameter(AssistantActivityPreviewStates::class) state: AssistantVoiceState) = ElementPreview {
-    AssistantVoiceBar(state, captions = emptyList(), onMute = {}, onHangUp = {}, onHide = {}, onOpenChat = {})
+    AssistantVoiceBar(state, captions = emptyList(), onMute = {}, onHangUp = {}, onHide = {})
 }

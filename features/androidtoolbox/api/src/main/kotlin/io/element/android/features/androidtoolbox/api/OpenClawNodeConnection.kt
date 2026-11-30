@@ -33,6 +33,7 @@ class OpenClawNodeConnection(
     private val elapsedRealtimeMs: () -> Long,
     private val onPaired: suspend () -> Unit,
     private val renewReadLink: Boolean = false,
+    private val configuredNetworkCommands: suspend () -> Set<String> = { emptySet() },
 ) {
     enum class Phase { AwaitingChallenge, Authenticating, PublishingTools, Ready, Closed }
 
@@ -58,7 +59,8 @@ class OpenClawNodeConnection(
 
     /** Read under the same lock that serializes incoming frames and catalog updates. */
     val acceptsInvocations: Boolean
-        get() = !initialSetup && mutablePhase.value == Phase.Ready && pendingCatalog == null && readLinkDrainStartedAt == null
+        get() = !initialSetup && mutablePhase.value == Phase.Ready && readLinkDrainStartedAt == null &&
+            (pendingCatalog?.let { update -> acknowledgedTools.any { it in update.tools } } ?: true)
 
     /** Read links stop accepting new work before capacity runs out and retire after all tracked replies are acknowledged. */
     fun canRenewReadLink(): Boolean = readLinkDrainStartedAt != null && pending.isEmpty() && mutablePhase.value == Phase.Ready
@@ -71,12 +73,13 @@ class OpenClawNodeConnection(
                 "node.invoke.request" -> {
                     val phase = mutablePhase.value
                     check(!initialSetup && (phase == Phase.Ready || phase == Phase.PublishingTools)) { "The node has not authenticated." }
-                    val catalogReady = phase == Phase.Ready && pendingCatalog == null
+                    val payload = frame["payload"] as? JsonObject ?: fail()
+                    val catalogReady = catalogAllows(payload.text("command"))
                     val draining = readLinkDrainStartedAt != null
                     val trackResult = catalogReady && !draining
                     check(deadline != null) { "The original invocation deadline is unavailable." }
                     val tools = checkNotNull(nodeTools)
-                    val result = tools.invoke(frame["payload"] as? JsonObject ?: fail(), deadline, catalogReady, readLinkDraining = draining) ?: fail()
+                    val result = tools.invoke(payload, deadline, catalogReady, readLinkDraining = draining) ?: fail()
                     // Temporary failures must neither stall catalogue publication nor keep a draining link alive.
                     request("node.invoke.result", result, trackResponse = trackResult, authorize = tools::authorizeReply)
                     if (trackResult && renewReadLink && tools.shouldRenewReadLink()) readLinkDrainStartedAt = elapsedRealtimeMs()
@@ -101,7 +104,7 @@ class OpenClawNodeConnection(
 
     /** The verified link owner serializes this with receive, including each invoke and result. */
     suspend fun refreshNetworkTool() {
-        if (initialSetup || mutablePhase.value != Phase.Ready) return
+        if (initialSetup) return
         readLinkDrainStartedAt?.let { started ->
             if (pending.isNotEmpty() && elapsedRealtimeMs() - started >= ACK_TIMEOUT_MS) throw ReadLinkDrainTimedOut()
             return
@@ -110,6 +113,7 @@ class OpenClawNodeConnection(
             if (elapsedRealtimeMs() - update.sentAtMs >= ACK_TIMEOUT_MS) throw CatalogUpdateTimedOut()
             return
         }
+        if (mutablePhase.value != Phase.Ready) return
         val current = checkNotNull(nodeTools).catalog().getValue("tools") as JsonArray
         if (renewReadLink) {
             if (current.any { toolCommand(it) !in declaredCommands }) throw NetworkToolRequiresReconnect()
@@ -126,6 +130,13 @@ class OpenClawNodeConnection(
     private fun toolCommand(entry: JsonElement) = (entry as? JsonObject)?.text("command")
 
     private fun isNetworkTool(entry: JsonElement) = toolCommand(entry) in NETWORK_COMMANDS
+
+    private fun catalogAllows(command: String?): Boolean {
+        if (mutablePhase.value != Phase.Ready) return false
+        val update = pendingCatalog ?: return command !in NETWORK_COMMANDS || acknowledgedTools.any { toolCommand(it) == command }
+        // A refresh fences changed tools without interrupting commands the gateway already acknowledged.
+        return acknowledgedTools.any { toolCommand(it) == command && it in update.tools }
+    }
 
     private suspend fun connect(challenge: JsonObject) {
         check(mutablePhase.value == Phase.AwaitingChallenge) { "Unexpected native challenge." }
@@ -154,7 +165,8 @@ class OpenClawNodeConnection(
         nodeTools = adapter
         val catalog = adapter.catalog()
         val commands = (catalog["tools"] as JsonArray).map { (it as JsonObject).text("command") ?: fail() }
-        declaredCommands = if (initialSetup) emptySet() else commands.toSet()
+        // Reserve configured LAN commands on a profile link, while publishing only tools usable on the current network.
+        declaredCommands = if (initialSetup) emptySet() else commands.toSet() + configuredNetworkCommands().intersect(NETWORK_COMMANDS)
         checkCurrent()
         request("connect", buildJsonObject {
             put("minProtocol", 4)
@@ -169,7 +181,7 @@ class OpenClawNodeConnection(
             })
             put("role", "node")
             put("scopes", JsonArray(emptyList()))
-            put("commands", JsonArray(commands.map(::JsonPrimitive)))
+            put("commands", JsonArray(declaredCommands.map(::JsonPrimitive)))
             put("auth", buildJsonObject { put(if (initialSetup) "bootstrapToken" else "deviceToken", token) })
             put("device", buildJsonObject {
                 put("id", proof.id)

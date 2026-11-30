@@ -24,7 +24,9 @@ internal enum class AssistantTalkStatus(
     val signal: AssistantVoiceSignal,
     @StringRes val compactLabel: Int = label,
 ) {
+    PreparingInput(R.string.screen_assistant_voice_connecting, AssistantVoiceSignal.Connecting),
     Ready(R.string.screen_assistant_voice_ready, AssistantVoiceSignal.Ready),
+    RepeatSpeech(R.string.screen_assistant_repeat_speech, AssistantVoiceSignal.Ready, R.string.screen_assistant_repeat_speech_compact),
     Receiving(R.string.screen_assistant_input_receiving, AssistantVoiceSignal.Input, R.string.screen_assistant_compact_receiving),
     CheckingSpeech(R.string.screen_assistant_input_candidate, AssistantVoiceSignal.Input, R.string.screen_assistant_compact_candidate),
     UserSpeaking(R.string.screen_assistant_voice_speaking, AssistantVoiceSignal.Input),
@@ -43,6 +45,9 @@ internal enum class AssistantTalkStatus(
 }
 
 internal fun AssistantVoiceState.talkStatus(): AssistantTalkStatus? {
+    if (openingAudioPending && phase.isOngoing && !muted && phase != AssistantVoicePhase.Muted) {
+        return if (localOpeningMicrophoneReady) AssistantTalkStatus.Ready else AssistantTalkStatus.PreparingInput
+    }
     if (phase != AssistantVoicePhase.Connected && phase != AssistantVoicePhase.Muted) return null
     val talk = activity?.takeIf { it.connection == TalkActivity.Connection.READY } ?: return null
     val micMuted = muted || phase == AssistantVoicePhase.Muted
@@ -64,6 +69,7 @@ internal fun AssistantVoiceState.talkStatus(): AssistantTalkStatus? {
         }
         talk.output.state == TalkActivity.OutputState.PREPARING -> AssistantTalkStatus.PreparingAudio
         micMuted -> null
+        repeatOpeningSpeech && isWaitingForSpeech -> AssistantTalkStatus.RepeatSpeech
         talk.input.phase == TalkActivity.InputPhase.RECEIVING -> AssistantTalkStatus.Receiving
         talk.input.phase == TalkActivity.InputPhase.LISTENING && talk.input.available -> AssistantTalkStatus.Ready
         // Submitted is a transport milestone. A new listening state can supersede it.

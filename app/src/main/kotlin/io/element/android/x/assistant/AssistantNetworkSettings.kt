@@ -51,7 +51,6 @@ internal fun AssistantNetworkSettings(
     openAndroidAppPermissions: () -> Unit,
     openAndroidLocationSettings: () -> Unit,
     onBack: () -> Unit,
-    onStandaloneChanged: (AssistantChat, Boolean) -> Unit,
     selectNodeRoom: () -> Unit,
 ) {
     val prefs = app.preferencesStore()
@@ -150,12 +149,12 @@ internal fun AssistantNetworkSettings(
                 val nodes = app.assistantNodeCoordinator()
                 var showPairing by rememberSaveable { mutableStateOf(false) }
                 val pairing by remember { nodes.observeStatus(chat) }.collectAsState(initial = AssistantToolboxStatus())
-                val standalone by remember { nodes.observeStandalone(chat) }.collectAsState(initial = false)
-                AssistantToolboxConnectionSettings(pairing, standalone, { onStandaloneChanged(chat, it) }) { showPairing = true }
+                AssistantToolboxConnectionSettings(pairing, nodeEnabled = chat.networkNodeEnabled) { showPairing = true }
                 if (showPairing) AssistantNodePairingDialog(chat, nodes, onDismiss = { showPairing = false })
             }
             NetworkSettingsMenu(
-                canConfigure = supported && chat != null,
+                canConfigure = chat != null,
+                canConfigurePlugin = supported && chat != null,
                 enabled = chat?.networkNodeEnabled == true,
                 status = status,
                 pluginEnabled = pluginEnabled,
@@ -281,6 +280,7 @@ private fun NetworkPermissionDetails(
 @Composable
 private fun NetworkSettingsMenu(
     canConfigure: Boolean,
+    canConfigurePlugin: Boolean,
     enabled: Boolean,
     @StringRes status: Int,
     pluginEnabled: Boolean,
@@ -291,22 +291,28 @@ private fun NetworkSettingsMenu(
 ) {
     PreferenceSwitch(
         title = stringResource(R.string.screen_network_settings_switch),
-        subtitle = stringResource(status),
+        subtitle = stringResource(
+            if (canConfigure) R.string.screen_network_settings_switch_description
+            else R.string.screen_assistant_settings_tools_require_chat,
+        ),
         isChecked = enabled,
         enabled = canConfigure,
         onCheckedChange = onEnabledChange,
     )
     ListItem(
-        enabled = canConfigure,
+        enabled = canConfigurePlugin,
         onClick = openCharger,
         supportingContent = {
-            Text(
-                if (chargerCount == 0) stringResource(R.string.screen_network_settings_no_device)
-                else stringResource(R.string.screen_network_settings_devices_configured, chargerCount),
-            )
+            Column {
+                Text(
+                    if (chargerCount == 0) stringResource(R.string.screen_network_settings_no_device)
+                    else stringResource(R.string.screen_network_settings_devices_configured, chargerCount),
+                )
+                if (pluginEnabled || status == R.string.screen_network_settings_unsupported) Text(stringResource(status))
+            }
         },
         trailingContent = ListItemContent.Custom({
-            Switch(checked = pluginEnabled, enabled = canConfigure, onCheckedChange = onPluginEnabledChange)
+            Switch(checked = pluginEnabled, enabled = canConfigurePlugin, onCheckedChange = onPluginEnabledChange)
         }),
     ) { Text(stringResource(R.string.screen_network_settings_go_e)) }
 }
@@ -347,7 +353,7 @@ private fun GoEChargerSettings(saved: Set<String>, onSave: (String, Boolean) -> 
 @Composable
 private fun NetworkSettingsPreview() = ElementPreview {
     Column {
-        NetworkSettingsMenu(true, true, R.string.screen_network_settings_waiting_for_wifi, true, 1, {}, {}, {})
+        NetworkSettingsMenu(true, true, true, R.string.screen_network_settings_waiting_for_wifi, true, 1, {}, {}, {})
     }
 }
 

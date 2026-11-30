@@ -114,7 +114,7 @@ class RoomListPresenterTest {
             loadingState = MutableStateFlow(RoomList.LoadingState.Loaded(2)),
         )
         val client = FakeMatrixClient(roomListService = FakeRoomListService(createRoomListLambda = { roomList }))
-        val readyNode = RoomConnectionStatus(node = Connection.Connected, assistant = Connection.NoConversation)
+        val readyNode = RoomConnectionStatus(node = Connection.Connected, assistant = Connection.Confirmed)
         val connected = readyNode.copy(assistant = Connection.Connected)
         val statuses = MutableStateFlow(mapOf(selected to readyNode))
         val presenter = createRoomListPresenter(

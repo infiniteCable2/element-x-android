@@ -31,6 +31,7 @@ class MapsNavigationStatusToolModule(private val status: MapsNavigationStatus) :
                 put("additionalProperties", false)
                 put("properties", buildJsonObject {})
             },
+            requiresForeground = false,
             enabledWithLegacyGroup = true,
         ),
     )
@@ -76,7 +77,7 @@ class MapsNavigationStatusToolModule(private val status: MapsNavigationStatus) :
             }
         }
         return AndroidToolResult.Success(payload) {
-            capability in grants() && launcher.isInteractive() && status.snapshot().revision == revision
+            capability in grants() && launcher.isAppAvailable(MAPS_PACKAGE) && status.snapshot().revision == revision
         }
     }
 }

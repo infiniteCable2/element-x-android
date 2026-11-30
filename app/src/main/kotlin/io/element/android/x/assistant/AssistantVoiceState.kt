@@ -10,6 +10,7 @@ import io.element.android.call.api.ElementCallSnapshot
 import io.element.android.call.api.rtc.MatrixRtcConnectionState
 import io.element.android.call.api.rtc.MatrixRtcFrameEncryptionState
 import io.element.android.call.api.rtc.MatrixRtcTileKind
+import io.element.android.features.callnative.impl.AssistantOpeningAudioResult
 import io.element.android.features.callnative.impl.AssistantVoiceAudioOutput
 import io.element.android.features.callnative.impl.AssistantVoicePeer
 import io.element.android.features.callnative.impl.AssistantVoicePresentation
@@ -43,9 +44,13 @@ internal data class AssistantVoiceState(
     val inputOutcome: TalkInputOutcome? = null,
     val assistantName: String? = null,
     val audioOutput: AssistantVoiceAudioOutput? = null,
+    val localOpeningMicrophoneReady: Boolean = false,
+    val openingAudioPending: Boolean = false,
+    val repeatOpeningSpeech: Boolean = false,
 ) {
     val isReadyForSpeech: Boolean
-        get() = phase == AssistantVoicePhase.Connected && activity?.connection == TalkActivity.Connection.READY && activity.input.available
+        get() = !openingAudioPending && phase == AssistantVoicePhase.Connected &&
+            activity?.connection == TalkActivity.Connection.READY && activity.input.available
 
     val isProcessingSpeech: Boolean
         get() {
@@ -61,6 +66,28 @@ internal data class AssistantVoiceState(
             return isReadyForSpeech && talk.input.phase in waitingInputPhases && !isProcessingSpeech &&
                 talk.output.state in inactiveOutputStates
         }
+}
+
+internal enum class AssistantSpeechPrompt {
+    None,
+    Opening,
+    Repeat,
+    Live;
+
+    fun next(voice: AssistantVoiceState, openingResult: AssistantOpeningAudioResult?): AssistantSpeechPrompt = when (this) {
+        None -> when {
+            voice.localOpeningMicrophoneReady -> Opening
+            voice.isReadyForSpeech -> Live
+            else -> None
+        }
+        Opening -> when {
+            !voice.isReadyForSpeech -> Opening
+            openingResult == AssistantOpeningAudioResult.LiveOnly && voice.isWaitingForSpeech -> Repeat
+            else -> Live
+        }
+        Repeat -> if (voice.activity?.input?.phase == TalkActivity.InputPhase.SPEECH || voice.isProcessingSpeech) Live else Repeat
+        Live -> Live
+    }
 }
 
 private val waitingInputPhases = setOf(TalkActivity.InputPhase.LISTENING, TalkActivity.InputPhase.RECEIVING, TalkActivity.InputPhase.CANDIDATE)

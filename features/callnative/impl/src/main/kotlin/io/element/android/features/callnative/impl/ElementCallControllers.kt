@@ -83,7 +83,13 @@ interface ElementCallControllers {
     fun setLockscreenAssistantCall(sessionId: SessionId?)
 
     /** Scope the native RTC presentation marker to one Assistant Voice call. */
-    fun beginAssistantVoice(sessionId: SessionId, roomId: RoomId, peerId: UserId, peerDeviceId: String? = null): AssistantVoiceAttempt?
+    fun beginAssistantVoice(
+        sessionId: SessionId,
+        roomId: RoomId,
+        peerId: UserId,
+        peerDeviceId: String? = null,
+        requestOpeningAudio: Boolean = false,
+    ): AssistantVoiceAttempt?
 
     /**
      * The controller of whichever session currently has a call, or null when none does.
@@ -164,9 +170,15 @@ class DefaultElementCallControllers(
         lockscreenAssistantSession.value = sessionId
     }
 
-    override fun beginAssistantVoice(sessionId: SessionId, roomId: RoomId, peerId: UserId, peerDeviceId: String?): AssistantVoiceAttempt? {
+    override fun beginAssistantVoice(
+        sessionId: SessionId,
+        roomId: RoomId,
+        peerId: UserId,
+        peerDeviceId: String?,
+        requestOpeningAudio: Boolean,
+    ): AssistantVoiceAttempt? {
         val session = stacks.value[sessionId] ?: return null
-        return session.stateEvents.begin(roomId.value, peerId.value, peerDeviceId) { peer, content ->
+        return session.stateEvents.begin(roomId.value, peerId.value, peerDeviceId, requestOpeningAudio) { peer, content ->
             val delivery = session.backend.sendToDeviceMessage(
                 listOf(FfiToDeviceRecipient(peer.userId, peer.deviceId)),
                 ASSISTANT_MEDIA_EVENT_TYPE,

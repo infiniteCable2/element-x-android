@@ -17,6 +17,7 @@ import org.matrix.rtc.FfiToDeviceDelivery
 import org.matrix.rtc.FfiToDeviceMessageIn
 import org.matrix.rtc.FfiToDeviceRecipient
 import org.matrix.rustcomponents.sdk.Client
+import org.matrix.rustcomponents.sdk.ShieldState
 import org.matrix.rustcomponents.sdk.ToDeviceMessage
 import org.matrix.rustcomponents.sdk.ToDeviceMessageListener
 
@@ -25,18 +26,22 @@ import org.matrix.rustcomponents.sdk.ToDeviceMessageListener
  * encryption info; the SDK drops what it could not decrypt. Unbounded: a dropped media key is a
  * participant nobody can hear.
  */
-internal fun Client.toDeviceMessages(eventTypes: List<String>, dispatchers: CoroutineDispatchers): Flow<FfiToDeviceMessageIn> = mxCallbackFlow {
+internal fun Client.toDeviceMessages(eventTypes: List<String>, dispatchers: CoroutineDispatchers): Flow<SdkRtcToDeviceMessage> = mxCallbackFlow {
     subscribeToCustomToDeviceMessages(
         eventTypes,
         object : ToDeviceMessageListener {
             override fun onMessage(message: ToDeviceMessage) {
-                trySend(message.toFfi())
+                trySend(message.toRtcDelivery())
             }
         },
     )
 }
     .buffer(Channel.UNLIMITED)
     .flowOn(dispatchers.io)
+
+internal data class SdkRtcToDeviceMessage(val event: FfiToDeviceMessageIn, val senderVerified: Boolean)
+
+internal fun ToDeviceMessage.toRtcDelivery() = SdkRtcToDeviceMessage(toFfi(), encryptionInfo?.shieldState == ShieldState.None)
 
 /** The claimed sender is unauthenticated; an encrypted message's attested one is what counts. */
 internal fun ToDeviceMessage.toFfi() = FfiToDeviceMessageIn(

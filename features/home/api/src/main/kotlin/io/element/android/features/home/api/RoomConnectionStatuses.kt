@@ -13,7 +13,7 @@ data class RoomConnectionStatus(
     val node: Connection? = null,
     val assistant: Connection? = null,
 ) {
-    enum class Connection { Connected, Connecting, Disconnected, NoConversation }
+    enum class Connection { Connected, Connecting, Disconnected, Confirmed }
 }
 
 fun interface RoomConnectionStatuses {

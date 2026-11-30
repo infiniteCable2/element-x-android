@@ -5,5 +5,5 @@
     <string name="a11y_roomlist_connection_connected">%1$s connected</string>
     <string name="a11y_roomlist_connection_connecting">%1$s connecting</string>
     <string name="a11y_roomlist_connection_disconnected">%1$s disconnected</string>
-    <string name="a11y_roomlist_connection_no_conversation">%1$s has no active conversation</string>
+    <string name="a11y_roomlist_connection_confirmed">%1$s is confirmed for this chat</string>
 </resources>

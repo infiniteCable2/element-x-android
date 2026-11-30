@@ -21,10 +21,11 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.element.android.call.api.ElementCallConnection
 import io.element.android.call.api.ElementCallController
-import io.element.android.call.api.ElementCallData
 import io.element.android.call.api.rtc.id.RoomId
 import io.element.android.features.call.api.CurrentCall
 import io.element.android.features.call.api.CurrentCallService
+import io.element.android.features.callnative.impl.AssistantOpeningAudioResult
+import io.element.android.features.callnative.impl.AssistantOpeningAudioSender
 import io.element.android.features.callnative.impl.AssistantVoiceAttempt
 import io.element.android.features.callnative.impl.ElementCallControllers
 import io.element.android.features.lockscreen.api.LockScreenService
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,6 +81,7 @@ class AssistantVoiceController(
     internal val presentation = overlay.presentation
     internal val transparency = preferences.getAssistantOverlayTransparencyFlow()
     internal val voiceOptions = preferences.getAssistantVoiceOptionsFlow()
+    internal val microphoneDiagnostics = AssistantMicrophoneDiagnostics(context)
     internal val assistantChat = preferences.getAndroidAssistantChatFlow()
     internal val dotPosition = AssistantDotPosition()
     internal val appLockState = lockScreen.lockState
@@ -116,13 +119,16 @@ class AssistantVoiceController(
                 // A previous call can still be releasing its MatrixRTC controller after hang-up.
                 callLifecycle.withLock {
                     if (activeAttempt.value != attemptId) return@withLock
+                    val diagnostic = microphoneDiagnostics.begin(prepared.fromWakeWord)
                     try {
                         val options = voiceOptions.first().overlay
                         overlay.update(attemptId) { it.copy(panels = AssistantOverlayPanels.start(options)) }
                         AssistantWakeWord.pauseCaptureForCall()
-                        start(attemptId, prepared.expectedChat, prepared.fromWakeWord)
+                        diagnostic?.mark("wake_word_capture_pause_complete")
+                        start(attemptId, prepared.expectedChat, prepared.fromWakeWord, diagnostic)
                     } finally {
                         AssistantCallNotification.hide(context)
+                        if (diagnostic != null) microphoneDiagnostics.save(diagnostic)
                     }
                 }
             } catch (error: CancellationException) {
@@ -222,7 +228,12 @@ class AssistantVoiceController(
 
     internal fun hasCallInProgress(): Boolean = activeAttempt.value != null || hasOtherCall()
 
-    private suspend fun start(attemptId: String, expectedChat: AssistantChat?, fromWakeWord: Boolean) {
+    private suspend fun start(
+        attemptId: String,
+        expectedChat: AssistantChat?,
+        fromWakeWord: Boolean,
+        diagnostic: AssistantMicrophoneDiagnosticAttempt?,
+    ) {
         val startedLocked = !isDeviceUnlocked()
         if (!isActiveAssistant() || startedLocked && expectedChat?.wakeWordWhileLocked != true) return update(attemptId, AssistantVoicePhase.Locked)
         val target = when (val selected = resolver.resolve()) {
@@ -271,22 +282,48 @@ class AssistantVoiceController(
         if (hasOtherCall()) return update(attemptId, AssistantVoicePhase.Busy)
 
         val roomId = RoomId(target.roomId.value)
-        val attempt = controllers.beginAssistantVoice(target.sessionId, target.roomId, peer.userId, target.confirmedAssistantDeviceId)
-            ?: return update(attemptId, AssistantVoicePhase.Failed)
+        // Keep the established muted-until-verified admission for lock-screen calls.
+        val audio = createAssistantCallAudio(roomId, allowOpeningCapture = !restricted)
+        val attempt = controllers.beginAssistantVoice(
+            sessionId = target.sessionId,
+            roomId = target.roomId,
+            peerId = peer.userId,
+            peerDeviceId = target.confirmedAssistantDeviceId,
+            requestOpeningAudio = audio.openingCapture != null,
+        ) ?: return update(attemptId, AssistantVoicePhase.Failed)
         voiceAttempt = attempt
         val assistantName = (peer.displayName?.takeIf(String::isNotBlank) ?: peer.userId.extractedDisplayName).takeUnless { restricted }
         overlay.update(attemptId) {
-            it.copy(voice = it.voice.copy(assistantName = assistantName), sessionId = target.sessionId, roomId = target.roomId)
+            it.copy(
+                voice = it.voice.copy(assistantName = assistantName), sessionId = target.sessionId, roomId = target.roomId,
+                confirmedAssistantUserId = target.confirmedAssistantUserId, confirmedAssistantDeviceId = target.confirmedAssistantDeviceId,
+            )
         }
-        val callData = ElementCallData(roomId = roomId, isAudioCall = true, isStartingCall = true)
+        val callData = audio.callData.withMicrophoneDiagnostic(diagnostic)
         controller = call
         controllerAttempt = attemptId
         controllers.setStartingFromAssistant(target.sessionId)
         if (restricted) controllers.setLockscreenAssistantCall(target.sessionId)
         var nodeJob: Job? = null
         var attemptActive = true
+        val authorizationJob = scope.launch(Dispatchers.Main.immediate) {
+            try {
+                assistantChat.first { !target.allowsAssistantConversation(it, restricted) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // An unreadable selection cannot authorize ongoing microphone access.
+            }
+            try {
+                if (activeAttempt.value == attemptId && call.state.value?.callData === callData) call.setMicrophoneMuted(true)
+            } finally {
+                hangUp(attemptId)
+            }
+        }
         try {
+            if (activeAttempt.value != attemptId) return
             if (!restricted) AssistantCallNotification.show(context, attemptId)
+            diagnostic?.mark(if (restricted) "start_locked" else "start_unlocked")
             call.startCall(callData)
             // The native controller publishes the submitted CallData instance in its snapshots.
             // Room IDs alone cannot identify a redial of the same chat.
@@ -308,6 +345,19 @@ class AssistantVoiceController(
             }
             call.setMicrophonePermissionGranted(true)
 
+            val openingResult = MutableStateFlow<AssistantOpeningAudioResult?>(
+                AssistantOpeningAudioResult.LiveOnly.takeIf { audio.openingCapture == null },
+            )
+            val openingAudioJob = audio.openingCapture?.let { capture ->
+                scope.launch(Dispatchers.Default) {
+                    val result = AssistantOpeningAudioSender.run(attempt, capture)
+                    if (result != AssistantOpeningAudioResult.Failed) {
+                        openingResult.value = result
+                    } else {
+                        withContext(Dispatchers.Main.immediate) { hangUp(attemptId, AssistantVoicePhase.Failed) }
+                    }
+                }
+            }
             val audioRouteJob = scope.launch(Dispatchers.Main.immediate) {
                 call.followAssistantAudioRoute(roomId)
             }
@@ -362,11 +412,16 @@ class AssistantVoiceController(
                     }
                 }
             }
-            var signalled = false
+            var speechPrompt = AssistantSpeechPrompt.None
             var microphoneReleased = !restricted
             try {
-                combine(call.state, attempt.presentation) { snapshot, presentation ->
-                    when {
+                combine(
+                    call.state,
+                    attempt.presentation,
+                    audio.openingMicrophoneReady ?: flowOf(false),
+                    openingResult,
+                ) { snapshot, presentation, localMicrophoneReady, result ->
+                    val voice = when {
                         snapshot == null -> AssistantVoiceState(AssistantVoicePhase.Ended)
                         snapshot.callData !== callData -> null
                         snapshot.connection is ElementCallConnection.Ended -> AssistantVoiceState(AssistantVoicePhase.Ended)
@@ -376,23 +431,33 @@ class AssistantVoiceController(
                             snapshot.toLockscreenVoiceState(presentation, lockedPeer.peerUserId, lockedPeer.peerDeviceId, microphoneReleased)
                         else -> snapshot.toVoiceState(presentation.readyPeers, presentation.talkStates, presentation.audioOutputs)
                     }
-                }.first {
+                    voice?.copy(
+                        localOpeningMicrophoneReady = localMicrophoneReady && result == null && !voice.muted && voice.phase.isOngoing,
+                        openingAudioPending = result == null,
+                    ) to result
+                }.first { (voice, result) ->
                     if (activeAttempt.value != attemptId) return@first true
-                    if (it == null) return@first false
-                    if (!microphoneReleased && it.phase in readyPhases) {
+                    if (voice == null) return@first false
+                    if (!microphoneReleased && voice.phase in readyPhases) {
                         microphoneReleased = true
+                        diagnostic?.mark("request_unmute_after_peer_ready")
                         call.setMicrophoneMuted(false)
                     }
-                    overlay.update(attemptId) { frame -> frame.copy(voice = it.copy(assistantName = assistantName)) }
-                    if (!signalled && it.isReadyForSpeech) {
-                        signalled = true
+                    val nextPrompt = speechPrompt.next(voice, result)
+                    overlay.update(attemptId) { frame ->
+                        frame.copy(voice = voice.copy(assistantName = assistantName, repeatOpeningSpeech = nextPrompt == AssistantSpeechPrompt.Repeat))
+                    }
+                    if (speechPrompt == AssistantSpeechPrompt.None && nextPrompt != AssistantSpeechPrompt.None) {
+                        diagnostic?.mark("request_ready_tone")
                         playReadyTone(attemptId)
                     }
-                    val ended = it.phase in terminalPhases
+                    speechPrompt = nextPrompt
+                    val ended = voice.phase in terminalPhases
                     if (ended && activeAttempt.value == attemptId) mutableAttempt.value = null
                     ended
                 }
             } finally {
+                openingAudioJob?.cancel()
                 audioRouteJob.cancel()
                 captionJob.cancel()
                 speechTimeoutJob.cancel()
@@ -400,6 +465,7 @@ class AssistantVoiceController(
             }
         } finally {
             attemptActive = false
+            authorizationJob.cancel()
             nodeJob?.cancel()
             audioToggleJob?.cancel()
             voiceAttempt = null
@@ -416,6 +482,7 @@ class AssistantVoiceController(
                     }
                 }
             }
+            diagnostic?.mark("call_finished")
             if (restricted) controllers.setLockscreenAssistantCall(null)
             controllers.setStartingFromAssistant(null)
             controller = null
@@ -458,6 +525,9 @@ class AssistantVoiceController(
         }
     }
 }
+
+internal fun AssistantChat.allowsAssistantConversation(selection: AssistantChat?, restricted: Boolean): Boolean =
+    selection != null && selection.voiceEnabled && hasSameConfirmedAssistantAs(selection) && (!restricted || selection.wakeWordWhileLocked)
 
 private val readyPhases = setOf(AssistantVoicePhase.Connected, AssistantVoicePhase.Muted)
 private val terminalPhases = setOf(AssistantVoicePhase.Ended, AssistantVoicePhase.NoSpeech, AssistantVoicePhase.Failed)

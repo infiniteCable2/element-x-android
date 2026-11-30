@@ -136,16 +136,20 @@ internal suspend fun stopVerifiedCharger(
         is ChargerStopConfirmation.Approved -> decision
     }
     suspend fun stillApproved() = approval.isCurrent() && authorized()
-    if (!stillApproved()) return goEFailure(Reason.GO_E_CONFIRMATION_EXPIRED)
-    val latest = request(GoEChargerNetwork.LocalRequest.StopStatus, ::stillApproved)
-    val latestState = (latest as? GoEJsonResult.Received)?.data?.let { GoEChargeOperations.stopState(deviceKey, it.primitiveFields()) }
-    if (latestState == StopState.ALREADY_STOPPED) return stopReply(deviceKey, "alreadyStopped")
-    if (latestState != StopState.CHARGING) return stopReply(deviceKey, "unconfirmed")
-    if (!stillApproved()) return goEFailure(Reason.GO_E_CONFIRMATION_EXPIRED)
-    request(GoEChargerNetwork.LocalRequest.Stop, ::stillApproved)
-    val checked = request(GoEChargerNetwork.LocalRequest.StopStatus, ::stillApproved)
-    val confirmed = (checked as? GoEJsonResult.Received)?.data?.let { GoEChargeOperations.confirmsStop(deviceKey, it.primitiveFields()) } == true
-    return stopReply(deviceKey, if (confirmed) "stopped" else "unconfirmed")
+    try {
+        if (!stillApproved()) return goEFailure(Reason.GO_E_CONFIRMATION_EXPIRED)
+        val latest = request(GoEChargerNetwork.LocalRequest.StopStatus, ::stillApproved)
+        val latestState = (latest as? GoEJsonResult.Received)?.data?.let { GoEChargeOperations.stopState(deviceKey, it.primitiveFields()) }
+        if (latestState == StopState.ALREADY_STOPPED) return stopReply(deviceKey, "alreadyStopped")
+        if (latestState != StopState.CHARGING) return stopReply(deviceKey, "unconfirmed")
+        if (!stillApproved()) return goEFailure(Reason.GO_E_CONFIRMATION_EXPIRED)
+        request(GoEChargerNetwork.LocalRequest.Stop, ::stillApproved)
+        val checked = request(GoEChargerNetwork.LocalRequest.StopStatus, ::stillApproved)
+        val confirmed = (checked as? GoEJsonResult.Received)?.data?.let { GoEChargeOperations.confirmsStop(deviceKey, it.primitiveFields()) } == true
+        return stopReply(deviceKey, if (confirmed) "stopped" else "unconfirmed")
+    } finally {
+        approval.release()
+    }
 }
 
 private fun stopReply(deviceKey: String, status: String) = AndroidToolResult.Success(buildJsonObject {

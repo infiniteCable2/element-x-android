@@ -10,7 +10,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
@@ -26,6 +25,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,8 +41,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect as PanelBounds
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -201,7 +201,7 @@ private class AssistantVoiceSession(
     private val panelPosition = AssistantOverlayPosition()
     private var showGeneration = 0L
     private var contentView: View? = null
-    private val touchablePanels = mutableMapOf<DotPart, Rect>()
+    private val touchablePanels = mutableMapOf<DotPart, AssistantTouchablePanel>()
 
     override fun onCreateContentView(): View = ComposeView(service).apply {
         contentView = this
@@ -215,21 +215,27 @@ private class AssistantVoiceSession(
             val transparency by controller.transparency.collectAsState(initial = 0)
             val voiceOptions by controller.voiceOptions.collectAsState(initial = AssistantVoiceOptions())
             val compact by controller.compact.collectAsState()
-            val chargerStop by controller.toolSurface.chargerStop.collectAsState()
+            val pendingChargerStop by controller.toolSurface.chargerStop.collectAsState()
+            val chargerStop = pendingChargerStop?.takeIf { it.notificationToken == null }
             val selection by controller.assistantChat.collectAsState(initial = null)
+            val surface = presentation.surface(lockscreenSurface)
             LaunchedEffect(attempt, compact, lockscreenSurface, state.phase) {
+                if (surface == AssistantOverlaySurface.Hidden) {
+                    val current = controller.presentation.value
+                    if (displayedAttempt == attempt && current.attemptId == attempt && current.voice.phase == state.phase) hide()
+                    return@LaunchedEffect
+                }
                 keepLockedWindowAwake(lockscreenSurface && state.phase.isOngoing)
-                if (state.phase == AssistantVoicePhase.Ended || state.phase == AssistantVoicePhase.NoSpeech ||
-                    (compact || lockscreenSurface) && !state.phase.isOngoing
-                ) {
+                if (state.phase == AssistantVoicePhase.NoSpeech || ((compact || lockscreenSurface) && !state.phase.isOngoing)) {
                     delay(1_400)
                     val current = controller.presentation.value
                     if (displayedAttempt == attempt && current.attemptId == attempt && current.voice.phase == state.phase) hide()
                 }
             }
+            if (surface == AssistantOverlaySurface.Hidden || surface == AssistantOverlaySurface.Preparing) return@setContent
             ElementTheme(applySystemBarsUpdate = false) {
-                val panels = presentation.panels
-                if (panels != null && !lockscreenSurface && state.phase.isOngoing) {
+                if (surface == AssistantOverlaySurface.Dot) {
+                    val panels = checkNotNull(presentation.panels)
                     val chat = selection?.takeIf { it.sessionId == presentation.sessionId && it.roomId == presentation.roomId }
                     key(attempt, chat) {
                         val avatar by produceState<Bitmap?>(null) {
@@ -261,7 +267,7 @@ private class AssistantVoiceSession(
                             )
                         }
                     }
-                } else {
+                } else if (surface == AssistantOverlaySurface.LockscreenPanel) {
                     AssistantOverlayPlacement(
                         position = panelPosition,
                         modifier = Modifier.fillMaxSize()
@@ -279,23 +285,37 @@ private class AssistantVoiceSession(
                                 onMove = move,
                                 maxTranscriptHeight = transcriptLimit,
                                 animateBand = shown,
-                                modifier = panelModifier.then(dotTouchBounds(DotPart.LegacyPanel, ::updateTouchablePanel)),
+                                modifier = panelModifier.then(dotTouchBounds(
+                                    DotPart.LockscreenPanel,
+                                    if (compact) assistantCompactPanelCornerRadius else assistantExpandedPanelCornerRadius,
+                                    ::updateTouchablePanel,
+                                )),
                                 onMute = { controller.toggleMute(attempt) },
                                 onHangUp = { controller.hangUp(attempt) },
                                 onHide = ::minimizeOrHide,
                                 onExpand = { if (displayedAttempt == attempt) controller.setCompact(false) },
-                                onOpenChat = { openChat(attempt) },
                                 audioOutputEnabled = state.audioOutput?.available,
                                 onToggleAudioOutput = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
                                 spokenCaptionSequence = presentation.spokenCaptionSequence,
                                 toolboxReadOnly = presentation.toolboxReadOnly,
-                                confirmation = {
-                                    chargerStop?.let { request ->
-                                        ChargerStopPrompt(request.deviceKey) { approved ->
-                                            controller.toolSurface.answerChargerStop(request, approved)
-                                        }
-                                    }
-                                },
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * voiceOptions.fontPercent / 100f)) {
+                            AssistantVoiceStatusCard(
+                                state = state,
+                                lockscreen = lockscreenSurface,
+                                transparency = transparency,
+                                onOpenChat = { openChat(attempt) },
+                                modifier = dotTouchBounds(DotPart.StatusCard, assistantExpandedPanelCornerRadius, ::updateTouchablePanel),
                             )
                         }
                     }
@@ -366,21 +386,11 @@ private class AssistantVoiceSession(
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.setEmpty()
-        if (!shown) return
-        touchablePanels.forEach { (part, bounds) ->
-            if (part == DotPart.Dot) {
-                val shape = Path().apply { addOval(RectF(bounds), Path.Direction.CW) }
-                val dot = Region().apply { setPath(shape, Region(bounds)) }
-                outInsets.touchableRegion.op(dot, Region.Op.UNION)
-            } else {
-                outInsets.touchableRegion.union(bounds)
-            }
-        }
+        outInsets.touchableRegion.setAssistantTouchablePanels(if (shown) touchablePanels.values else emptyList())
     }
 
     override fun onBackPressed() {
-        val pending = controller.toolSurface.chargerStop.value
+        val pending = controller.toolSurface.chargerStop.value?.takeIf { it.notificationToken == null }
         if (pending != null) controller.toolSurface.answerChargerStop(pending, approved = false) else minimizeOrHide()
     }
 
@@ -406,15 +416,9 @@ private class AssistantVoiceSession(
         super.onDestroy()
     }
 
-    private fun updateTouchablePanel(part: DotPart, bounds: PanelBounds?) {
-        val newBounds = bounds?.let { Rect(
-            floor(bounds.left).toInt(),
-            floor(bounds.top).toInt(),
-            ceil(bounds.right).toInt(),
-            ceil(bounds.bottom).toInt(),
-        ) }
-        if (touchablePanels[part] != newBounds) {
-            if (newBounds == null) touchablePanels.remove(part) else touchablePanels[part] = newBounds
+    private fun updateTouchablePanel(part: DotPart, panel: AssistantTouchablePanel?) {
+        if (touchablePanels[part] != panel) {
+            if (panel == null) touchablePanels.remove(part) else touchablePanels[part] = panel
             contentView?.postInvalidateOnAnimation()
         }
     }
@@ -470,6 +474,22 @@ private class AssistantVoiceSession(
             service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             hide()
         }
+    }
+}
+
+internal fun Region.setAssistantTouchablePanels(panels: Collection<AssistantTouchablePanel>) {
+    setEmpty()
+    if (panels.isEmpty()) return
+    val shape = Path()
+    val clip = Region()
+    val clipped = Region()
+    for ((bounds, cornerRadiusPx) in panels) {
+        clip.set(floor(bounds.left).toInt(), floor(bounds.top).toInt(), ceil(bounds.right).toInt(), ceil(bounds.bottom).toInt())
+        val radius = cornerRadiusPx.coerceAtMost(minOf(bounds.width, bounds.height) / 2)
+        shape.reset()
+        shape.addRoundRect(RectF(bounds.left, bounds.top, bounds.right, bounds.bottom), radius, radius, Path.Direction.CW)
+        clipped.setPath(shape, clip)
+        op(clipped, Region.Op.UNION)
     }
 }
 

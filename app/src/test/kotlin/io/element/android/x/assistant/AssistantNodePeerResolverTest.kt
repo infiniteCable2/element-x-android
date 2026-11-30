@@ -28,6 +28,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import java.io.IOException
 
 class AssistantNodePeerResolverTest {
     private val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!sample:example.org"), voiceEnabled = true)
@@ -94,6 +95,18 @@ class AssistantNodePeerResolverTest {
     private suspend fun resolve(device: String = "SAMPLEDEVICE") = resolver.resolve(chat.sessionId.value, chat.roomId.value, device)
 
     @Test
+    fun `only a transport failure during background identity lookup is eligible for retry`() = runTest {
+        val offline = IOException("Synthetic network interruption")
+        coEvery { encryption.getUserIdentity(peerId, fallbackToServer = true) } returns Result.failure(offline)
+        assertThat(resolve()).isNull()
+        val result = runCatching { resolver.resolve(chat.sessionId.value, chat.roomId.value, "SAMPLEDEVICE", propagateNetworkFailure = true) }
+        assertThat(result.exceptionOrNull()).isSameInstanceAs(offline)
+
+        coEvery { encryption.getUserIdentity(peerId, fallbackToServer = true) } returns Result.success(IdentityState.VerificationViolation)
+        assertThat(resolver.resolve(chat.sessionId.value, chat.roomId.value, "SAMPLEDEVICE", propagateNetworkFailure = true)).isNull()
+    }
+
+    @Test
     fun `only personally verified direct encrypted joined peer can be selected`() = runTest {
         assertThat(resolve()!!.second.peerUserId).isEqualTo(peerId.value)
         assertThat(resolve()!!.second.peerDeviceId).isEqualTo("SAMPLEDEVICE")
@@ -126,14 +139,20 @@ class AssistantNodePeerResolverTest {
     }
 
     @Test
-    fun `wildcard and invalid device IDs and disabled or different target cannot bind`() = runTest {
+    fun `wildcard and invalid device IDs and a missing or different target cannot bind`() = runTest {
         for (device in listOf("*", "", " ", "two devices", "a\nb", "a".repeat(256))) assertThat(resolve(device)).isNull()
-        selected.value = chat.copy(voiceEnabled = false)
-        assertThat(resolve()).isNull()
         selected.value = chat.copy(roomId = RoomId("!other:example.org"))
         assertThat(resolve()).isNull()
         selected.value = null
         assertThat(resolve()).isNull()
+    }
+
+    @Test
+    fun `the configured Node can still bind while assistant voice is disabled`() = runTest {
+        selected.value = chat.copy(voiceEnabled = false)
+        val resolved = checkNotNull(resolve())
+        assertThat(resolved.first).isEqualTo(selected.value)
+        assertThat(resolved.second.peerDeviceId).isEqualTo("SAMPLEDEVICE")
     }
 
     @Test
