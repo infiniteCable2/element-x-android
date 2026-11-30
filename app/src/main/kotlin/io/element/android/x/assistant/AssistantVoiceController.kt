@@ -284,9 +284,10 @@ class AssistantVoiceController(
         val roomId = RoomId(target.roomId.value)
         // Keep the established muted-until-verified admission for lock-screen calls.
         val audio = createAssistantCallAudio(roomId, allowOpeningCapture = !restricted)
+        val callData = audio.callData.withMicrophoneDiagnostic(diagnostic)
         val attempt = controllers.beginAssistantVoice(
             sessionId = target.sessionId,
-            roomId = target.roomId,
+            callData = callData,
             peerId = peer.userId,
             peerDeviceId = target.confirmedAssistantDeviceId,
             requestOpeningAudio = audio.openingCapture != null,
@@ -299,7 +300,6 @@ class AssistantVoiceController(
                 confirmedAssistantUserId = target.confirmedAssistantUserId, confirmedAssistantDeviceId = target.confirmedAssistantDeviceId,
             )
         }
-        val callData = audio.callData.withMicrophoneDiagnostic(diagnostic)
         controller = call
         controllerAttempt = attemptId
         controllers.setStartingFromAssistant(target.sessionId)
@@ -357,9 +357,6 @@ class AssistantVoiceController(
                         withContext(Dispatchers.Main.immediate) { hangUp(attemptId, AssistantVoicePhase.Failed) }
                     }
                 }
-            }
-            val audioRouteJob = scope.launch(Dispatchers.Main.immediate) {
-                call.followAssistantAudioRoute(roomId)
             }
             val captionJob = scope.launch(Dispatchers.Main.immediate) {
                 if (!restricted) attempt.transcript.collect { transcript ->
@@ -458,7 +455,6 @@ class AssistantVoiceController(
                 }
             } finally {
                 openingAudioJob?.cancel()
-                audioRouteJob.cancel()
                 captionJob.cancel()
                 speechTimeoutJob.cancel()
                 lockscreenGuard?.cancel()

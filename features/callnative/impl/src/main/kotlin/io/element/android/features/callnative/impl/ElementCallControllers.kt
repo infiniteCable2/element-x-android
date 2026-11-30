@@ -12,14 +12,17 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import io.element.android.call.api.ElementCallController
+import io.element.android.call.api.ElementCallData
 import io.element.android.call.api.ElementCallNotificationConfig
 import io.element.android.call.api.ElementCallOptions
 import io.element.android.call.api.ElementCallRoomContext
 import io.element.android.call.api.ElementCallRoomContextProvider
+import io.element.android.call.api.audio.CallAudioDeviceController
 import io.element.android.call.api.rtc.MatrixRtcLogLevel
 import io.element.android.call.api.rtc.MatrixRtcLoggingConfiguration
 import io.element.android.call.api.rtc.id.RoomId as CallRoomId
 import io.element.android.call.impl.ElementCallStack
+import io.element.android.call.impl.audio.DefaultCallAudioDeviceController
 import io.element.android.call.ui.ElementCallActivity
 import io.element.android.features.call.api.CurrentCallTracker
 import io.element.android.features.call.api.RingingCallTracker
@@ -29,7 +32,6 @@ import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.MatrixClientProvider
-import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.tracing.LogLevel
@@ -82,10 +84,10 @@ interface ElementCallControllers {
     /** Redact the native call notification and suppress the full call screen for a lock-screen assistant call. */
     fun setLockscreenAssistantCall(sessionId: SessionId?)
 
-    /** Scope the native RTC presentation marker to one Assistant Voice call. */
+    /** Scope the native RTC presentation and audio preference to this Assistant Voice call. */
     fun beginAssistantVoice(
         sessionId: SessionId,
-        roomId: RoomId,
+        callData: ElementCallData,
         peerId: UserId,
         peerDeviceId: String? = null,
         requestOpeningAudio: Boolean = false,
@@ -139,9 +141,12 @@ class DefaultElementCallControllers(
             Timber.w("NativeCall: no client for $sessionId, cannot start a call")
             return@withLock null
         }
-        val stateEvents = AssistantRtcStateEvents(client.sessionId.value)
+        val stateEvents = AssistantRtcStateEvents(
+            userId = client.sessionId.value,
+            activeCallData = { stacks.value[sessionId]?.stack?.controller?.state?.value?.callData },
+        )
         val backend = backendFactory.create(client, stateEvents)
-        build(client, backend).also { stack ->
+        build(client, backend, stateEvents).also { stack ->
             val sessionStack = SessionCallStack(stack, stateEvents, backend)
             stacks.update { it + (sessionId to sessionStack) }
             client.sessionCoroutineScope.launch { stack.controller.followConnectivity(client.syncService.isOnline) }
@@ -172,13 +177,19 @@ class DefaultElementCallControllers(
 
     override fun beginAssistantVoice(
         sessionId: SessionId,
-        roomId: RoomId,
+        callData: ElementCallData,
         peerId: UserId,
         peerDeviceId: String?,
         requestOpeningAudio: Boolean,
     ): AssistantVoiceAttempt? {
         val session = stacks.value[sessionId] ?: return null
-        return session.stateEvents.begin(roomId.value, peerId.value, peerDeviceId, requestOpeningAudio) { peer, content ->
+        return session.stateEvents.begin(
+            roomId = callData.roomId.value,
+            peerId = peerId.value,
+            peerDeviceId = peerDeviceId,
+            requestOpeningAudio = requestOpeningAudio,
+            callData = callData,
+        ) { peer, content ->
             val delivery = session.backend.sendToDeviceMessage(
                 listOf(FfiToDeviceRecipient(peer.userId, peer.deviceId)),
                 ASSISTANT_MEDIA_EVENT_TYPE,
@@ -194,9 +205,16 @@ class DefaultElementCallControllers(
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun build(client: MatrixClient, backend: MatrixBackend): ElementCallStack {
+    private suspend fun build(client: MatrixClient, backend: MatrixBackend, stateEvents: AssistantRtcStateEvents): ElementCallStack {
         val provider = ElementXRoomContextProvider(client)
+        val defaultAudio = DefaultCallAudioDeviceController(context)
         return ElementCallStack.Builder(context, backend)
+            .audioDeviceController(object : CallAudioDeviceController by defaultAudio {
+                override fun start(preferLoudspeaker: Boolean) {
+                    val callData = stacks.value[client.sessionId]?.stack?.controller?.state?.value?.callData
+                    defaultAudio.start(preferLoudspeaker || stateEvents.ownsCall(callData))
+                }
+            })
             .lifecycleListener(
                 ElementXCallLifecycleListener(
                     sessionId = client.sessionId,

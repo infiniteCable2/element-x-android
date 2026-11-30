@@ -11,8 +11,8 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.matrix.rtc.FfiToDeviceRecipient
 import org.matrix.rustcomponents.sdk.ShieldState
-import org.matrix.rustcomponents.sdk.TimelineEventShieldStateCode
 import org.matrix.rustcomponents.sdk.ToDeviceMessage
+import uniffi.matrix_sdk_ui.TimelineEventShieldStateCode
 
 class SdkToDeviceTest {
     @Test

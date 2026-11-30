@@ -8,7 +8,7 @@
 package io.element.android.features.callnative.impl
 
 import io.element.android.call.api.ElementCallController
-import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.call.api.ElementCallData
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +35,7 @@ class FakeElementCallControllers(
 
     override fun beginAssistantVoice(
         sessionId: SessionId,
-        roomId: RoomId,
+        callData: ElementCallData,
         peerId: UserId,
         peerDeviceId: String?,
         requestOpeningAudio: Boolean,

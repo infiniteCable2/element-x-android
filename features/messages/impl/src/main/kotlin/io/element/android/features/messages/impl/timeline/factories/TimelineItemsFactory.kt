@@ -20,6 +20,7 @@ import io.element.android.libraries.androidutils.diff.DiffCacheUpdater
 import io.element.android.libraries.androidutils.diff.MutableListDiffCache
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
+import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.matrix.api.timeline.item.event.EventTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
@@ -65,8 +66,12 @@ class TimelineItemsFactory(
 
     suspend fun replaceWith(timelineItems: List<MatrixTimelineItem>) = withContext(dispatchers.computation) {
         lock.withLock {
-            diffCacheUpdater.updateWith(timelineItems)
-            buildAndEmitTimelineItemStates(timelineItems)
+            val visibleItems = timelineItems.filterNot {
+                val content = (it as? MatrixTimelineItem.Event)?.event?.content
+                content is CallNotifyContent && content.isAssistantCall
+            }
+            diffCacheUpdater.updateWith(visibleItems)
+            buildAndEmitTimelineItemStates(visibleItems)
         }
     }
 

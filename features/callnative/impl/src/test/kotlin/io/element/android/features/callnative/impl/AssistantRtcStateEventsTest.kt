@@ -7,6 +7,8 @@ package io.element.android.features.callnative.impl
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import io.element.android.call.api.ElementCallData
+import io.element.android.call.api.rtc.id.RoomId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -26,6 +28,70 @@ import java.util.UUID
 
 class AssistantRtcStateEventsTest {
     private val events = AssistantRtcStateEvents(CALLER) { NOW }
+
+    @Test
+    fun `a pending assistant request does not mark a different call in the same room`() {
+        val assistantCall = ElementCallData(roomId = RoomId(ROOM), isAudioCall = true, isStartingCall = true)
+        var activeCall = assistantCall.copy()
+        val state = AssistantRtcStateEvents(CALLER, activeCallData = { activeCall }) { NOW }
+        val stateKey = "_${CALLER}_${CALLER_DEVICE}_m.call"
+
+        checkNotNull(state.begin(ROOM, PEER, callData = assistantCall)).use {
+            assertThat(state.outgoing(ROOM, MEMBER_TYPE, stateKey, CALLER_DEVICE, JOIN)).isEqualTo(JOIN)
+            activeCall = assistantCall
+            val marked = Json.parseToJsonElement(state.outgoing(ROOM, MEMBER_TYPE, stateKey, CALLER_DEVICE, JOIN)).jsonObject
+            assertThat(marked[NAMESPACE]?.jsonObject?.get("purpose")?.jsonPrimitive?.content).isEqualTo("assistant-voice")
+        }
+    }
+
+    @Test
+    fun `only notifications referencing the current assistant membership are marked`() {
+        val membershipId = "$" + "assistant-member"
+        val notification = buildJsonObject {
+            put("notification_type", "ring")
+            put("m.relates_to", buildJsonObject {
+                put("rel_type", "m.reference")
+                put("event_id", membershipId)
+            })
+        }.toString()
+        val eventType = "org.matrix.msc4075.rtc.notification"
+        val attempt = checkNotNull(events.begin(ROOM, PEER))
+        val member = outgoing()
+        assertThat(events.outgoingRoomEvent(ROOM, eventType, notification)).isEqualTo(notification)
+        events.stateEventSent(ROOM, MEMBER_TYPE, membershipId, member)
+
+        val tagged = Json.parseToJsonElement(events.outgoingRoomEvent(ROOM, eventType, notification)).jsonObject
+        assertThat(tagged[NAMESPACE]?.jsonObject?.get("request_id")?.jsonPrimitive?.content).isEqualTo(requestId())
+        assertThat(JsonObject(tagged - NAMESPACE)).isEqualTo(Json.parseToJsonElement(notification))
+        val normalCall = notification.replace(membershipId, "$" + "ordinary-member")
+        assertThat(events.outgoingRoomEvent(ROOM, eventType, normalCall)).isEqualTo(normalCall)
+        assertThat(events.outgoingRoomEvent(OTHER_ROOM, eventType, notification)).isEqualTo(notification)
+        assertThat(events.outgoingRoomEvent(ROOM, "m.room.message", notification)).isEqualTo(notification)
+        attempt.close()
+
+        checkNotNull(events.begin(ROOM, PEER)).use {
+            events.stateEventSent(ROOM, MEMBER_TYPE, membershipId, member)
+            assertThat(events.outgoingRoomEvent(ROOM, eventType, notification)).isEqualTo(notification)
+        }
+    }
+
+    @Test
+    fun `speaker preference belongs only to the active assistant call instance`() {
+        val call = ElementCallData(roomId = RoomId(ROOM), isAudioCall = true, isStartingCall = true)
+        val redial = call.copy()
+        val attempt = checkNotNull(events.begin(ROOM, PEER, callData = call))
+
+        assertThat(events.ownsCall(call)).isTrue()
+        assertThat(events.ownsCall(redial)).isFalse()
+        assertThat(events.ownsCall(null)).isFalse()
+        attempt.close()
+        assertThat(events.ownsCall(call)).isFalse()
+
+        checkNotNull(events.begin(ROOM, PEER, callData = redial)).use {
+            assertThat(events.ownsCall(redial)).isTrue()
+            assertThat(events.ownsCall(call)).isFalse()
+        }
+    }
 
     @Test
     fun `only the assistant join and renewals carry a request ID`() {

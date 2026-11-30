@@ -13,12 +13,16 @@ import io.element.android.features.messages.impl.fixtures.aTimelineItemsFactory
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.TimelineItemGroupPosition
 import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
+import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.matrix.api.core.UniqueId
+import io.element.android.libraries.matrix.api.notification.CallIntent
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.ThreadSummary
+import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
 import io.element.android.libraries.matrix.api.timeline.item.virtual.VirtualTimelineItem
@@ -33,6 +37,34 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class TimelineItemsFactoryTest {
+    @Test
+    fun `assistant call cards are hidden and normal calls stay in the same chat`() = runTest {
+        val factory = aTimelineItemsFactory(
+            config = TimelineItemsFactoryConfig(computeReadReceipts = false, computeReactions = false),
+        )
+        val normalCall = CallNotifyContent(
+            callIntent = CallIntent.AUDIO,
+            declinedBy = emptyList(),
+            activeMembers = emptyList(),
+            isJoined = false,
+            callStartTsMillis = null,
+        )
+        val assistantCall = normalCall.copy(isAssistantCall = true, activeMembers = listOf(A_USER_ID), isJoined = true)
+        val items = listOf(
+            MatrixTimelineItem.Event(UniqueId("normal"), anEventTimelineItem(content = normalCall)),
+            MatrixTimelineItem.Event(UniqueId("assistant"), anEventTimelineItem(content = assistantCall)),
+        )
+        factory.replaceWith(items)
+        val visible = factory.timelineItems.first().filterIsInstance<TimelineItem.Event>()
+        assertThat(visible).hasSize(1)
+        assertThat(visible.single().content).isInstanceOf(TimelineItemRtcNotificationContent::class.java)
+        assertThat((visible.single().content as TimelineItemRtcNotificationContent).state).isEqualTo(RtcNotificationState.Started)
+
+        val ended = items.last().copy(event = items.last().event.copy(content = assistantCall.copy(activeMembers = emptyList(), isJoined = false)))
+        factory.replaceWith(listOf(ended))
+        assertThat(factory.timelineItems.first()).isEmpty()
+    }
+
     @Test
     fun `messages sent close together are grouped`() = runTest {
         val positions = groupPositionsOf(
