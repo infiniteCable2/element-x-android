@@ -5,9 +5,12 @@
 
 package io.element.android.features.androidtoolbox.impl
 
+import android.content.Intent
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.features.androidtoolbox.api.AndroidAppLaunch
 import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
+import io.element.android.features.androidtoolbox.api.AndroidToolDefinition
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolModule
 import io.element.android.features.androidtoolbox.api.AndroidToolResult
@@ -52,10 +55,12 @@ class DefaultAndroidToolbox(
                 ?: return@withContext AndroidToolResult.Failure(AndroidToolResult.Reason.UNKNOWN_COMMAND, "Unknown Android command.")
             fun allowed(current: Set<String>) = AndroidToolCapabilities.allows(module.capability, definition, current)
             val standalone = launcher === StandaloneAndroidToolLauncher
-            fun interactive() = when {
-                standalone -> StandaloneAndroidToolLauncher.allowsRead(command)
-                module.capability == AndroidToolCapabilities.LOCATION && launcher.requiresBackgroundLocationPermission -> true
-                else -> (!definition.requiresForeground && launcher.permitsBackgroundActions) || launcher.isInteractive()
+            fun interactionFailure() = when {
+                standalone -> if (StandaloneAndroidToolLauncher.allowsRead(command)) null else StandaloneAndroidToolLauncher.unavailable()
+                module.capability == AndroidToolCapabilities.LOCATION && launcher.requiresBackgroundLocationPermission -> null
+                !definition.requiresForeground && launcher.permitsBackgroundActions -> null
+                launcher.isInteractive() -> null
+                else -> launcher.interactionFailure()
             }
             val initialGrants = grants()
             if (!allowed(initialGrants)) {
@@ -67,15 +72,19 @@ class DefaultAndroidToolbox(
                     "Enable background location requests under Location in the Android Toolbox.",
                 )
             }
-            if (!interactive()) {
-                return@withContext if (standalone) StandaloneAndroidToolLauncher.unavailable() else AndroidToolResult.Failure(
-                    AndroidToolResult.Reason.DEVICE_INACTIVE, "Unlock the phone and open Element or the assistant to perform this action.",
-                )
-            }
-            suspend fun liveGrants() = grants().takeIf { allowed(it) && hasLocationGrant(module.capability, launcher, it) && interactive() }.orEmpty()
+            val blocked = interactionFailure()
+            val useHandoff = blocked != null && !standalone && definition.supportsUserHandoff && launcher.permitsUserHandoff
+            if (blocked != null && !useHandoff) return@withContext blocked
+            suspend fun liveGrants() = grants().takeIf {
+                allowed(it) && hasLocationGrant(module.capability, launcher, it) && (useHandoff || interactionFailure() == null)
+            }.orEmpty()
             try {
                 module.executionUnavailable(launcher)?.let { return@withContext it }
-                val result = module.execute(command, params, launcher, ::liveGrants)
+                val result = if (useHandoff) {
+                    executeWithUserHandoff(module, definition, params, launcher, ::liveGrants)
+                } else {
+                    module.execute(command, params, launcher, ::liveGrants)
+                }
                 if (result is AndroidToolResult.Success && result.canDisclose != null) {
                     val verify = checkNotNull(result.canDisclose)
                     result.copy(canDisclose = { liveGrants().isNotEmpty() && verify() })
@@ -86,4 +95,53 @@ class DefaultAndroidToolbox(
                 AndroidToolResult.Failure(AndroidToolResult.Reason.EXECUTION_FAILED, "Android could not execute this command.")
             }
         }
+
+    private suspend fun executeWithUserHandoff(
+        module: AndroidToolModule,
+        definition: AndroidToolDefinition,
+        params: JsonObject,
+        launcher: AndroidToolLauncher,
+        liveGrants: suspend () -> Set<String>,
+    ): AndroidToolResult {
+        var proposed: HandoffTarget? = null
+        fun propose(target: HandoffTarget): AndroidToolResult {
+            if (proposed != null || target.packageName == null) return unavailableToolConsent()
+            proposed = target
+            return AndroidToolResult.Success(JsonObject(emptyMap()))
+        }
+        val probe = object : AndroidToolLauncher by launcher {
+            override fun submit(action: AndroidAppLaunch) = propose(HandoffTarget.App(action))
+            override fun submitIntent(intent: Intent, selectedPackage: String?) = propose(HandoffTarget.Raw(selectedPackage, Intent(intent)))
+        }
+        val preview = module.execute(definition.command, params, probe, liveGrants)
+        if (preview is AndroidToolResult.Failure) return preview
+        val expected = proposed ?: return unavailableToolConsent()
+        return launcher.requestUserHandoff(definition.description) { confirmed ->
+            if (liveGrants().isEmpty()) return@requestUserHandoff unavailableToolConsent()
+            module.executionUnavailable(confirmed)?.let { return@requestUserHandoff it }
+            val exactLauncher = object : AndroidToolLauncher by confirmed {
+                override fun submit(action: AndroidAppLaunch) =
+                    if (expected == HandoffTarget.App(action)) confirmed.submit(action) else unavailableToolConsent()
+
+                override fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult {
+                    if (expected !is HandoffTarget.Raw || expected.packageName != selectedPackage || !expected.intent.filterEquals(intent)) {
+                        return unavailableToolConsent()
+                    }
+                    return confirmed.submitIntent(intent, selectedPackage)
+                }
+            }
+            // Revalidate the original parameters and explicit app grant after the user acts.
+            module.execute(definition.command, params, exactLauncher, liveGrants)
+        }
+    }
+
+    private sealed interface HandoffTarget {
+        val packageName: String?
+
+        data class App(val action: AndroidAppLaunch) : HandoffTarget {
+            override val packageName: String get() = action.packageName
+        }
+
+        data class Raw(override val packageName: String?, val intent: Intent) : HandoffTarget
+    }
 }

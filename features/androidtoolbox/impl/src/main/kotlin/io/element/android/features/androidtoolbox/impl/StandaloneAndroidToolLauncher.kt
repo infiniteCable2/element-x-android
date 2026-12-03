@@ -27,7 +27,7 @@ object StandaloneAndroidToolLauncher : AndroidToolLauncher {
     internal fun allowsRead(command: String) = command in readCommands
 
     internal fun unavailable(): AndroidToolResult.Failure =
-        AndroidToolResult.Failure(AndroidToolResult.Reason.DEVICE_INACTIVE, "This action requires the assistant to be visible.")
+        AndroidToolResult.Failure(AndroidToolResult.Reason.DEVICE_INACTIVE, "This Node connection currently supports only its read-only commands.")
 
     override fun isInteractive() = false
     override fun isAppAvailable(packageName: String) = false

@@ -84,7 +84,7 @@ class AssistantToolboxServiceTest : RobolectricTest() {
         val controller = Robolectric.buildService(AssistantToolboxService::class.java, start).create()
         val service = controller.get()
         try {
-            assertThat(service.onStartCommand(start, 0, 1)).isEqualTo(Service.START_NOT_STICKY)
+            assertThat(service.onStartCommand(start, 0, 1)).isEqualTo(Service.START_STICKY)
             shadowOf(Looper.getMainLooper()).idle()
             val notification = checkNotNull(shadowOf(service).lastForegroundNotification)
             assertThat(app.reading).isTrue()
@@ -107,7 +107,7 @@ class AssistantToolboxServiceTest : RobolectricTest() {
             assertThat(app.starts).isEqualTo(1)
 
             val stop = shadowOf(notification.actions.single().actionIntent).savedIntent
-            service.onStartCommand(stop, 0, 3)
+            assertThat(service.onStartCommand(stop, 0, 3)).isEqualTo(Service.START_REDELIVER_INTENT)
             shadowOf(Looper.getMainLooper()).idle()
             assertThat(app.reading).isFalse()
             assertThat(app.selected.value?.networkNodeEnabled).isFalse()
@@ -115,6 +115,87 @@ class AssistantToolboxServiceTest : RobolectricTest() {
             controller.destroy()
         }
         assertThat(shadowOf(service).isLastForegroundNotificationAttached).isFalse()
+    }
+
+    @Test
+    fun `system restart restores the enabled target and stops after the user revokes it`() {
+        val app = RuntimeEnvironment.getApplication() as TestApplication
+        val controller = Robolectric.buildService(AssistantToolboxService::class.java).create()
+        val service = controller.get()
+        try {
+            assertThat(service.onStartCommand(null, 0, 1)).isEqualTo(Service.START_STICKY)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(app.starts).isEqualTo(1)
+            assertThat(app.reading).isTrue()
+
+            app.selected.value = app.chat.copy(networkNodeEnabled = false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(app.reading).isFalse()
+        } finally {
+            controller.destroy()
+        }
+        val restarted = Robolectric.buildService(AssistantToolboxService::class.java).create()
+        try {
+            restarted.get().onStartCommand(null, 0, 1)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(app.starts).isEqualTo(1)
+            assertThat(app.reading).isFalse()
+            assertThat(shadowOf(restarted.get()).isStoppedBySelf).isTrue()
+        } finally {
+            restarted.destroy()
+        }
+    }
+
+    @Test
+    fun `user stop of a restored Node prevents the next system restoration`() {
+        val app = RuntimeEnvironment.getApplication() as TestApplication
+        val controller = Robolectric.buildService(AssistantToolboxService::class.java).create()
+        val service = controller.get()
+        try {
+            service.onStartCommand(null, 0, 1)
+            shadowOf(Looper.getMainLooper()).idle()
+            val stop = shadowOf(checkNotNull(shadowOf(service).lastForegroundNotification).actions.single().actionIntent).savedIntent
+            assertThat(service.onStartCommand(stop, 0, 2)).isEqualTo(Service.START_REDELIVER_INTENT)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(app.selected.value?.networkNodeEnabled).isFalse()
+            assertThat(app.reading).isFalse()
+        } finally {
+            controller.destroy()
+        }
+        val restarted = Robolectric.buildService(AssistantToolboxService::class.java).create()
+        try {
+            restarted.get().onStartCommand(null, 0, 1)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(app.starts).isEqualTo(1)
+            assertThat(shadowOf(restarted.get()).isStoppedBySelf).isTrue()
+        } finally {
+            restarted.destroy()
+        }
+    }
+
+    @Test
+    fun `a pending stop redelivered after process loss disables the Node without restoring it`() {
+        val app = RuntimeEnvironment.getApplication() as TestApplication
+        val initial = Robolectric.buildService(AssistantToolboxService::class.java).create()
+        val stop = try {
+            initial.get().onStartCommand(null, 0, 1)
+            shadowOf(Looper.getMainLooper()).idle()
+            val notification = checkNotNull(shadowOf(initial.get()).lastForegroundNotification)
+            shadowOf(notification.actions.single().actionIntent).savedIntent
+        } finally {
+            initial.destroy()
+        }
+        assertThat(app.selected.value?.networkNodeEnabled).isTrue()
+        val restarted = Robolectric.buildService(AssistantToolboxService::class.java).create()
+        try {
+            restarted.get().onStartCommand(stop, Service.START_FLAG_REDELIVERY, 2)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(app.selected.value?.networkNodeEnabled).isFalse()
+            assertThat(app.starts).isEqualTo(1)
+            assertThat(app.reading).isFalse()
+        } finally {
+            restarted.destroy()
+        }
     }
 
     @Test

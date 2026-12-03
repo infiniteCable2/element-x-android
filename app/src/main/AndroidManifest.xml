@@ -92,6 +92,13 @@
             android:theme="@style/Theme.ElementX" />
 
         <activity
+            android:name=".assistant.AndroidHandoffConfirmationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ElementX" />
+
+        <activity
             android:name=".assistant.ReopenAssistantActivity"
             android:excludeFromRecents="true"
             android:exported="false"

@@ -53,6 +53,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -401,13 +402,20 @@ class AssistantNodeCoordinatorTest {
         assertThat(blocked.getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("DEVICE_INACTIVE"))
         assertThat(fixture.actions).isEmpty()
 
-        fixture.appForeground.value = true
+        fixture.allowHandoffNotification = true
+        val confirmation = async { profile.invokeTool("user-handoff", "maps.search", """{"query":"Sample museum"}""") }
+        fixture.approveHandoff()
+        assertThat(confirmation.await()["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.actions).hasSize(1)
+        fixture.allowHandoffNotification = false
+        fixture.setElementWindowVisible(true)
         assertThat(profile.invokeTool("foreground-app", "maps.search", """{"query":"Sample museum"}""")["ok"]).isEqualTo(JsonPrimitive(true))
+        assertThat(fixture.actions).hasSize(2)
+        fixture.setElementWindowVisible(false)
         fixture.mapsEnabled = false
         val revoked = profile.invokeTool("revoked-grant", "maps.search", """{"query":"Sample museum"}""")
         assertThat(revoked.getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("NOT_AUTHORIZED"))
         fixture.mapsEnabled = true
-        fixture.appForeground.value = false
         fixture.visible = true
         val voiceRoom = "!voice:example.org"
         var rejected = false
@@ -429,7 +437,7 @@ class AssistantNodeCoordinatorTest {
         assertThat(profile.invokeTool("old-voice-window", "maps.search", """{"query":"Sample museum"}""")
             .getValue("error").jsonObject["code"]).isEqualTo(JsonPrimitive("DEVICE_INACTIVE"))
         assertThat(profile.openCount).isEqualTo(1)
-        assertThat(fixture.actions).hasSize(2)
+        assertThat(fixture.actions).hasSize(3)
         running.cancelAndJoin()
     }
 
@@ -1069,7 +1077,7 @@ class AssistantNodeCoordinatorTest {
         var deviceToken: String? = null
         var current = true
         var visible = true
-        val appForeground = MutableStateFlow(false)
+        var allowHandoffNotification = false
         var mapsEnabled = true
         var locationEnabled = false
         var backgroundLocationEnabled = false
@@ -1171,9 +1179,20 @@ class AssistantNodeCoordinatorTest {
                     return AndroidToolResult.Success(buildJsonObject { put("status", "submitted") })
                 }
             }
-        }, mockk { every { isInForeground } returns appForeground }, mockk(relaxed = true)).apply { bind(this) { visible } }
+        }, mockk(relaxed = true) {
+            every { showAppHandoff(any()) } answers { allowHandoffNotification }
+        }).apply { bind(this) { visible } }
+
+        suspend fun approveHandoff() {
+            val pending = withTimeout(5_000) { surface.androidHandoff.filterNotNull().first() }
+            surface.answerAndroidHandoff(pending, approved = true) { true }
+        }
 
         fun showReplacementSurface() = surface.bind(Any()) { visible }
+
+        fun setElementWindowVisible(visible: Boolean) {
+            if (visible) surface.bindElementWindow(this) { true } else surface.unbindElementWindow(this)
+        }
 
         private val location = object : AndroidToolModule {
             override val capability = "location"

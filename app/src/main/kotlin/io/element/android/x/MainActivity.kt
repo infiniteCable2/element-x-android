@@ -164,12 +164,17 @@ class MainActivity : NodeActivity() {
     }
 
     override fun onPause() {
+        appBindings.assistantToolSurface().unbindElementWindow(this)
         super.onPause()
         Timber.tag(loggerTag.value).d("onPause")
     }
 
     override fun onResume() {
         super.onResume()
+        val lock = appBindings.lockScreenService()
+        appBindings.assistantToolSurface().bindElementWindow(this) {
+            !isFinishing && window.decorView.isShown && lock.lockState.value == LockScreenLockState.Unlocked
+        }
         Timber.tag(loggerTag.value).d("onResume")
     }
 

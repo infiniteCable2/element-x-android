@@ -24,6 +24,7 @@ data class AndroidToolDefinition(
     val requiresTargetApp: Boolean = false,
     private val selectionCommand: String? = null,
     val nodePluginId: String = "android-toolbox",
+    val supportsUserHandoff: Boolean = false,
 ) {
     val selectionKey: String
         get() {
@@ -56,9 +57,19 @@ data class AndroidAppLaunch(val packageName: String, val uri: String)
 interface AndroidToolLauncher {
     val requiresBackgroundLocationPermission: Boolean get() = false
     val permitsBackgroundActions: Boolean get() = false
+    val permitsUserHandoff: Boolean get() = false
 
     fun isInteractive(): Boolean
+    /** Explains a failed [isInteractive] check without granting any new launch authority. */
+    fun interactionFailure(): AndroidToolResult.Failure = AndroidToolResult.Failure(
+        AndroidToolResult.Reason.DEVICE_INACTIVE,
+        "Open Element or the local assistant on the phone to perform this action.",
+    )
     fun isAppAvailable(packageName: String): Boolean
+    suspend fun requestUserHandoff(
+        description: String,
+        perform: suspend (AndroidToolLauncher) -> AndroidToolResult,
+    ): AndroidToolResult = interactionFailure()
     fun submit(action: AndroidAppLaunch): AndroidToolResult
     fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult = AndroidToolResult.Failure(
         AndroidToolResult.Reason.UNSUPPORTED,

@@ -246,6 +246,7 @@ private class IntentRoute(
     val definition = AndroidToolDefinition(
         command, description, parameterSchema(args.mapValues { it.value.schema } + ("app" to appAliasSchema), *required.toTypedArray()),
         requiresTargetApp = true,
+        supportsUserHandoff = true,
     )
 
     fun create(input: JsonObject): Intent? {

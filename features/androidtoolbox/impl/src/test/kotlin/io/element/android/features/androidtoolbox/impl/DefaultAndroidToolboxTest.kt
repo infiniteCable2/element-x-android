@@ -96,6 +96,36 @@ class DefaultAndroidToolboxTest {
         assertThat(launcher.submissions).hasSize(1)
     }
 
+    @Test
+    fun `profile background permission applies to the command rather than the whole catalog`() = runTest {
+        val device = AndroidToolCapabilities.DEVICE
+        val status = object : AndroidToolModule {
+            override val capability = device
+            override val definitions = listOf(AndroidToolDefinition("device.status", "Sample", JsonObject(emptyMap()), requiresForeground = false))
+            override fun isAvailable(launcher: AndroidToolLauncher) = true
+            override suspend fun execute(
+                command: String,
+                params: JsonObject,
+                launcher: AndroidToolLauncher,
+                grants: suspend () -> Set<String>,
+            ) = AndroidToolResult.Success(params) { device in grants() }
+        }
+        launcher.interactive = false
+        val profile = object : AndroidToolLauncher by launcher {
+            override val permitsBackgroundActions = true
+        }
+        var consent = grants + setOf(device, "device.status")
+        val toolbox = DefaultAndroidToolbox(setOf(status, GoogleMapsToolModule()), testCoroutineDispatchers())
+        val result = toolbox.execute("device.status", JsonObject(emptyMap()), profile) { consent } as AndroidToolResult.Success
+        assertThat(checkNotNull(result.canDisclose).invoke()).isTrue()
+        val blocked = toolbox.execute("maps.search", query, profile) { consent } as AndroidToolResult.Failure
+        assertThat(blocked.reason).isEqualTo(AndroidToolResult.Reason.DEVICE_INACTIVE)
+        assertThat(blocked.message).contains("Open Element")
+        assertThat(launcher.submissions).isEmpty()
+        consent -= device
+        assertThat(checkNotNull(result.canDisclose).invoke()).isFalse()
+    }
+
     @Test(expected = IllegalStateException::class)
     fun `conflicting modules fail instead of silently changing the handler`() = runTest {
         DefaultAndroidToolbox(setOf(GoogleMapsToolModule(), GoogleMapsToolModule()), testCoroutineDispatchers())

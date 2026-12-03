@@ -15,14 +15,21 @@ import android.content.pm.ResolveInfo
 import android.os.PowerManager
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.androidtoolbox.api.AndroidAppLaunch
+import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
+import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolResult
+import io.element.android.features.androidtoolbox.test.RecordingAndroidToolLauncher
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class AndroidActivityLauncherTest : RobolectricTest() {
@@ -103,13 +110,13 @@ class AndroidActivityLauncherTest : RobolectricTest() {
     @Test
     fun `visibility and both lock states prevent submission`() {
         visible = false
-        assertThat(launcher.submit(action)).isInstanceOf(AndroidToolResult.Failure::class.java)
-        visible = true
+        assertThat((launcher.submit(action) as AndroidToolResult.Failure).message).contains("Open Element")
         every { keyguard.isDeviceLocked } returns true
-        assertThat(launcher.submit(action)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat((launcher.submit(action) as AndroidToolResult.Failure).message).contains("Unlock the phone")
+        visible = true
         every { keyguard.isDeviceLocked } returns false
         every { keyguard.isKeyguardLocked } returns true
-        assertThat(launcher.submit(action)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat((launcher.submit(action) as AndroidToolResult.Failure).message).contains("bring an Android window into view")
         every { keyguard.isKeyguardLocked } returns false
         every { power.isInteractive } returns false
         assertThat(launcher.submit(action)).isInstanceOf(AndroidToolResult.Failure::class.java)
@@ -131,6 +138,39 @@ class AndroidActivityLauncherTest : RobolectricTest() {
         val denied = launcher.submit(action) as AndroidToolResult.Failure
         assertThat(denied.reason).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
         assertThat(denied.message).doesNotContain("private details")
+    }
+
+    @Test
+    fun `hidden profile validates Maps before confirmation and rechecks the grant before opening`() = runTest {
+        val background = RecordingAndroidToolLauncher().apply { interactive = false }
+        val foreground = RecordingAndroidToolLauncher()
+        var grants = setOf(AndroidToolCapabilities.MAPS)
+        var revokeOnPrompt = false
+        var prompts = 0
+        val profile = object : AndroidToolLauncher by background {
+            override val permitsUserHandoff = true
+            override suspend fun requestUserHandoff(
+                description: String,
+                perform: suspend (AndroidToolLauncher) -> AndroidToolResult,
+            ): AndroidToolResult {
+                prompts++
+                if (revokeOnPrompt) grants = emptySet()
+                return perform(foreground)
+            }
+        }
+        val toolbox = DefaultAndroidToolbox(setOf(GoogleMapsToolModule()), testCoroutineDispatchers())
+        val params = JsonObject(mapOf("destination" to JsonPrimitive("Sample museum")))
+        val invalid = toolbox.execute("maps.navigate", JsonObject(emptyMap()), profile) { grants } as AndroidToolResult.Failure
+        assertThat(invalid.reason).isEqualTo(AndroidToolResult.Reason.INVALID_PARAMS)
+        assertThat(prompts).isEqualTo(0)
+        assertThat(toolbox.execute("maps.navigate", params, profile) { grants }).isInstanceOf(AndroidToolResult.Success::class.java)
+        assertThat(foreground.submissions).hasSize(1)
+        assertThat(foreground.submissions.single().uri).contains("dir_action=navigate")
+        revokeOnPrompt = true
+        val revoked = toolbox.execute("maps.navigate", params, profile) { grants } as AndroidToolResult.Failure
+        assertThat(revoked.reason).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        assertThat(foreground.submissions).hasSize(1)
+        assertThat(background.submissions).isEmpty()
     }
 
     @Suppress("DEPRECATION")

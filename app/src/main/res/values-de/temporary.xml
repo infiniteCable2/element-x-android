@@ -276,4 +276,9 @@
     <string name="screen_assistant_dot_text_with_controls">Mit Steuerleiste</string>
     <string name="screen_assistant_dot_text_alongside">Auch neben dem Dot</string>
     <string name="screen_assistant_dot_vertical">Senkrechte Steuerleiste</string>
+    <string name="screen_assistant_handoff_title">Aktion der Android Toolbox</string>
+    <string name="screen_assistant_handoff_notification">Anfrage zum Öffnen einer Android-App prüfen.</string>
+    <string name="screen_assistant_handoff_prompt">App für diese Toolbox-Aktion öffnen? %1$s</string>
+    <string name="screen_assistant_handoff_open">App öffnen</string>
+    <string name="screen_assistant_handoff_checking">Aktion wird geprüft …</string>
 </resources>

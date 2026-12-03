@@ -71,7 +71,7 @@ class GoogleMapsToolModule : AndroidToolModule {
             "Place shortlist",
             parameters("placeIds", mapOf("placeIds" to array(string(), 20))),
         ),
-    )
+    ).map { it.copy(supportsUserHandoff = true) }
 
     override fun isAvailable(launcher: AndroidToolLauncher): Boolean = launcher.isAppAvailable(MAPS_PACKAGE)
 

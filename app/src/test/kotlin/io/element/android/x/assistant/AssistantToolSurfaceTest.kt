@@ -8,24 +8,24 @@ package io.element.android.x.assistant
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncher
 import io.element.android.features.androidtoolbox.api.AndroidToolLauncherFactory
+import io.element.android.features.androidtoolbox.api.AndroidToolResult
 import io.element.android.features.androidtoolbox.api.ChargerStopConfirmation
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Test
 
 class AssistantToolSurfaceTest {
-    private val appForeground = MutableStateFlow(false)
     private val notification = mockk<ChargerStopNotification>(relaxed = true)
     private val factory = AndroidToolLauncherFactory { visible ->
         mockk<AndroidToolLauncher> { every { isInteractive() } answers { visible() } }
     }
 
-    private fun surface() = AssistantToolSurface(factory, mockk { every { isInForeground } returns appForeground }, notification)
+    private fun surface() = AssistantToolSurface(factory, notification)
 
     @Test
     fun `no surface hidden windows and unbound windows cannot launch`() {
@@ -116,10 +116,12 @@ class AssistantToolSurfaceTest {
         assertThat(surface.forInvocation { true }.permitsBackgroundActions).isFalse()
         surface.bind(Any()) { true }
         assertThat(profile.isInteractive()).isFalse()
-        appForeground.value = true
+        val elementWindow = Any()
+        surface.bindElementWindow(elementWindow) { true }
         assertThat(profile.isInteractive()).isTrue()
+        surface.unbindElementWindow(elementWindow)
+        assertThat(profile.isInteractive()).isFalse()
         assertThat(profile.confirmChargerStop("000123")).isEqualTo(ChargerStopConfirmation.Unavailable)
-        appForeground.value = false
         activeCall = true
         assertThat(profile.isInteractive()).isTrue()
         assertThat(profile.requiresBackgroundLocationPermission).isTrue()
@@ -171,5 +173,66 @@ class AssistantToolSurfaceTest {
         surface.expireNotifiedChargerStop(pending)
         assertThat(second.await()).isEqualTo(ChargerStopConfirmation.Expired)
         assertThat(surface.chargerStop.value).isNull()
+    }
+
+    @Test
+    fun `profile handoff uses the confirmed phone window without an assistant call`() = runTest {
+        every { notification.showAppHandoff(any()) } returns true
+        val surface = surface()
+        val profile = surface.forProfileInvocation({ true }) { false }
+        val response = AndroidToolResult.Success(JsonObject(emptyMap()))
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) {
+            profile.requestUserHandoff("Route preview") { local ->
+                assertThat(local.isInteractive()).isTrue()
+                response
+            }
+        }
+        val pending = checkNotNull(surface.androidHandoff.value)
+        assertThat(profile.isInteractive()).isFalse()
+        verify(exactly = 1) { notification.showAppHandoff(pending.token) }
+        surface.answerAndroidHandoff(pending, approved = true) { true }
+        assertThat(waiting.await()).isSameInstanceAs(response)
+        assertThat(surface.androidHandoff.value).isNull()
+        verify(exactly = 1) { notification.cancel(pending.token) }
+    }
+
+    @Test
+    fun `revocation while awaiting local approval prevents handoff and clears its notification`() = runTest {
+        every { notification.showAppHandoff(any()) } returns true
+        val surface = surface()
+        var authorised = true
+        val profile = surface.forProfileInvocation({ authorised }) { false }
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) {
+            profile.requestUserHandoff("Route preview") { error("A revoked action must never run") }
+        }
+        val pending = checkNotNull(surface.androidHandoff.value)
+        authorised = false
+        surface.answerAndroidHandoff(pending, approved = true) { true }
+        assertThat((waiting.await() as AndroidToolResult.Failure).reason).isEqualTo(AndroidToolResult.Reason.DEVICE_INACTIVE)
+        assertThat(surface.androidHandoff.value).isNull()
+        verify(exactly = 1) { notification.cancel(pending.token) }
+    }
+
+    @Test
+    fun `an expired approval token cannot confirm a later handoff`() = runTest {
+        every { notification.showAppHandoff(any()) } returns true
+        val surface = surface()
+        val profile = surface.forProfileInvocation({ true }) { false }
+        val first = async(start = CoroutineStart.UNDISPATCHED) {
+            profile.requestUserHandoff("Route preview") { error("An expired action must never run") }
+        }
+        val expired = checkNotNull(surface.androidHandoff.value)
+        assertThat((first.await() as AndroidToolResult.Failure).message).contains("expired")
+        val second = async(start = CoroutineStart.UNDISPATCHED) {
+            profile.requestUserHandoff("Route preview") { error("A declined action must never run") }
+        }
+        val pending = checkNotNull(surface.androidHandoff.value)
+        assertThat(pending.token).isNotEqualTo(expired.token)
+        surface.answerAndroidHandoff(expired, approved = true) { true }
+        assertThat(second.isCompleted).isFalse()
+        surface.answerAndroidHandoff(pending, approved = false) { true }
+        assertThat((second.await() as AndroidToolResult.Failure).reason).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        verify(exactly = 1) { notification.cancel(expired.token) }
+        verify(exactly = 1) { notification.cancel(pending.token) }
     }
 }

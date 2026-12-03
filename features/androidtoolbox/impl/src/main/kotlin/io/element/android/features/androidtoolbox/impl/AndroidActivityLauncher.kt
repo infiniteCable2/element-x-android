@@ -36,11 +36,24 @@ internal class AndroidActivityLauncher(
     private val lockscreenNavigationOnly: Boolean = false,
     private val isVisible: () -> Boolean,
 ) : AndroidToolLauncher {
-    override fun isInteractive(): Boolean {
-        val keyguard = context.getSystemService(KeyguardManager::class.java) ?: return false
-        val power = context.getSystemService(PowerManager::class.java) ?: return false
-        return isVisible() && (lockscreenNavigationOnly || power.isInteractive && !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked)
+    override fun isInteractive() = interactionBlocked() == null
+
+    override fun interactionFailure() = interactionBlocked() ?: super.interactionFailure()
+
+    private fun interactionBlocked(): AndroidToolResult.Failure? {
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        val power = context.getSystemService(PowerManager::class.java)
+        return when {
+            keyguard == null || power == null -> inactive("Android could not check whether the phone is available for this action.")
+            !lockscreenNavigationOnly && keyguard.isDeviceLocked -> inactive("Unlock the phone to perform this Android action.")
+            !lockscreenNavigationOnly && (!power.isInteractive || keyguard.isKeyguardLocked) ->
+                inactive("Wake the phone and bring an Android window into view to perform this action.")
+            !isVisible() -> inactive("Open Element or the local assistant on the phone to perform this action.")
+            else -> null
+        }
     }
+
+    private fun inactive(message: String) = AndroidToolResult.Failure(AndroidToolResult.Reason.DEVICE_INACTIVE, message)
 
     override fun isAppAvailable(packageName: String): Boolean = try {
         @Suppress("DEPRECATION")
@@ -51,7 +64,7 @@ internal class AndroidActivityLauncher(
     }
 
     override fun submit(action: AndroidAppLaunch): AndroidToolResult {
-        if (!isInteractive()) return AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "The assistant is not visible or the device is locked.")
+        interactionBlocked()?.let { return it }
         val uri = Uri.parse(action.uri)
         if (lockscreenNavigationOnly && (action.packageName != MAPS_PACKAGE || uri.scheme != "https" || uri.encodedAuthority != "www.google.com" ||
                 uri.encodedPath != "/maps/dir/" || uri.getQueryParameters("dir_action") != listOf("navigate"))
@@ -76,14 +89,15 @@ internal class AndroidActivityLauncher(
     }
 
     override fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult {
-        if (lockscreenNavigationOnly || !isInteractive()) {
+        if (lockscreenNavigationOnly) {
             return AndroidToolResult.Failure(AndroidToolResult.Reason.DEVICE_INACTIVE, "The assistant must be visible and unlocked.")
         }
+        interactionBlocked()?.let { return it }
         check(intent.component == null && intent.`package` == null && intent.selector == null && intent.clipData == null)
         val requested = Intent(intent).setPackage(selectedPackage).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             if (requested.resolveActivity(context.packageManager) == null) return unsupportedIntent()
-            if (!isInteractive()) return AndroidToolResult.Failure(AndroidToolResult.Reason.DEVICE_INACTIVE, "The current assistant view is unavailable.")
+            interactionBlocked()?.let { return it }
             context.startActivity(requested)
             AndroidToolResult.Success(buildJsonObject { put("status", "submitted") })
         } catch (_: ActivityNotFoundException) {

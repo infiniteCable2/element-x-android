@@ -218,6 +218,38 @@ class ConsolidatedToolboxTest : RobolectricTest() {
     }
 
     @Test
+    fun `a confirmed Clock handoff cannot switch the approved app after the prompt`() = runTest {
+        val category = Capabilities.CLOCK
+        val command = "clock.alarm.set"
+        val grants = setOf(category, command)
+        val choice = selectedChat.copy(toolApps = mapOf(category to listOf(clockApp, otherClock)))
+        selected.value = choice.copy(toolDefaultAppAliases = mapOf(category to clockApp.alias))
+        var switchTarget = true
+        val profile = object : AndroidToolLauncher by launcher {
+            override val permitsUserHandoff = true
+            override fun isInteractive() = false
+
+            override suspend fun requestUserHandoff(
+                description: String,
+                perform: suspend (AndroidToolLauncher) -> AndroidToolResult,
+            ): AndroidToolResult {
+                if (switchTarget) selected.value = choice.copy(toolDefaultAppAliases = mapOf(category to otherClock.alias))
+                return perform(launcher)
+            }
+        }
+        val toolbox = DefaultAndroidToolbox(setOf(ClockIntentToolModule(targets)), testCoroutineDispatchers())
+        val alarm = objectFrom("""{"hour":7,"minute":30}""")
+        assertThat(toolbox.execute(command, alarm, profile) { grants }.reason()).isEqualTo(AndroidToolResult.Reason.NOT_AUTHORIZED)
+        assertThat(launches).isEmpty()
+        switchTarget = false
+        assertThat(toolbox.execute(command, alarm, profile) { grants }).isInstanceOf(AndroidToolResult.Success::class.java)
+        val (intent, app) = launches.single()
+        assertThat(intent.action).isEqualTo(AlarmClock.ACTION_SET_ALARM)
+        assertThat(intent.getIntExtra(AlarmClock.EXTRA_HOUR, -1)).isEqualTo(7)
+        assertThat(app).isEqualTo(otherClock.packageName)
+    }
+
+    @Test
     fun `aliases and per app permissions permit two targets without falling back to an unapproved package`() = runTest {
         val category = Capabilities.CLOCK
         val command = "clock.alarm.set"

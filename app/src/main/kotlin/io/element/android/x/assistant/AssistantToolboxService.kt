@@ -47,45 +47,72 @@ class AssistantToolboxService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
-        val requested = intent?.target()
-        if (intent == null || requested == null) {
+        // Android restarts a sticky service with a null intent once the previous start has been delivered.
+        if (intent == null) return startMode(startLink(null, startId))
+        val requested = intent.target()
+        if (requested == null) {
             if (link?.isActive != true) stopSelf(startId)
-            return START_NOT_STICKY
+            return startMode(link?.isActive == true)
         }
-        when (intent.action) {
-            STOP -> scope.launch {
-                val preferences = bindings<AppBindings>().preferencesStore()
-                val selected = preferences.getAssistantChatFlow().first()
-                if (selected != null && requested.isEnabledFor(selected)) {
-                    preferences.setAssistantNetworkNodeEnabled(selected, false)
+        return when (intent.action) {
+            START -> startMode(startLink(requested, startId))
+            STOP -> {
+                val stopping = link
+                // The neutral restoration notification has no stop action. Ignore an old action if
+                // a different target is active or is still being restored.
+                if (stopping?.isActive == true && target != requested) return START_STICKY
+                scope.launch {
+                    val preferences = bindings<AppBindings>().preferencesStore()
+                    val selected = preferences.getAssistantChatFlow().first()
+                    if (selected != null && requested.isEnabledFor(selected)) {
+                        preferences.setAssistantNetworkNodeEnabled(selected, false)
+                    }
+                    if (link === stopping) stopping?.cancel()
+                    stopSelf(startId)
                 }
-                if (link?.isActive != true) stopSelf(startId)
+                // If the process dies before the preference write, Android should replay the stop
+                // command instead of doing a normal sticky restoration.
+                START_REDELIVER_INTENT
             }
-            START -> startLink(requested, startId)
+            else -> {
+                if (link?.isActive != true) stopSelf(startId)
+                startMode(link?.isActive == true)
+            }
         }
-        return START_NOT_STICKY
     }
 
-    private fun startLink(requested: Target, startId: Int) {
-        if (target == requested && link?.isActive == true) return
+    private fun startMode(keepStarted: Boolean) = if (keepStarted) START_STICKY else START_NOT_STICKY
+
+    private fun startLink(requested: Target?, startId: Int): Boolean {
+        if (link?.isActive == true && (requested == null || target == requested)) return true
         val previous = link
         if (!showNotification(requested)) {
             previous?.cancel()
             stopSelf(startId)
-            return
+            return false
         }
         target = requested
         link = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 previous?.join()
-                keepNodeConnected(requested, currentCoroutineContext().job)
+                val restored = requested ?: restoreTarget() ?: return@launch
+                if (requested == null) {
+                    if (!showNotification(restored)) return@launch
+                    target = restored
+                }
+                keepNodeConnected(restored, currentCoroutineContext().job)
             } finally {
                 if (link === currentCoroutineContext().job) stopSelf(latestStartId)
             }
         }
         previous?.cancel()
         link?.start()
+        return link?.isActive == true
     }
+
+    private suspend fun restoreTarget(): Target? = bindings<AppBindings>().preferencesStore().getAssistantChatFlow().first()
+        ?.takeIf { it.networkNodeEnabled }
+        ?.let { Target(it.sessionId.value, it.roomId.value) }
 
     private suspend fun keepNodeConnected(requested: Target, serviceLink: Job) = coroutineScope {
         val app = bindings<AppBindings>()
@@ -114,7 +141,7 @@ class AssistantToolboxService : Service() {
         super.onDestroy()
     }
 
-    private fun showNotification(requested: Target): Boolean = runCatching {
+    private fun showNotification(requested: Target?): Boolean = runCatching {
         val manager = NotificationManagerCompat.from(this)
         val title = getString(R.string.screen_network_settings_node)
         val channel = NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
@@ -123,14 +150,6 @@ class AssistantToolboxService : Service() {
             .setShowBadge(false)
             .build()
         manager.createNotificationChannel(channel)
-        val stop = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, AssistantToolboxService::class.java).setAction(STOP)
-                .putExtra(SESSION, requested.sessionId)
-                .putExtra(ROOM, requested.roomId),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
-        )
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(CommonDrawables.ic_notification)
             .setContentTitle(title)
@@ -141,7 +160,19 @@ class AssistantToolboxService : Service() {
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(0, getString(R.string.screen_assistant_toolbox_standalone_stop), stop)
+            .apply {
+                if (requested != null) {
+                    val stop = PendingIntent.getService(
+                        this@AssistantToolboxService,
+                        0,
+                        Intent(this@AssistantToolboxService, AssistantToolboxService::class.java).setAction(STOP)
+                            .putExtra(SESSION, requested.sessionId)
+                            .putExtra(ROOM, requested.roomId),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
+                    )
+                    addAction(0, getString(R.string.screen_assistant_toolbox_standalone_stop), stop)
+                }
+            }
             .build()
         ServiceCompat.startForeground(
             this,
