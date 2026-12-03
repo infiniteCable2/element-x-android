@@ -17,10 +17,12 @@ import android.os.PowerManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -29,7 +31,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import timber.log.Timber
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
@@ -118,6 +119,7 @@ class WebViewAudioManager(
     @get:RequiresApi(Build.VERSION_CODES.S)
     private val commsDeviceChangedListener by lazy {
         AudioManager.OnCommunicationDeviceChangedListener { device ->
+            if (!isInCallMode.get()) return@OnCommunicationDeviceChangedListener
             Timber.d("Audio device changed, type: ${device?.id}")
             val wantedDevice = this.ecRequestedDeviceId
             if (wantedDevice != null && this.ecRequestedDeviceId != device?.id?.toString()) {
@@ -133,6 +135,7 @@ class WebViewAudioManager(
      */
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            if (!isInCallMode.get()) return
             val validNewDevices = addedDevices.orEmpty().filter { it.type in wantedDeviceTypes && it.isSink }
             if (validNewDevices.isEmpty()) return
 
@@ -142,6 +145,7 @@ class WebViewAudioManager(
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            if (!isInCallMode.get()) return
             // Update the available devices
             // Element Call will then decide to switch devices if needed
             setAvailableAudioDevices()
@@ -154,6 +158,8 @@ class WebViewAudioManager(
     private var previousSelectedDevice: AudioDeviceInfo? = null
 
     private var hasRegisteredCallbacks = false
+    private var deviceRegistration: Job? = null
+    private var released = false
 
     /**
      * Marks if the WebView audio is in call mode or not.
@@ -172,6 +178,7 @@ class WebViewAudioManager(
      * It'll set the audio mode to [AudioManager.MODE_IN_COMMUNICATION] if possible, register the audio device callback and set the available audio devices.
      */
     fun onCallStarted() {
+        if (released) return
         if (!isInCallMode.compareAndSet(false, true)) {
             Timber.w("Audio: tried to enable webview in-call audio mode while already in it")
             return
@@ -187,6 +194,7 @@ class WebViewAudioManager(
             AudioManager.MODE_NORMAL
         }
 
+        ecRequestedDeviceId?.let { audioManager.selectAudioDevice(it) }
         setWebViewAndroidNativeBridge()
     }
 
@@ -196,6 +204,11 @@ class WebViewAudioManager(
      * It's the counterpart of [onCallStarted], and should be called as a pair with it once the call has ended.
      */
     fun onCallStopped() {
+        released = true
+        deviceRegistration?.cancel()
+        deviceRegistration = null
+        ecRequestedDeviceId = null
+        previousSelectedDevice = null
         if (!isInCallMode.compareAndSet(true, false)) {
             Timber.w("Audio: tried to disable webview in-call audio mode while already disabled")
             return
@@ -206,18 +219,18 @@ class WebViewAudioManager(
             proximitySensorWakeLock?.release()
         }
 
-        audioManager.mode = AudioManager.MODE_NORMAL
-        if (!hasRegisteredCallbacks) {
-            Timber.w("Audio: tried to disable webview in-call audio mode without registering callbacks")
-            return
+        if (hasRegisteredCallbacks) {
+            audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.removeOnCommunicationDeviceChangedListener(commsDeviceChangedListener)
+            }
+            hasRegisteredCallbacks = false
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             audioManager.clearCommunicationDevice()
-            audioManager.removeOnCommunicationDeviceChangedListener(commsDeviceChangedListener)
         }
-
-        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+        audioManager.mode = AudioManager.MODE_NORMAL
     }
 
     /**
@@ -228,27 +241,27 @@ class WebViewAudioManager(
     private fun registerWebViewDeviceSelectedCallback() {
         val webViewAudioDeviceSelectedCallback = AndroidWebViewAudioBridge(
             onAudioDeviceSelected = { selectedDeviceId ->
-                previousSelectedDevice = listAudioDevices().find { it.id.toString() == selectedDeviceId }
-                this.ecRequestedDeviceId = selectedDeviceId
-                audioManager.selectAudioDevice(selectedDeviceId)
+                coroutineScope.launch(Dispatchers.Main.immediate) {
+                    if (released) return@launch
+                    previousSelectedDevice = listAudioDevices().find { it.id.toString() == selectedDeviceId }
+                    ecRequestedDeviceId = selectedDeviceId
+                    if (isInCallMode.get()) audioManager.selectAudioDevice(selectedDeviceId)
+                }
             },
             onAudioPlaybackStarted = {
-                coroutineScope.launch(Dispatchers.Main) {
-                    // Even with the callback, it seems like starting the audio takes a bit on the webview side,
-                    // so we add an extra delay here to make sure it's ready
-                    delay(2.seconds)
-
-                    // Calling this ahead of time makes the default audio device to not use the right audio stream
-                    setAvailableAudioDevices()
-
-                    // Registering the audio devices changed callback will also set the default audio device
-                    audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        audioManager.addOnCommunicationDeviceChangedListener(Executors.newSingleThreadExecutor(), commsDeviceChangedListener)
+                coroutineScope.launch(Dispatchers.Main.immediate) {
+                    if (released || hasRegisteredCallbacks || deviceRegistration?.isActive == true) return@launch
+                    deviceRegistration = launch register@{
+                        // WebView playback takes time to switch to the call audio stream.
+                        delay(2.seconds)
+                        if (!isInCallMode.get()) return@register
+                        setAvailableAudioDevices()
+                        audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            audioManager.addOnCommunicationDeviceChangedListener(ContextCompat.getMainExecutor(webView.context), commsDeviceChangedListener)
+                        }
+                        hasRegisteredCallbacks = true
                     }
-
-                    hasRegisteredCallbacks = true
                 }
             },
         )

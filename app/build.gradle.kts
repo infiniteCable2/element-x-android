@@ -43,10 +43,11 @@ plugins {
 val assistantWakeWordBundle = providers.gradleProperty("assistantWakeWordBundle").orNull?.let(::file)
 val assistantOpeningAudio = providers.gradleProperty("assistantOpeningAudio").orNull == "true"
 val assistantMicrophoneDiagnostics = providers.gradleProperty("assistantMicrophoneDiagnostics").orNull == "true"
-require(!assistantOpeningAudio || !providers.gradleProperty("elementCallLocalVersion").orNull.isNullOrBlank()) {
+val usesLocalElementCallSdk = !providers.gradleProperty("elementCallLocalVersion").orNull.isNullOrBlank()
+require(!assistantOpeningAudio || usesLocalElementCallSdk) {
     "Assistant opening audio requires a local Element Call SDK build with microphone buffering."
 }
-require(!assistantMicrophoneDiagnostics || (!assistantOpeningAudio && !providers.gradleProperty("elementCallLocalVersion").orNull.isNullOrBlank())) {
+require(!assistantMicrophoneDiagnostics || (!assistantOpeningAudio && usesLocalElementCallSdk)) {
     "Assistant microphone diagnostics require the updated local Element Call SDK and standard audio."
 }
 assistantWakeWordBundle?.let {
@@ -61,6 +62,7 @@ android {
     sourceSets.named("main") {
         kotlin.directories += if (assistantOpeningAudio) "src/assistantOpeningAudio/kotlin" else "src/assistantStandardAudio/kotlin"
         kotlin.directories += if (assistantMicrophoneDiagnostics) "src/assistantMicrophoneDiagnostics/kotlin" else "src/assistantWithoutDiagnostics/kotlin"
+        kotlin.directories += if (usesLocalElementCallSdk) "src/assistantLocalCallSdk/kotlin" else "src/assistantPublishedCallSdk/kotlin"
     }
 
     defaultConfig {

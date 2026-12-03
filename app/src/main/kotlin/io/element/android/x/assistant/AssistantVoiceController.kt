@@ -44,6 +44,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -305,6 +306,7 @@ class AssistantVoiceController(
         controllers.setStartingFromAssistant(target.sessionId)
         if (restricted) controllers.setLockscreenAssistantCall(target.sessionId)
         var nodeJob: Job? = null
+        var readyToneJob: Job? = null
         var attemptActive = true
         val authorizationJob = scope.launch(Dispatchers.Main.immediate) {
             try {
@@ -446,7 +448,7 @@ class AssistantVoiceController(
                     }
                     if (speechPrompt == AssistantSpeechPrompt.None && nextPrompt != AssistantSpeechPrompt.None) {
                         diagnostic?.mark("request_ready_tone")
-                        playReadyTone(attemptId)
+                        readyToneJob = playReadyTone(attemptId)
                     }
                     speechPrompt = nextPrompt
                     val ended = voice.phase in terminalPhases
@@ -467,18 +469,25 @@ class AssistantVoiceController(
             voiceAttempt = null
             attempt.close()
             overlay.update(attemptId) { it.copy(captions = emptyList(), spokenCaptionSequence = null) }
-            val snapshot = call.state.value
-            if (snapshot == null || snapshot.callData === callData) {
-                call.setMaximized(false)
-                if (restricted && snapshot != null) call.setMicrophoneMuted(true)
-                call.hangUp()
-                withContext(NonCancellable) {
+            val audioReleased = withContext(NonCancellable) {
+                readyToneJob?.cancelAndJoin()
+                val snapshot = call.state.value
+                if (snapshot == null || snapshot.callData === callData) {
+                    if (snapshot != null) {
+                        call.setMaximized(false)
+                        if (restricted) call.setMicrophoneMuted(true)
+                        call.hangUp()
+                    }
                     withTimeoutOrNull(4.seconds) {
                         call.state.first { it?.callData !== callData }
-                    }
+                        call.awaitAssistantAudioRelease()
+                    } != null
+                } else {
+                    // This controller has already admitted a different call.
+                    true
                 }
             }
-            diagnostic?.mark("call_finished")
+            diagnostic?.mark(if (audioReleased) "call_finished" else "call_cleanup_timeout")
             if (restricted) controllers.setLockscreenAssistantCall(null)
             controllers.setStartingFromAssistant(null)
             controller = null
@@ -508,7 +517,7 @@ class AssistantVoiceController(
     private fun hasOtherCall(): Boolean =
         currentCall.currentCall.value != CurrentCall.None || controllers.withRunningCall() != null
 
-    private fun playReadyTone(attemptId: String) {
+    private fun playReadyTone(attemptId: String): Job =
         scope.launch {
             if (activeAttempt.value != attemptId) return@launch
             val tone = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 65) }.getOrNull() ?: return@launch
@@ -519,7 +528,6 @@ class AssistantVoiceController(
                 tone.release()
             }
         }
-    }
 }
 
 internal fun AssistantChat.allowsAssistantConversation(selection: AssistantChat?, restricted: Boolean): Boolean =
