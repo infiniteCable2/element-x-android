@@ -138,6 +138,8 @@ object AndroidToolCapabilities {
     const val MAPS_NAVIGATION_STATUS = "maps.navigation_status"
     const val MAPS_DISABLED = "maps.category.disabled"
     const val CLOCK = "clock"
+    const val CLOCK_ALARM_NEXT = "clock.alarm.next"
+    const val CLOCK_TIMER_CURRENT = "clock.timer.current"
     const val CALENDAR = "calendar"
     const val SMS = "sms"
     const val EMAIL = "email"

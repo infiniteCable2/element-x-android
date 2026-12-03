@@ -95,8 +95,8 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         val candidates = targets.candidates(Capabilities.CLOCK)
 
         assertThat(candidates).containsExactly(
-            AndroidToolTarget("example.clock.alternative", "Alternative clock", setOf("clock.alarm.set", "clock.timer.set")),
-            AndroidToolTarget("example.clock.timer", "Timer", setOf("clock.timer.set")),
+            AndroidToolTarget("example.clock.alternative", "Alternative clock", setOf("clock.alarm.set", "clock.timer.set", Capabilities.CLOCK_TIMER_CURRENT)),
+            AndroidToolTarget("example.clock.timer", "Timer", setOf("clock.timer.set", Capabilities.CLOCK_TIMER_CURRENT)),
         ).inOrder()
     }
 
@@ -115,7 +115,7 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         every { context.packageManager } returns manager
 
         assertThat(targets.candidates(Capabilities.CLOCK)).containsExactly(
-            AndroidToolTarget("example.clock.timer", "Timer", setOf("clock.timer.set")),
+            AndroidToolTarget("example.clock.timer", "Timer", setOf("clock.timer.set", Capabilities.CLOCK_TIMER_CURRENT)),
         )
     }
 
@@ -370,6 +370,7 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         }
         val modules = setOf(
             GoogleMapsToolModule(), MapsNavigationStatusToolModule(mockk()), DeviceLocationToolModule(context), ClockIntentToolModule(targets),
+            ClockReadToolModule(context, targets, mockk()),
             CalendarIntentToolModule(targets), CalendarReadToolModule(mockk(), targets), SmsIntentToolModule(targets), EmailIntentToolModule(targets),
             PhoneIntentToolModule(targets), MediaPlaybackToolModule(mockk(), targets), SpotifyItemToolModule(targets),
             DeviceStatusToolModule(context), DeviceSensorToolModule(sensors), AppNotificationToolModule(mockk(), targets),
@@ -438,7 +439,7 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         val updateParams = update.getValue("params").jsonObject
         assertThat(updateParams.keys).containsExactly("tools")
         val tools = updateParams.getValue("tools").jsonArray
-        assertThat(tools).hasSize(33)
+        assertThat(tools).hasSize(35)
         val commandsByPlugin = tools.map { it.jsonObject }.groupBy(
             keySelector = { it.getValue("pluginId").jsonPrimitive.content },
             valueTransform = { it.getValue("command").jsonPrimitive.content },
@@ -452,6 +453,14 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         assertThat(commandsByPlugin.getValue("android-toolbox")).containsExactlyElementsIn(definitions.map { it.command } - wallboxCommands)
         val schemas = tools.map { it.jsonObject }.associate { it.getValue("command").jsonPrimitive.content to it.getValue("parameters") }
         assertThat(schemas).containsExactlyEntriesIn(definitions.associate { it.command to it.parameters })
+        for (command in listOf("maps.directions", "maps.navigate")) {
+            val route = schemas.getValue(command).jsonObject
+            val properties = route.getValue("properties").jsonObject
+            val destination = properties.getValue("destination").jsonObject.getValue("\$ref").jsonPrimitive.content
+            val textSchema = route.getValue("\$defs").jsonObject.getValue(destination.substringAfterLast('/'))
+            assertThat(textSchema).isEqualTo(objectFrom("""{"type":"string","minLength":1,"maxLength":2048}"""))
+            assertThat(properties.getValue("waypoints").jsonObject.getValue("items")).isEqualTo(properties.getValue("destination"))
+        }
         acknowledge(update, objectFrom("{}"))
         assertThat(connection.phase.value).isEqualTo(OpenClawNodeConnection.Phase.Ready)
     }

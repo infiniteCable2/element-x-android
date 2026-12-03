@@ -52,7 +52,9 @@ class AndroidToolTargets(
         }.groupBy { (app, _) -> app.packageName }
             .map { (packageName, handlers) ->
                 val label = handlers.first().first.loadLabel(packageManager).toString()
-                AndroidToolTarget(packageName, label, handlers.map { it.second }.toSet())
+                val commands = handlers.map { it.second }.toSet()
+                val supported = if (commands.any { it.startsWith("clock.timer.") }) commands + Capabilities.CLOCK_TIMER_CURRENT else commands
+                AndroidToolTarget(packageName, label, supported)
             }
             .sortedBy(AndroidToolTarget::label)
     }
@@ -208,7 +210,7 @@ internal val appAliasSchema = buildJsonObject {
 
 internal fun parameterSchema(properties: Map<String, JsonObject> = emptyMap(), vararg required: String) = buildJsonObject {
     put("type", "object")
-    put("properties", JsonObject(properties))
+    if (properties.isNotEmpty()) put("properties", JsonObject(properties))
     put("additionalProperties", false)
     if (required.isNotEmpty()) put("required", JsonArray(required.map(::JsonPrimitive)))
 }

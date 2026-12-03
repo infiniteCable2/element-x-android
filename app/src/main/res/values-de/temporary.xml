@@ -233,9 +233,12 @@
     <string name="screen_assistant_toolbox_alarm_show">Wecker anzeigen</string>
     <string name="screen_assistant_toolbox_alarm_dismiss">Weckruf verwerfen</string>
     <string name="screen_assistant_toolbox_alarm_snooze">Schlummern</string>
+    <string name="screen_assistant_toolbox_alarm_next">Nächsten Systemwecker lesen</string>
     <string name="screen_assistant_toolbox_timer_set">Timer stellen</string>
     <string name="screen_assistant_toolbox_timer_show">Timer anzeigen</string>
     <string name="screen_assistant_toolbox_timer_dismiss">Timer verwerfen</string>
+    <string name="screen_assistant_toolbox_timer_list">Timer-Benachrichtigungen lesen</string>
+    <string name="screen_assistant_toolbox_timer_access">Android-Benachrichtigungszugriff für Timer öffnen</string>
     <string name="screen_assistant_toolbox_calendar_draft">Terminentwurf öffnen</string>
     <string name="screen_assistant_toolbox_calendar_list">Ausgewählte Kalender lesen</string>
     <string name="screen_assistant_toolbox_sms_draft">SMS-Entwurf öffnen</string>

@@ -221,6 +221,9 @@ internal fun AssistantToolboxSettings(
     if (category == Capabilities.NOTIFICATIONS) {
         ListItem(onClick = openAndroidNotificationAccess) { Text(stringResource(R.string.screen_assistant_toolbox_notifications_access)) }
     }
+    if (category == Capabilities.CLOCK) {
+        ListItem(onClick = openAndroidNotificationAccess) { Text(stringResource(R.string.screen_assistant_toolbox_timer_access)) }
+    }
     if (category == Capabilities.DEVICE) {
         PreferenceSwitch(title = stringResource(R.string.screen_assistant_toolbox_light), isChecked = Capabilities.DEVICE_LIGHT in chat.toolCapabilities,
             onCheckedChange = { setGrant(Capabilities.DEVICE_LIGHT, it) })
@@ -311,9 +314,11 @@ private fun toolboxCommandLabel(command: String): String = stringResource(when (
     "clock.alarm.show" -> R.string.screen_assistant_toolbox_alarm_show
     "clock.alarm.dismiss" -> R.string.screen_assistant_toolbox_alarm_dismiss
     "clock.alarm.snooze" -> R.string.screen_assistant_toolbox_alarm_snooze
+    Capabilities.CLOCK_ALARM_NEXT -> R.string.screen_assistant_toolbox_alarm_next
     "clock.timer.set" -> R.string.screen_assistant_toolbox_timer_set
     "clock.timer.show" -> R.string.screen_assistant_toolbox_timer_show
     "clock.timer.dismiss" -> R.string.screen_assistant_toolbox_timer_dismiss
+    Capabilities.CLOCK_TIMER_CURRENT -> R.string.screen_assistant_toolbox_timer_list
     "calendar.event.draft" -> R.string.screen_assistant_toolbox_calendar_draft
     "calendar.events.list" -> R.string.screen_assistant_toolbox_calendar_list
     "messages.sms.draft" -> R.string.screen_assistant_toolbox_sms_draft

@@ -238,9 +238,12 @@
     <string name="screen_assistant_toolbox_alarm_show">Show alarms</string>
     <string name="screen_assistant_toolbox_alarm_dismiss">Dismiss an alarm</string>
     <string name="screen_assistant_toolbox_alarm_snooze">Snooze a ringing alarm</string>
+    <string name="screen_assistant_toolbox_alarm_next">Read the next system alarm</string>
     <string name="screen_assistant_toolbox_timer_set">Set a timer</string>
     <string name="screen_assistant_toolbox_timer_show">Show timers</string>
     <string name="screen_assistant_toolbox_timer_dismiss">Dismiss a timer</string>
+    <string name="screen_assistant_toolbox_timer_list">Read timer notifications</string>
+    <string name="screen_assistant_toolbox_timer_access">Open Android notification access for timers</string>
     <string name="screen_assistant_toolbox_calendar_draft">Open an event draft</string>
     <string name="screen_assistant_toolbox_calendar_list">Read selected calendars</string>
     <string name="screen_assistant_toolbox_sms_draft">Open an SMS draft</string>

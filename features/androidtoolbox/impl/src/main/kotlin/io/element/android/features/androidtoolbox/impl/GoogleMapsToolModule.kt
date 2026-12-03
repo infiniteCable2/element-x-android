@@ -187,22 +187,27 @@ private fun JsonObject.number(key: String, range: IntRange, integer: Boolean = f
     return if (integer) value.toInt().takeIf { it.toDouble() == value }?.toString() else value.toString()
 }
 
-private fun routeParameters(modes: List<String>) = parameters("destination", mapOf(
-    "destination" to string(),
-    "placeId" to string(),
-    "origin" to string(),
-    "originPlaceId" to string(),
-    "mode" to choice(modes, "driving"),
-    "waypoints" to array(string(), 9),
-    "waypointPlaceIds" to array(string(), 9),
-    "avoid" to array(choice(avoidOptions), avoidOptions.size),
-))
+private fun routeParameters(modes: List<String>): JsonObject {
+    // Keep repeated route fields under one local schema to fit the full encrypted Matrix catalog.
+    val routeText = buildJsonObject { put("\$ref", "#/\$defs/t") }
+    return parameters("destination", mapOf(
+        "destination" to routeText,
+        "placeId" to routeText,
+        "origin" to routeText,
+        "originPlaceId" to routeText,
+        "mode" to choice(modes, "driving"),
+        "waypoints" to array(routeText, 9),
+        "waypointPlaceIds" to array(routeText, 9),
+        "avoid" to array(choice(avoidOptions), avoidOptions.size),
+    ), buildJsonObject { put("t", string()) })
+}
 
-private fun parameters(required: String?, properties: Map<String, JsonObject>) = buildJsonObject {
+private fun parameters(required: String?, properties: Map<String, JsonObject>, definitions: JsonObject? = null) = buildJsonObject {
     put("type", "object")
     put("additionalProperties", false)
     if (required != null) put("required", buildJsonArray { add(JsonPrimitive(required)) })
     put("properties", JsonObject(properties))
+    if (definitions != null) put("\$defs", definitions)
 }
 
 private fun string(description: String? = null) = buildJsonObject {
@@ -212,10 +217,9 @@ private fun string(description: String? = null) = buildJsonObject {
     if (description != null) put("description", description)
 }
 
-private fun coordinates() = string("Latitude and longitude separated by a comma.")
+private fun coordinates() = string("lat,lng")
 
 private fun choice(values: List<String>, default: String? = null) = buildJsonObject {
-    put("type", "string")
     put("enum", buildJsonArray { values.forEach { add(JsonPrimitive(it)) } })
     if (default != null) put("default", default)
 }
