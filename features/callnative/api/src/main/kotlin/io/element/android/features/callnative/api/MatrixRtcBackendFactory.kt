@@ -31,8 +31,6 @@ fun interface MatrixRtcBackendFactory {
 interface MatrixRtcApplicationEvents {
     val toDeviceEventTypes: Set<String>
     fun outgoing(roomId: String, eventType: String, stateKey: String, deviceId: String, contentJson: String): String
-    fun stateEventSent(roomId: String, eventType: String, eventId: String, contentJson: String) = Unit
-    fun outgoingRoomEvent(roomId: String, eventType: String, contentJson: String): String = contentJson
     fun received(roomId: String, eventType: String, events: List<FfiEventIn>)
     /** Verification is stricter than the native call's sender-confirmation flag. */
     fun receivedToDevice(event: FfiToDeviceMessageIn, senderVerified: Boolean = false)

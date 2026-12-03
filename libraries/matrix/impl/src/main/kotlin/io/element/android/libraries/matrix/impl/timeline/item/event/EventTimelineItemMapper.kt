@@ -8,14 +8,11 @@
 
 package io.element.android.libraries.matrix.impl.timeline.item.event
 
-import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.TransactionId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugInfo
-import io.element.android.libraries.matrix.api.timeline.item.event.AssistantCallEvent
-import io.element.android.libraries.matrix.api.timeline.item.event.CallNotifyContent
 import io.element.android.libraries.matrix.api.timeline.item.event.EventReaction
 import io.element.android.libraries.matrix.api.timeline.item.event.EventTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
@@ -30,9 +27,6 @@ import io.element.android.libraries.matrix.impl.user.from
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import org.matrix.rustcomponents.sdk.EventOrTransactionId
 import org.matrix.rustcomponents.sdk.QueueWedgeError
 import org.matrix.rustcomponents.sdk.Reaction
@@ -49,13 +43,6 @@ class EventTimelineItemMapper(
     private val contentMapper: TimelineEventContentMapper = TimelineEventContentMapper(),
 ) {
     fun map(eventTimelineItem: RustEventTimelineItem): EventTimelineItem = eventTimelineItem.run {
-        val mappedContent = contentMapper.map(content)
-        val eventContent = if (mappedContent is CallNotifyContent) {
-            val originalJson = runCatchingExceptions { lazyProvider.debugInfo().originalJson }.getOrNull()
-            mappedContent.copy(isAssistantCall = isAssistantCallNotification(originalJson))
-        } else {
-            mappedContent
-        }
         EventTimelineItem(
             eventId = eventOrTransactionId.eventId(),
             transactionId = eventOrTransactionId.transactionId(),
@@ -71,7 +58,7 @@ class EventTimelineItemMapper(
             sender = UserId(sender),
             senderProfile = senderProfile.map(),
             timestamp = timestamp.toLong(),
-            content = eventContent,
+            content = contentMapper.map(content),
             origin = origin?.map(),
             timelineItemDebugInfoProvider = { lazyProvider.debugInfo().map() },
             messageShieldProvider = { strict -> lazyProvider.getShields(strict).map() },
@@ -80,17 +67,6 @@ class EventTimelineItemMapper(
             forwarderProfile = forwarderProfile?.map(),
         )
     }
-}
-
-private fun isAssistantCallNotification(originalJson: String?): Boolean {
-    if (originalJson == null) return false
-    val event = try {
-        Json.parseToJsonElement(originalJson) as? JsonObject
-    } catch (_: SerializationException) {
-        null
-    }
-    val content = event?.get("content") as? JsonObject ?: return false
-    return AssistantCallEvent.requestId(content) != null
 }
 
 fun RustProfileDetails.map(): ProfileDetails {

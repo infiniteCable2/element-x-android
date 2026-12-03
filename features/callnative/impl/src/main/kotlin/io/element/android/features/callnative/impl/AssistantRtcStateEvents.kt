@@ -7,10 +7,6 @@ package io.element.android.features.callnative.impl
 
 import io.element.android.call.api.ElementCallData
 import io.element.android.features.callnative.api.MatrixRtcApplicationEvents
-import io.element.android.libraries.matrix.api.timeline.item.event.AssistantCallEvent
-import io.element.android.libraries.matrix.api.timeline.item.event.AssistantCallEvent.NAMESPACE
-import io.element.android.libraries.matrix.api.timeline.item.event.AssistantCallEvent.PURPOSE
-import io.element.android.libraries.matrix.api.timeline.item.event.AssistantCallEvent.VERSION
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -113,28 +109,6 @@ internal class AssistantRtcStateEvents(
             put("talk_events", true)
             put("audio_output_control", true)
             if (attempt.requestOpeningAudio) put("opening_audio", true)
-        }
-        return JsonObject(content + (NAMESPACE to marker)).toString()
-    }
-
-    @Synchronized
-    override fun stateEventSent(roomId: String, eventType: String, eventId: String, contentJson: String) {
-        val attempt = current?.takeIf { it.roomId == roomId && eventType.isCallMemberType() } ?: return
-        val content = parseObject(contentJson) ?: return
-        if (AssistantCallEvent.requestId(content) == attempt.requestId) attempt.membershipEventIds.add(eventId)
-    }
-
-    @Synchronized
-    override fun outgoingRoomEvent(roomId: String, eventType: String, contentJson: String): String {
-        val attempt = current?.takeIf { it.roomId == roomId && AssistantCallEvent.isNotificationType(eventType) } ?: return contentJson
-        val content = parseObject(contentJson) ?: return contentJson
-        val reference = content["m.relates_to"] as? JsonObject ?: return contentJson
-        val membershipEventId = reference.string("event_id") ?: return contentJson
-        if (reference.string("rel_type") != "m.reference" || membershipEventId !in attempt.membershipEventIds) return contentJson
-        val marker = buildJsonObject {
-            put("version", VERSION)
-            put("purpose", PURPOSE)
-            put("request_id", attempt.requestId)
         }
         return JsonObject(content + (NAMESPACE to marker)).toString()
     }
@@ -273,7 +247,6 @@ internal class AssistantRtcStateEvents(
         private val sendMedia: suspend (AssistantVoicePeer, String) -> Boolean,
     ) : AssistantVoiceAttempt {
         val requestId: String = UUID.randomUUID().toString()
-        val membershipEventIds = mutableSetOf<String>()
         var caller: AssistantVoicePeer? = null
         val mutableReadyPeers = MutableStateFlow<Set<AssistantVoicePeer>>(emptySet())
         override val readyPeers = mutableReadyPeers.asStateFlow()
@@ -469,6 +442,9 @@ internal class AssistantRtcStateEvents(
     }
 }
 
+private const val NAMESPACE = "io.openclaw.conversation"
+private const val VERSION = 1
+private const val PURPOSE = "assistant-voice"
 private const val DEFAULT_EXPIRES_MS = 14_400_000uL
 private const val CAPTION_TYPE = "$NAMESPACE.caption"
 private const val TALK_TYPE = "$NAMESPACE.talk"

@@ -45,37 +45,6 @@ class AssistantRtcStateEventsTest {
     }
 
     @Test
-    fun `only notifications referencing the current assistant membership are marked`() {
-        val membershipId = "$" + "assistant-member"
-        val notification = buildJsonObject {
-            put("notification_type", "ring")
-            put("m.relates_to", buildJsonObject {
-                put("rel_type", "m.reference")
-                put("event_id", membershipId)
-            })
-        }.toString()
-        val eventType = "org.matrix.msc4075.rtc.notification"
-        val attempt = checkNotNull(events.begin(ROOM, PEER))
-        val member = outgoing()
-        assertThat(events.outgoingRoomEvent(ROOM, eventType, notification)).isEqualTo(notification)
-        events.stateEventSent(ROOM, MEMBER_TYPE, membershipId, member)
-
-        val tagged = Json.parseToJsonElement(events.outgoingRoomEvent(ROOM, eventType, notification)).jsonObject
-        assertThat(tagged[NAMESPACE]?.jsonObject?.get("request_id")?.jsonPrimitive?.content).isEqualTo(requestId())
-        assertThat(JsonObject(tagged - NAMESPACE)).isEqualTo(Json.parseToJsonElement(notification))
-        val normalCall = notification.replace(membershipId, "$" + "ordinary-member")
-        assertThat(events.outgoingRoomEvent(ROOM, eventType, normalCall)).isEqualTo(normalCall)
-        assertThat(events.outgoingRoomEvent(OTHER_ROOM, eventType, notification)).isEqualTo(notification)
-        assertThat(events.outgoingRoomEvent(ROOM, "m.room.message", notification)).isEqualTo(notification)
-        attempt.close()
-
-        checkNotNull(events.begin(ROOM, PEER)).use {
-            events.stateEventSent(ROOM, MEMBER_TYPE, membershipId, member)
-            assertThat(events.outgoingRoomEvent(ROOM, eventType, notification)).isEqualTo(notification)
-        }
-    }
-
-    @Test
     fun `speaker preference belongs only to the active assistant call instance`() {
         val call = ElementCallData(roomId = RoomId(ROOM), isAudioCall = true, isStartingCall = true)
         val redial = call.copy()

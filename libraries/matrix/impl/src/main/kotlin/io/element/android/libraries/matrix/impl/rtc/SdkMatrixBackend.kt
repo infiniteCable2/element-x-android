@@ -61,10 +61,7 @@ class SdkMatrixBackend(
     override fun ownDeviceId(): String = deviceId
 
     override suspend fun sendStickyEvent(roomId: String, eventType: String, contentJson: String, durationMs: ULong): String =
-        send("sendStickyEvent($eventType)") {
-            val content = applicationEvents.outgoingRoomEvent(roomId, eventType, contentJson)
-            room(roomId).use { it.sendStickyRaw(eventType, content, durationMs, noRetry) }
-        }
+        send("sendStickyEvent($eventType)") { room(roomId).use { it.sendStickyRaw(eventType, contentJson, durationMs, noRetry) } }
 
     /**
      * The bindings have no delayed events (matrix-rust-sdk#6973), so this answers as a homeserver without MSC4140:
@@ -90,16 +87,11 @@ class SdkMatrixBackend(
     override suspend fun sendStateEvent(roomId: String, eventType: String, stateKey: String, contentJson: String): String =
         send("sendStateEvent($eventType)") {
             val content = applicationEvents.outgoing(roomId, eventType, stateKey, deviceId, contentJson)
-            room(roomId).use { it.sendStateEventRaw(eventType, stateKey, content, noRetry) }.also { eventId ->
-                applicationEvents.stateEventSent(roomId, eventType, eventId, content)
-            }
+            room(roomId).use { it.sendStateEventRaw(eventType, stateKey, content, noRetry) }
         }
 
     override suspend fun sendRoomEvent(roomId: String, eventType: String, contentJson: String): String =
-        send("sendRoomEvent($eventType)") {
-            val content = applicationEvents.outgoingRoomEvent(roomId, eventType, contentJson)
-            room(roomId).use { it.sendRaw(eventType, content, noRetry) }
-        }
+        send("sendRoomEvent($eventType)") { room(roomId).use { it.sendRaw(eventType, contentJson, noRetry) } }
 
     override suspend fun redactEvent(roomId: String, eventId: String, reason: String?) =
         send("redactEvent") { room(roomId).use { it.redact(eventId, reason) } }

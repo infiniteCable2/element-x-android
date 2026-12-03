@@ -126,7 +126,6 @@ data class CallNotifyContent(
     val activeMembers: List<UserId>,
     val isJoined: Boolean,
     val callStartTsMillis: Long?,
-    val isAssistantCall: Boolean = false,
 ) : EventContent
 
 data object UnknownContent : EventContent
