@@ -297,6 +297,7 @@ class OpenClawNodeConnectionTest {
         val fixture = Fixture(this)
         fixture.store.entry = savedGrant()
         fixture.node(setup = false).receive(challenge())
+        assertThat(fixture.sent.single().params()["caps"]).isNull()
         val auth = fixture.sent.single().params()["auth"]!!.jsonObject
         assertThat(auth.keys).containsExactly("deviceToken")
         assertThat(auth["deviceToken"]).isEqualTo(JsonPrimitive("saved-device-token"))
@@ -316,6 +317,31 @@ class OpenClawNodeConnectionTest {
         val empty = Fixture(this)
         assertThat(runCatching { empty.node(setup = false).receive(challenge()) }.isFailure).isTrue()
         assertThat(empty.sent).isEmpty()
+    }
+
+    @Test
+    fun `wake state is negotiated and reported only after catalog acknowledgement`() = runTest {
+        val fixture = Fixture(this)
+        fixture.store.entry = savedGrant()
+        val node = fixture.node(setup = false)
+        val challenge = json("""{"type":"event","event":"connect.challenge","payload":{"nonce":"challenge-nonce","ts":1234,"matrixNodeWakeState":true}}""")
+        node.receive(challenge)
+        val connect = fixture.sent.single()
+        assertThat(connect.params()["caps"]!!.jsonArray).containsExactly(JsonPrimitive("matrix.nodeWake.v1"))
+        node.reportWakeState(false, "wake-1", 119_000)
+        assertThat(fixture.sent).hasSize(1)
+        node.receive(fixture.response(hello()))
+        val catalog = fixture.sent.last()
+        node.reportWakeState(true)
+        assertThat(fixture.sent.last()).isEqualTo(catalog)
+        node.receive(fixture.response(json("{}")))
+        node.reportWakeState(false, "wake-1", 110_000)
+        val report = fixture.sent.last()
+        assertThat(report["method"]).isEqualTo(JsonPrimitive("node.event"))
+        assertThat(report.params()["event"]).isEqualTo(JsonPrimitive("matrix.nodeWake.state"))
+        assertThat(report.params()["payloadJSON"]).isEqualTo(JsonPrimitive("""{"foreground":false,"wakeEventId":"wake-1","remainingMs":110000}"""))
+        node.reportWakeState(true)
+        assertThat(fixture.sent.last().params()["payloadJSON"]).isEqualTo(JsonPrimitive("""{"foreground":true}"""))
     }
 
     @Test

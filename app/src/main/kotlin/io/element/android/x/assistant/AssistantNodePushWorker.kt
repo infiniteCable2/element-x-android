@@ -36,12 +36,9 @@ import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.workmanager.api.di.MetroWorkerFactory
 import io.element.android.libraries.workmanager.api.di.WorkerKey
 import io.element.android.services.toolbox.api.systemclock.SystemClock
-import io.element.android.x.BuildConfig
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 @ContributesIntoSet(AppScope::class)
 class DefaultAssistantNodePushHandler(
@@ -50,16 +47,25 @@ class DefaultAssistantNodePushHandler(
 ) : AssistantNodePushHandler {
     override suspend fun enqueueWake(event: NotificationData) {
         val message = event.content as? NotificationContent.MessageLike.RoomMessage ?: return
-        val device = (message.messageType as? OtherMessageType)?.body ?: return
+        val type = message.messageType as? OtherMessageType ?: return
+        if (!event.isEncrypted || !type.isAssistantNodeWake) return
+        val device = type.body
         val sender = message.senderId.value
         if (wakeTarget.resolve(event.sessionId, event.roomId, sender, device, event.timestamp) == null) return
         val request = OneTimeWorkRequestBuilder<AssistantNodePushWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setInputData(
-                workDataOf(SESSION to event.sessionId.value, ROOM to event.roomId.value, SENDER to sender, DEVICE to device, TIMESTAMP to event.timestamp),
+                workDataOf(
+                    SESSION to event.sessionId.value,
+                    ROOM to event.roomId.value,
+                    EVENT to event.eventId.value,
+                    SENDER to sender,
+                    DEVICE to device,
+                    TIMESTAMP to event.timestamp,
+                ),
             )
             .build()
-        workManager.value.enqueueUniqueWork("assistant-node-push", ExistingWorkPolicy.KEEP, request).await()
+        workManager.value.enqueueUniqueWork("assistant-node-push:${event.sessionId.value}:${event.eventId.value}", ExistingWorkPolicy.KEEP, request).await()
         Timber.i("Assistant Node push accepted")
     }
 }
@@ -79,7 +85,7 @@ class AssistantNodePushTarget(
         timestamp: Long,
     ): OpenClawNodeBinding? {
         val now = clock.epochMillis()
-        if (!BuildConfig.ASSISTANT_NODE_PUSH_TEST || timestamp !in (now - 2.minutes.inWholeMilliseconds)..now) return null
+        if (timestamp !in (now - 2.minutes.inWholeMilliseconds)..now) return null
         val chat = preferences.getAssistantChatFlow().first() ?: return null
         if (!chat.networkNodeEnabled || chat.sessionId != sessionId || chat.roomId != roomId) return null
         if (sessionStore.getSession(sessionId.value)?.deviceId != targetDeviceId) return null
@@ -92,20 +98,21 @@ class AssistantNodePushWorker(
     @ApplicationContext context: Context,
     @Assisted private val params: WorkerParameters,
     private val wakeTarget: AssistantNodePushTarget,
-    private val nodes: AssistantNodeCoordinator,
+    private val lifecycle: AssistantNodeLifecycle,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val session = params.inputData.getString(SESSION)?.let(::SessionId) ?: return Result.failure()
         val room = params.inputData.getString(ROOM)?.let(::RoomId) ?: return Result.failure()
         val sender = params.inputData.getString(SENDER) ?: return Result.failure()
         val device = params.inputData.getString(DEVICE) ?: return Result.failure()
+        val eventId = params.inputData.getString(EVENT) ?: return Result.failure()
         val timestamp = params.inputData.getLong(TIMESTAMP, 0)
         val binding = wakeTarget.resolve(session, room, sender, device, timestamp) ?: return Result.success()
-        Timber.i("Assistant Node push probe started")
+        Timber.i("Assistant Node wake started")
         try {
-            withTimeoutOrNull(30.seconds) { nodes.runPushProbe(binding) }
+            lifecycle.holdForWake(id, eventId, binding)
         } finally {
-            Timber.i("Assistant Node push probe ended")
+            Timber.i("Assistant Node wake ended")
         }
         return Result.success()
     }
@@ -117,6 +124,7 @@ class AssistantNodePushWorker(
 }
 
 private const val SESSION = "session"
+private const val EVENT = "event"
 private const val ROOM = "room"
 private const val SENDER = "sender"
 private const val DEVICE = "device"

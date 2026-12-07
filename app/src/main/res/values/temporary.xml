@@ -61,7 +61,7 @@
     <string name="screen_network_settings_title">Network feature</string>
     <string name="screen_network_settings_node">Network Node</string>
     <string name="screen_network_settings_switch">Enable Network Node</string>
-    <string name="screen_network_settings_switch_description">Keeps the paired Node reachable while the app is in the background.</string>
+    <string name="screen_network_settings_switch_description">Connects the paired Node while Element is open and wakes it by push for background requests.</string>
     <string name="screen_network_settings_pause_to_pair">Turn off the Network Node before pairing again.</string>
     <string name="screen_network_settings_off">Paused while the Network Node is off.</string>
     <string name="screen_network_settings_waiting_for_wifi">Paused. Connect to an identifiable secured Wi-Fi network without a VPN.</string>
@@ -134,8 +134,6 @@
     <string name="screen_assistant_toolbox_connection_connected">Node connected</string>
     <string name="screen_assistant_toolbox_connection_rejected">Last attempt was rejected by the gateway.</string>
     <string name="screen_assistant_toolbox_connection_timeout">Last attempt timed out.</string>
-    <string name="screen_assistant_toolbox_standalone_notification">Node background connection is enabled</string>
-    <string name="screen_assistant_toolbox_standalone_stop">Turn off Node</string>
     <string name="screen_assistant_toolbox_read_only_call">Android Toolbox is read-only in this call</string>
     <string name="screen_assistant_toolbox_connection_failed">The Node connection could not be established or was interrupted.</string>
     <string name="screen_room_details_node_description">Use the device ID and one-time setup code provided by your assistant administrator. This must be a verified, encrypted direct chat. App access is enabled separately below.</string>

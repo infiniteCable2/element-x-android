@@ -11,7 +11,6 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:name=".ElementXApplication"
@@ -70,15 +69,6 @@
             android:name=".assistant.AssistantVoiceRecognitionService"
             android:enabled="@bool/assistant_voice_supported"
             android:exported="false" />
-
-        <service
-            android:name=".assistant.AssistantToolboxService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                    android:value="Keep a user-enabled, verified Matrix device pairing available for authorized actions while Element is in the background. An ongoing notification lets the user stop the connection." />
-        </service>
 
         <activity
             android:name=".assistant.AssistantSettingsActivity"

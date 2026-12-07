@@ -101,9 +101,9 @@ class AssistantNodeCoordinator(
     private val admission = Any()
     private val callRequests = MutableStateFlow(0)
     private var standaloneRequest: StandaloneRequest? = null
-    // Kept under standaloneOwner across service restarts and replaced when the pinned binding changes.
+    // Kept under standaloneOwner across connection lifetimes and replaced when the pinned binding changes.
     private var standaloneCloses: StandaloneCloses? = null
-    // Turning off the service does not turn off the gateway's cross-channel setting.
+    // Ending a standalone link does not turn off the gateway's cross-channel setting.
     private var foregroundScopeBinding: OpenClawNodeBinding? = null
 
     private class StandaloneCloses(val binding: OpenClawNodeBinding) {
@@ -246,18 +246,21 @@ class AssistantNodeCoordinator(
         }
     }
 
-    internal suspend fun runStandalone(sessionId: String, roomId: String) = standaloneOwner.withLock {
-        runStandaloneLink(sessionId, roomId)
+    internal suspend fun runStandalone(
+        binding: OpenClawNodeBinding,
+        availability: () -> AssistantNodeLifecycle.Availability? = { null },
+    ) = standaloneOwner.withLock {
+        runStandaloneLink(binding, availability)
     }
 
-    internal suspend fun runPushProbe(binding: OpenClawNodeBinding) = standaloneOwner.withLock {
-        runStandaloneLink(binding.sessionId, binding.roomId, pushBinding = binding)
-    }
-
-    private suspend fun runStandaloneLink(sessionId: String, roomId: String, pushBinding: OpenClawNodeBinding? = null) = coroutineScope {
+    private suspend fun runStandaloneLink(
+        saved: OpenClawNodeBinding,
+        availability: () -> AssistantNodeLifecycle.Availability?,
+    ) = coroutineScope {
         val owner = currentCoroutineContext().job
-        val saved = bindings.load().getOrNull()?.takeIf { it.sessionId == sessionId && it.roomId == roomId } ?: return@coroutineScope
-        if (pushBinding != null && pushBinding != saved) return@coroutineScope
+        if (bindings.load().getOrNull() != saved) return@coroutineScope
+        val sessionId = saved.sessionId
+        val roomId = saved.roomId
         val closes = standaloneCloses?.takeIf { it.binding == saved } ?: StandaloneCloses(saved).also { standaloneCloses = it }
         val request = StandaloneRequest(saved, closes.pending)
         synchronized(admission) {
@@ -281,7 +284,7 @@ class AssistantNodeCoordinator(
                         roomId,
                         standalone = true,
                         profileActions = request.profileActions,
-                        pushProbe = pushBinding != null,
+                        availability = availability,
                         expectedBinding = saved,
                         recoveringTransport = retryIndex > 0,
                         pendingCloses = request.pendingCloses,
@@ -308,7 +311,6 @@ class AssistantNodeCoordinator(
                     request.link = null
                     (request.pausedLink === link).also { request.pausedLink = null }
                 }
-                if (pushBinding != null) break
                 when (end) {
                     SessionEnd.Terminal -> break
                     SessionEnd.LinkRenewal -> retryIndex = 0
@@ -340,7 +342,7 @@ class AssistantNodeCoordinator(
         lockscreenNavigationOnly: Boolean = false,
         standalone: Boolean = false,
         profileActions: Boolean = false,
-        pushProbe: Boolean = false,
+        availability: () -> AssistantNodeLifecycle.Availability? = { null },
         expectedBinding: OpenClawNodeBinding? = null,
         requireCallScope: Boolean = false,
         recoveringTransport: Boolean = false,
@@ -380,7 +382,7 @@ class AssistantNodeCoordinator(
                         lockscreenNavigationOnly = lockscreenNavigationOnly,
                         standalone = standalone,
                         profileActions = profileActions,
-                        pushProbe = pushProbe,
+                        availability = availability,
                         requireCallScope = requireCallScope,
                         recoveringTransport = recoveringTransport,
                         pendingCloses = pendingCloses,
@@ -446,7 +448,7 @@ class AssistantNodeCoordinator(
         lockscreenNavigationOnly: Boolean = false,
         standalone: Boolean = false,
         profileActions: Boolean = false,
-        pushProbe: Boolean = false,
+        availability: () -> AssistantNodeLifecycle.Availability? = { null },
         requireCallScope: Boolean = false,
         recoveringTransport: Boolean = false,
         pendingCloses: ArrayDeque<String>? = null,
@@ -495,7 +497,6 @@ class AssistantNodeCoordinator(
                 else -> surface.forInvocation(lockscreenNavigationOnly, ::canHandoff)
             }
             val allowedCommands = when {
-                pushProbe -> setOf("device.status")
                 profileActions -> null
                 standalone -> StandaloneAndroidToolLauncher.advertisedCommands
                 lockscreenNavigationOnly -> setOf("maps.navigate", "location.get")
@@ -588,6 +589,24 @@ class AssistantNodeCoordinator(
                 onConnectionStatus(status)
             }
 
+            var lastAvailability: AssistantNodeLifecycle.Availability? = null
+            suspend fun reportAvailability() {
+                if (!profileActions || connection.phase.value != OpenClawNodeConnection.Phase.Ready) return
+                val state = availability() ?: return
+                val previous = lastAvailability
+                if (state == previous) return
+                if (state.wakes.isEmpty()) {
+                    connection.reportWakeState(state.foreground)
+                } else {
+                    for (wake in state.wakes) {
+                        if (previous?.foreground == state.foreground && wake in previous.wakes) continue
+                        val remaining = wake.expiresAtMs - clock.elapsedRealtimeMs()
+                        if (remaining > 0) connection.reportWakeState(state.foreground, wake.eventId, remaining)
+                    }
+                }
+                lastAvailability = state
+            }
+
             suspend fun receiveFrame(): Boolean {
                 val frame = incoming.nextFrame()
                 return connectionMessages.withLock {
@@ -601,7 +620,7 @@ class AssistantNodeCoordinator(
                         callScopeConfirmed = payload?.get("matrixForegroundCallsOnly") == JsonPrimitive(true)
                         if (profileActions && payload?.get("matrixProfileActions") != JsonPrimitive(true)) throw ForegroundScopeUnconfirmed()
                         if (requireCallScope && !callScopeConfirmed) throw ForegroundScopeUnconfirmed()
-                        if (standalone && !pushProbe && !profileActions && callScopeConfirmed && payload?.get("matrixSupportsProfileActions") == JsonPrimitive(true)) {
+                        if (standalone && !profileActions && callScopeConfirmed && payload?.get("matrixSupportsProfileActions") == JsonPrimitive(true)) {
                             throw ProfileActionsSupported()
                         }
                     }
@@ -621,6 +640,7 @@ class AssistantNodeCoordinator(
                     check(selected() != null && isInvocationCurrent()) { "The assistant selection or verification changed." }
                     // The receive flow owns the reason for detachment, including verification loss.
                     if (channel.isActive) connectionMessages.withLock {
+                        reportAvailability()
                         connection.refreshNetworkTool()
                         publishConnectionStatus()
                     }
@@ -675,7 +695,10 @@ class AssistantNodeCoordinator(
                         }
                     }
                     onReady(callScopeConfirmed || profileActions)
-                    connectionMessages.withLock { publishConnectionStatus() }
+                    connectionMessages.withLock {
+                        reportAvailability()
+                        publishConnectionStatus()
+                    }
                     while (!receiveFrame()) {
                         // The connection owns the decision to drain and renew this read link.
                     }

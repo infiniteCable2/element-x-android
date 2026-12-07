@@ -103,7 +103,7 @@ class AssistantNodeCoordinatorTest {
             bindingSaved = true
             deviceToken = "saved-device-token"
         }
-        fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+        fixture.coordinator.runStandalone(fixture.binding)
         fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
 
         assertThat(fixture.gateway.opened.isCompleted).isFalse()
@@ -343,7 +343,7 @@ class AssistantNodeCoordinatorTest {
         fixture.deviceToken = "saved-device-token"
         fixture.deviceStatusEnabled = true
         val running = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
         runCurrent()
@@ -380,7 +380,7 @@ class AssistantNodeCoordinatorTest {
             supportsProfileActions = true
         }
         val running = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { discovery.opened.await() }
         val profile = fixture.nextGateway().apply {
@@ -453,7 +453,7 @@ class AssistantNodeCoordinatorTest {
             supportsProfileActions = true
         }
         val running = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { discovery.opened.await() }
         val profile = fixture.nextGateway().apply { profileActionsProof = JsonPrimitive("true") }
@@ -470,7 +470,7 @@ class AssistantNodeCoordinatorTest {
         fixture.bindingSaved = true
         fixture.deviceToken = "saved-device-token"
         val running = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
         fixture.current = false
@@ -488,7 +488,7 @@ class AssistantNodeCoordinatorTest {
         }
         val original = fixture.gateway
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { original.catalogPublished.await() }
         val replacement = fixture.nextGateway().apply { requireRetirementOf = original }
@@ -524,7 +524,7 @@ class AssistantNodeCoordinatorTest {
         }
         val first = fixture.gateway.apply { blockClose = true }
         val oldService = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(500) { first.catalogPublished.await() }
 
@@ -532,7 +532,7 @@ class AssistantNodeCoordinatorTest {
         withTimeout(500) { first.closeRequested.await() }
         val replacement = fixture.nextGateway().apply { requireRetirementOf = first }
         val newService = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         runCurrent()
         assertThat(replacement.opened.isCompleted).isFalse()
@@ -553,7 +553,7 @@ class AssistantNodeCoordinatorTest {
         }
         val oldGatewayLink = fixture.gateway.apply { blockClose = true }
         val oldService = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(500) { oldGatewayLink.catalogPublished.await() }
 
@@ -564,7 +564,7 @@ class AssistantNodeCoordinatorTest {
 
         val replacement = fixture.nextGateway().apply { requireRetirementOf = oldGatewayLink }
         val newService = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(500) { replacement.catalogPublished.await() }
         assertThat(oldGatewayLink.closed).isTrue()
@@ -580,7 +580,7 @@ class AssistantNodeCoordinatorTest {
         }
         val first = fixture.gateway.apply { supportsHeartbeat = true }
         val service = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(500) { first.catalogPublished.await() }
         runCurrent()
@@ -611,7 +611,7 @@ class AssistantNodeCoordinatorTest {
         }
         val original = fixture.gateway.apply { answerOpen = false }
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(500) { original.opened.await() }
         val replacement = fixture.nextGateway().apply {
@@ -648,7 +648,7 @@ class AssistantNodeCoordinatorTest {
             }
             val original = fixture.gateway
             val reading = backgroundScope.launch {
-                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+                fixture.coordinator.runStandalone(fixture.binding)
             }
             withTimeout(5_000) { original.catalogPublished.await() }
             val replacement = fixture.nextGateway()
@@ -671,7 +671,7 @@ class AssistantNodeCoordinatorTest {
         }
         val original = fixture.gateway
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { original.catalogPublished.await() }
         val rejected = fixture.nextGateway().apply { rejectConnect = true }
@@ -696,7 +696,7 @@ class AssistantNodeCoordinatorTest {
             }
             val original = fixture.gateway
             val reading = backgroundScope.launch {
-                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+                fixture.coordinator.runStandalone(fixture.binding)
             }
             withTimeout(5_000) { original.catalogPublished.await() }
             val replacement = fixture.nextGateway()
@@ -715,7 +715,7 @@ class AssistantNodeCoordinatorTest {
             syncStartFailure = IOException("Synthetic network interruption")
         }
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         runCurrent()
         for ((index, pauseMs) in listOf(2_000L, 5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L).withIndex()) {
@@ -752,7 +752,7 @@ class AssistantNodeCoordinatorTest {
             networkBlocked.value = true
         }
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         advanceTimeBy(120_000)
         fixture.networkStatus.value = NetworkStatus.Connected
@@ -785,7 +785,7 @@ class AssistantNodeCoordinatorTest {
         }
         val original = fixture.gateway.apply { resultAckToHold = "read-119" }
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { original.catalogPublished.await() }
         repeat(120) { assertThat(original.readStatus("read-$it")["ok"]).isEqualTo(JsonPrimitive(true)) }
@@ -819,7 +819,7 @@ class AssistantNodeCoordinatorTest {
             }
             val original = fixture.gateway.apply { blockClose = true }
             val reading = backgroundScope.launch {
-                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+                fixture.coordinator.runStandalone(fixture.binding)
             }
             withTimeout(5_000) { original.catalogPublished.await() }
             val replacement = fixture.nextGateway()
@@ -843,7 +843,7 @@ class AssistantNodeCoordinatorTest {
         }
         val original = fixture.gateway.apply { resultAckToHold = "read-119" }
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { original.catalogPublished.await() }
         repeat(120) { assertThat(original.readStatus("read-$it")["ok"]).isEqualTo(JsonPrimitive(true)) }
@@ -872,7 +872,7 @@ class AssistantNodeCoordinatorTest {
                 supportsProfileActions = true
             }
             val running = backgroundScope.launch {
-                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+                fixture.coordinator.runStandalone(fixture.binding)
             }
             withTimeout(5_000) { discovery.opened.await() }
             val original = fixture.nextGateway().apply {
@@ -932,7 +932,7 @@ class AssistantNodeCoordinatorTest {
         withTimeout(5_000) { foreground.catalogPublished.await() }
         val reader = fixture.nextGateway()
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         runCurrent()
         assertThat(reader.opened.isCompleted).isFalse()
@@ -958,7 +958,7 @@ class AssistantNodeCoordinatorTest {
             blockClose = true
         }
         val reading = backgroundScope.launch {
-            fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+            fixture.coordinator.runStandalone(fixture.binding)
         }
         withTimeout(5_000) { reader.catalogPublished.await() }
         runCurrent()
@@ -997,7 +997,7 @@ class AssistantNodeCoordinatorTest {
             fixture.deviceStatusEnabled = true
             val reader = fixture.gateway.apply { foregroundScopeProof = JsonPrimitive(true) }
             val reading = backgroundScope.launch {
-                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+                fixture.coordinator.runStandalone(fixture.binding)
             }
             withTimeout(5_000) { reader.catalogPublished.await() }
             runCurrent()
@@ -1039,7 +1039,7 @@ class AssistantNodeCoordinatorTest {
                 blockClose = true
             }
             val reading = backgroundScope.launch {
-                fixture.coordinator.runStandalone(fixture.binding.sessionId, fixture.binding.roomId)
+                fixture.coordinator.runStandalone(fixture.binding)
             }
             withTimeout(5_000) { reader.catalogPublished.await() }
             runCurrent()

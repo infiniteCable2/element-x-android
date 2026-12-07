@@ -44,6 +44,7 @@ class OpenClawNodeConnection(
 
     private data class CatalogUpdate(val tools: JsonArray, val sentAtMs: Long)
 
+    private var supportsWakeState = false
     private val mutablePhase = MutableStateFlow(Phase.AwaitingChallenge)
     val phase = mutablePhase.asStateFlow()
     private var bootstrap = setup?.bootstrapToken
@@ -141,6 +142,7 @@ class OpenClawNodeConnection(
     private suspend fun connect(challenge: JsonObject) {
         check(mutablePhase.value == Phase.AwaitingChallenge) { "Unexpected native challenge." }
         mutablePhase.value = Phase.Authenticating
+        supportsWakeState = !initialSetup && challenge["matrixNodeWakeState"] == JsonPrimitive(true)
         val nonce = challenge.text("nonce")?.trim() ?: fail()
         val timestamp = (challenge["ts"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 } ?: fail()
         val local = identities.loadOrCreate().getOrThrow()
@@ -181,6 +183,7 @@ class OpenClawNodeConnection(
             })
             put("role", "node")
             put("scopes", JsonArray(emptyList()))
+            if (supportsWakeState) put("caps", JsonArray(listOf(JsonPrimitive("matrix.nodeWake.v1"))))
             put("commands", JsonArray(declaredCommands.map(::JsonPrimitive)))
             put("auth", buildJsonObject { put(if (initialSetup) "bootstrapToken" else "deviceToken", token) })
             put("device", buildJsonObject {
@@ -230,6 +233,21 @@ class OpenClawNodeConnection(
                 if (mutablePhase.value == Phase.PublishingTools) mutablePhase.value = Phase.Ready
             }
         }
+    }
+
+    suspend fun reportWakeState(foreground: Boolean, wakeEventId: String? = null, remainingMs: Long? = null) {
+        if (!supportsWakeState || mutablePhase.value != Phase.Ready) return
+        val state = buildJsonObject {
+            put("foreground", foreground)
+            if (wakeEventId != null) {
+                put("wakeEventId", wakeEventId)
+                put("remainingMs", requireNotNull(remainingMs))
+            }
+        }
+        request("node.event", buildJsonObject {
+            put("event", "matrix.nodeWake.state")
+            put("payloadJSON", state.toString())
+        }, trackResponse = false)
     }
 
     private suspend fun publishCatalog(tools: JsonArray) {

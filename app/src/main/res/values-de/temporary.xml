@@ -61,7 +61,7 @@
     <string name="screen_network_settings_title">Netzwerkfunktion</string>
     <string name="screen_network_settings_node">Netzwerk-Node</string>
     <string name="screen_network_settings_switch">Netzwerk-Node aktivieren</string>
-    <string name="screen_network_settings_switch_description">Die gekoppelte Node bleibt auch im Hintergrund erreichbar.</string>
+    <string name="screen_network_settings_switch_description">Verbindet die gekoppelte Node, solange Element geöffnet ist. Bei Anfragen im Hintergrund weckt ein Push die Node.</string>
     <string name="screen_network_settings_pause_to_pair">Deaktiviere die Netzwerk-Node, um sie erneut zu koppeln.</string>
     <string name="screen_network_settings_off">Pausiert, solange die Netzwerk-Node ausgeschaltet ist.</string>
     <string name="screen_network_settings_waiting_for_wifi">Pausiert. Verbinde dich mit einem erkennbaren, gesicherten WLAN ohne VPN.</string>
@@ -129,8 +129,6 @@
     <string name="screen_assistant_toolbox_connection_connected">Node verbunden</string>
     <string name="screen_assistant_toolbox_connection_rejected">Das Gateway hat den letzten Verbindungsversuch abgelehnt.</string>
     <string name="screen_assistant_toolbox_connection_timeout">Der letzte Verbindungsversuch hat zu lange gedauert.</string>
-    <string name="screen_assistant_toolbox_standalone_notification">Node-Hintergrundverbindung ist aktiviert</string>
-    <string name="screen_assistant_toolbox_standalone_stop">Node deaktivieren</string>
     <string name="screen_assistant_toolbox_read_only_call">Android Toolbox in diesem Anruf nur für Lesezugriffe</string>
     <string name="screen_assistant_toolbox_connection_failed">Die Verbindung zur Node konnte nicht aufgebaut werden oder wurde unterbrochen.</string>
     <string name="screen_room_details_node_description">Trage die Gerätekennung und den einmaligen Einrichtungscode von deinem Assistenten-Administrator ein. Dafür ist ein persönlich verifizierter, verschlüsselter Einzelchat nötig. Den App-Zugriff erlaubst du separat darunter.</string>

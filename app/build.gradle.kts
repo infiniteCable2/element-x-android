@@ -41,7 +41,6 @@ plugins {
 
 // The private prototype bundle is provided locally with -PassistantWakeWordBundle=<directory>.
 val assistantWakeWordBundle = providers.gradleProperty("assistantWakeWordBundle").orNull?.let(::file)
-val assistantNodePushTest = providers.gradleProperty("assistantNodePushTest").orNull == "true"
 val assistantOpeningAudio = providers.gradleProperty("assistantOpeningAudio").orNull == "true"
 val usesLocalElementCallSdk = !providers.gradleProperty("elementCallLocalVersion").orNull.isNullOrBlank()
 require(!assistantOpeningAudio || usesLocalElementCallSdk) {
@@ -62,7 +61,6 @@ android {
     }
 
     defaultConfig {
-        buildConfigField("boolean", "ASSISTANT_NODE_PUSH_TEST", assistantNodePushTest.toString())
         buildConfigField("boolean", "HAS_ASSISTANT_WAKE_WORD", (assistantWakeWordBundle != null).toString())
         val wakeWordCutoffFile = assistantWakeWordBundle?.resolve("assets/wakeword-cutoff.txt")?.takeIf { it.isFile }
         val wakeWordCutoff = wakeWordCutoffFile?.let {
@@ -153,7 +151,6 @@ android {
         }
 
         getByName("release") {
-            if (assistantNodePushTest) versionNameSuffix = "-node-push"
             resValue("string", "app_name", baseAppName)
             resValue(
                 "string",
