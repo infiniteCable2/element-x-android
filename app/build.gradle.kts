@@ -42,13 +42,9 @@ plugins {
 // The private prototype bundle is provided locally with -PassistantWakeWordBundle=<directory>.
 val assistantWakeWordBundle = providers.gradleProperty("assistantWakeWordBundle").orNull?.let(::file)
 val assistantOpeningAudio = providers.gradleProperty("assistantOpeningAudio").orNull == "true"
-val assistantMicrophoneDiagnostics = providers.gradleProperty("assistantMicrophoneDiagnostics").orNull == "true"
 val usesLocalElementCallSdk = !providers.gradleProperty("elementCallLocalVersion").orNull.isNullOrBlank()
 require(!assistantOpeningAudio || usesLocalElementCallSdk) {
     "Assistant opening audio requires a local Element Call SDK build with microphone buffering."
-}
-require(!assistantMicrophoneDiagnostics || (!assistantOpeningAudio && usesLocalElementCallSdk)) {
-    "Assistant microphone diagnostics require the updated local Element Call SDK and standard audio."
 }
 assistantWakeWordBundle?.let {
     require(it.resolve("lib/arm64-v8a/libwakeprobe.so").isFile && it.resolve("assets/wakeword.tflite").isFile) {
@@ -61,12 +57,10 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
     sourceSets.named("main") {
         kotlin.directories += if (assistantOpeningAudio) "src/assistantOpeningAudio/kotlin" else "src/assistantStandardAudio/kotlin"
-        kotlin.directories += if (assistantMicrophoneDiagnostics) "src/assistantMicrophoneDiagnostics/kotlin" else "src/assistantWithoutDiagnostics/kotlin"
         kotlin.directories += if (usesLocalElementCallSdk) "src/assistantLocalCallSdk/kotlin" else "src/assistantPublishedCallSdk/kotlin"
     }
 
     defaultConfig {
-        buildConfigField("boolean", "HAS_ASSISTANT_MICROPHONE_DIAGNOSTICS", assistantMicrophoneDiagnostics.toString())
         buildConfigField("boolean", "HAS_ASSISTANT_WAKE_WORD", (assistantWakeWordBundle != null).toString())
         val wakeWordCutoffFile = assistantWakeWordBundle?.resolve("assets/wakeword-cutoff.txt")?.takeIf { it.isFile }
         val wakeWordCutoff = wakeWordCutoffFile?.let {

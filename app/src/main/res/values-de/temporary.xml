@@ -184,9 +184,6 @@
     <string name="screen_assistant_settings_transparency_description">Die Einstellung betrifft den Hintergrund. Text und Bedienknöpfe bleiben deckend.</string>
     <string name="screen_assistant_settings_no_matches">Keine passenden Chats</string>
     <string name="screen_assistant_voice_reopen">Assistentenfenster öffnen</string>
-    <string name="screen_assistant_microphone_diagnostics">Mikrofondiagnose</string>
-    <string name="screen_assistant_microphone_diagnostics_description">Speichert Messwerte des letzten erfassten Assistentengesprächs auf diesem Gerät. Audio und Transkripte werden nie erfasst.</string>
-    <string name="screen_assistant_microphone_diagnostics_copy">Diagnose des letzten Gesprächs kopieren</string>
     <string name="screen_assistant_wake_word_waiting">Aktiviert. Wartet auf einen verfügbaren Assistenten.</string>
     <string name="screen_assistant_wake_word_paused">Während des Gesprächs pausiert</string>
     <string name="screen_assistant_voice_expand">Assistentenfenster ausklappen</string>

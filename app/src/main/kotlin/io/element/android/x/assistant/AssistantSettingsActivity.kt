@@ -7,8 +7,6 @@ package io.element.android.x.assistant
 
 import android.Manifest
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -338,24 +336,6 @@ class AssistantSettingsActivity : ComponentActivity() {
                             }
                         }
                         SpeechTimeoutSetting(voiceOptions.speechTimeoutSeconds) { scope.launch { prefs.setAssistantSpeechTimeout(it) } }
-                        if (BuildConfig.HAS_ASSISTANT_MICROPHONE_DIAGNOSTICS) {
-                            val diagnostics = controller.microphoneDiagnostics
-                            val enabled by diagnostics.enabled.collectAsState()
-                            val lastReport by diagnostics.lastReport.collectAsState()
-                            val label = stringResource(R.string.screen_assistant_microphone_diagnostics)
-                            PreferenceSwitch(
-                                title = label,
-                                subtitle = stringResource(R.string.screen_assistant_microphone_diagnostics_description),
-                                isChecked = enabled,
-                                onCheckedChange = diagnostics::setEnabled,
-                            )
-                            val report = lastReport
-                            if (report != null) {
-                                SettingsItem(R.string.screen_assistant_microphone_diagnostics_copy) {
-                                    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, report))
-                                }
-                            }
-                        }
                     }
                     AssistantSettingsPage.Tools -> {
                         val chat = selectedNode?.takeIf { it.sessionId == sessionId }

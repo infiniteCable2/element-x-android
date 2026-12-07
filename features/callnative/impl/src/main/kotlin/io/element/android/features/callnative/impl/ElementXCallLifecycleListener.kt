@@ -38,7 +38,11 @@ class ElementXCallLifecycleListener(
 ) : ElementCallLifecycleListener {
     override val isAppInForeground: Flow<Boolean> = appForegroundStateService.isInForeground
 
+    private var activeCall: ElementCallData? = null
+
+    @Synchronized
     override fun onCallStarted(callData: ElementCallData) {
+        activeCall = callData
         currentCallTracker.onCallStarted(CurrentCall.RoomCall(callData.roomId()))
         // Keeps the sync running with the app in the background: the call's membership, its to-device media keys
         // and the client's offline state all come through it, and SyncOrchestrator stops it otherwise.
@@ -52,10 +56,15 @@ class ElementXCallLifecycleListener(
         sessionCoroutineScope.launch { ringingCallTracker.onCallJoined(callData.toCallData()) }
     }
 
+    @Synchronized
     override fun onCallEnded(callData: ElementCallData?, reason: ElementCallEndReason) {
         Timber.i("Native call ended: $reason")
-        currentCallTracker.onCallEnded()
-        appForegroundStateService.updateIsInCallState(false)
+        // A previous call's homeserver leave can finish after a new call has already started.
+        if (activeCall === callData) {
+            activeCall = null
+            currentCallTracker.onCallEnded()
+            appForegroundStateService.updateIsInCallState(false)
+        }
         callData?.let { sessionCoroutineScope.launch { ringingCallTracker.onCallEnded(it.toCallData()) } }
     }
 

@@ -80,6 +80,23 @@ class ElementXCallLifecycleListenerTest {
         assertThat(ringingCallTracker.ended).isEmpty()
     }
 
+    @Test
+    fun `a late end from the previous call keeps the new call active`() = runTest {
+        val currentCallTracker = FakeCurrentCallTracker()
+        val foregroundState = FakeAppForegroundStateService()
+        val listener = createListener(currentCallTracker = currentCallTracker, appForegroundStateService = foregroundState)
+        val nextCall = A_CALL.copy()
+
+        listener.onCallStarted(A_CALL)
+        listener.onCallStarted(nextCall)
+        listener.onCallEnded(A_CALL, ElementCallEndReason.LEFT)
+
+        assertThat(currentCallTracker.calls).containsExactly(CurrentCall.RoomCall(A_ROOM_ID), CurrentCall.RoomCall(A_ROOM_ID))
+        assertThat(foregroundState.isInCall.value).isTrue()
+        listener.onCallEnded(nextCall, ElementCallEndReason.LEFT)
+        assertThat(foregroundState.isInCall.value).isFalse()
+    }
+
     private fun TestScope.createListener(
         currentCallTracker: FakeCurrentCallTracker = FakeCurrentCallTracker(),
         ringingCallTracker: FakeRingingCallTracker = FakeRingingCallTracker(),

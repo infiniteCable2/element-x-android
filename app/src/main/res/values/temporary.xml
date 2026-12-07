@@ -189,9 +189,6 @@
     <string name="screen_assistant_settings_transparency_description">Changes the background only. Text and controls remain fully visible.</string>
     <string name="screen_assistant_settings_no_matches">No matching chats</string>
     <string name="screen_assistant_voice_reopen">Open assistant window</string>
-    <string name="screen_assistant_microphone_diagnostics">Microphone diagnostics</string>
-    <string name="screen_assistant_microphone_diagnostics_description">Keep measurements from the latest assistant call on this device. Audio and transcripts are never included.</string>
-    <string name="screen_assistant_microphone_diagnostics_copy">Copy last call diagnostics</string>
     <string name="screen_assistant_wake_word_waiting">Enabled. Waiting for the assistant to become available.</string>
     <string name="screen_assistant_wake_word_paused">Paused during the call</string>
     <string name="screen_assistant_voice_expand">Expand assistant window</string>
