@@ -53,6 +53,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageT
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
 import io.element.android.libraries.matrix.ui.messages.toPlainText
 import io.element.android.libraries.push.impl.R
+import io.element.android.libraries.push.api.push.AssistantNodePushHandler
 import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.notifications.model.InviteNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
@@ -97,6 +98,7 @@ class DefaultNotifiableEventResolver(
     private val fallbackNotificationFactory: FallbackNotificationFactory,
     private val featureFlagService: FeatureFlagService,
     private val sessionStore: SessionStore,
+    private val assistantNodePushHandlers: Set<AssistantNodePushHandler>,
 ) : NotifiableEventResolver {
     override suspend fun resolveEvents(
         sessionId: SessionId,
@@ -164,6 +166,12 @@ class DefaultNotifiableEventResolver(
         }
         when (val content = this.content) {
             is NotificationContent.MessageLike.RoomMessage -> {
+                if ((content.messageType as? OtherMessageType)?.isAssistantNodeWake == true) {
+                    if (isEncrypted) {
+                        assistantNodePushHandlers.forEach { it.enqueueWake(this) }
+                    }
+                    throw NotificationResolverException.EventFilteredOut
+                }
                 val showMediaPreview = client.mediaPreviewService.getMediaPreviewValue().isPreviewEnabled(roomJoinRule)
                 val senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId)
                 val imageMimeType = content.getImageMimetype()

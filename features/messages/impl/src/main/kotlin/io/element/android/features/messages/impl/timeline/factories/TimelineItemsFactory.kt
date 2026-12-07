@@ -92,7 +92,7 @@ class TimelineItemsFactory(
     ): TimelineItem? {
         val timelineItem =
             when (val currentTimelineItem = timelineItems[index]) {
-                is MatrixTimelineItem.Event -> if (currentTimelineItem.event.isKeyVerificationRequest()) {
+                is MatrixTimelineItem.Event -> if (currentTimelineItem.event.isHiddenServiceMessage()) {
                     null
                 } else {
                     eventItemFactory.create(currentTimelineItem, index, timelineItems)
@@ -105,7 +105,7 @@ class TimelineItemsFactory(
     }
 }
 
-private fun EventTimelineItem.isKeyVerificationRequest(): Boolean {
+private fun EventTimelineItem.isHiddenServiceMessage(): Boolean {
     val messageType = (content as? MessageContent)?.type
-    return messageType is OtherMessageType && messageType.isKeyVerificationRequest
+    return messageType is OtherMessageType && (messageType.isKeyVerificationRequest || messageType.isAssistantNodeWake)
 }

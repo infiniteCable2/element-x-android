@@ -22,6 +22,7 @@ import io.element.android.libraries.designsystem.utils.CommonDrawables
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.push.api.notifications.ForegroundServiceType
 import io.element.android.libraries.push.api.notifications.NotificationIdProvider
+import io.element.android.x.BuildConfig
 import io.element.android.x.R
 import io.element.android.x.di.AppBindings
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,10 @@ class AssistantToolboxService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (BuildConfig.ASSISTANT_NODE_PUSH_TEST) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         latestStartId = startId
         // Android restarts a sticky service with a null intent once the previous start has been delivered.
         if (intent == null) return startMode(startLink(null, startId))

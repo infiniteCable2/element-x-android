@@ -29,6 +29,7 @@ import io.element.android.libraries.di.identifiers.SentrySdkDsn
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.matrix.api.platform.InitPlatformService
 import io.element.android.libraries.matrix.api.MatrixClientProvider
+import io.element.android.libraries.push.api.push.AssistantNodePushHandler
 import io.element.android.libraries.matrix.api.tracing.TracingService
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.push.api.notifications.bubbles.ConversationBubbleService
@@ -85,6 +86,9 @@ interface AppBindings {
     fun nativeCallScreenHost(): NativeCallScreenHost
 
     fun sentrySdkDsn(): SentrySdkDsn?
+
+    @Multibinds(allowEmpty = true)
+    fun assistantNodePushHandlers(): Set<AssistantNodePushHandler>
 
     @Multibinds(allowEmpty = true)
     fun appStartupHooks(): Set<AppStartupHook>

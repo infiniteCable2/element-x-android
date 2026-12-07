@@ -250,9 +250,14 @@ class AssistantNodeCoordinator(
         runStandaloneLink(sessionId, roomId)
     }
 
-    private suspend fun runStandaloneLink(sessionId: String, roomId: String) = coroutineScope {
+    internal suspend fun runPushProbe(binding: OpenClawNodeBinding) = standaloneOwner.withLock {
+        runStandaloneLink(binding.sessionId, binding.roomId, pushBinding = binding)
+    }
+
+    private suspend fun runStandaloneLink(sessionId: String, roomId: String, pushBinding: OpenClawNodeBinding? = null) = coroutineScope {
         val owner = currentCoroutineContext().job
         val saved = bindings.load().getOrNull()?.takeIf { it.sessionId == sessionId && it.roomId == roomId } ?: return@coroutineScope
+        if (pushBinding != null && pushBinding != saved) return@coroutineScope
         val closes = standaloneCloses?.takeIf { it.binding == saved } ?: StandaloneCloses(saved).also { standaloneCloses = it }
         val request = StandaloneRequest(saved, closes.pending)
         synchronized(admission) {
@@ -276,6 +281,7 @@ class AssistantNodeCoordinator(
                         roomId,
                         standalone = true,
                         profileActions = request.profileActions,
+                        pushProbe = pushBinding != null,
                         expectedBinding = saved,
                         recoveringTransport = retryIndex > 0,
                         pendingCloses = request.pendingCloses,
@@ -302,6 +308,7 @@ class AssistantNodeCoordinator(
                     request.link = null
                     (request.pausedLink === link).also { request.pausedLink = null }
                 }
+                if (pushBinding != null) break
                 when (end) {
                     SessionEnd.Terminal -> break
                     SessionEnd.LinkRenewal -> retryIndex = 0
@@ -333,6 +340,7 @@ class AssistantNodeCoordinator(
         lockscreenNavigationOnly: Boolean = false,
         standalone: Boolean = false,
         profileActions: Boolean = false,
+        pushProbe: Boolean = false,
         expectedBinding: OpenClawNodeBinding? = null,
         requireCallScope: Boolean = false,
         recoveringTransport: Boolean = false,
@@ -372,6 +380,7 @@ class AssistantNodeCoordinator(
                         lockscreenNavigationOnly = lockscreenNavigationOnly,
                         standalone = standalone,
                         profileActions = profileActions,
+                        pushProbe = pushProbe,
                         requireCallScope = requireCallScope,
                         recoveringTransport = recoveringTransport,
                         pendingCloses = pendingCloses,
@@ -437,6 +446,7 @@ class AssistantNodeCoordinator(
         lockscreenNavigationOnly: Boolean = false,
         standalone: Boolean = false,
         profileActions: Boolean = false,
+        pushProbe: Boolean = false,
         requireCallScope: Boolean = false,
         recoveringTransport: Boolean = false,
         pendingCloses: ArrayDeque<String>? = null,
@@ -485,6 +495,7 @@ class AssistantNodeCoordinator(
                 else -> surface.forInvocation(lockscreenNavigationOnly, ::canHandoff)
             }
             val allowedCommands = when {
+                pushProbe -> setOf("device.status")
                 profileActions -> null
                 standalone -> StandaloneAndroidToolLauncher.advertisedCommands
                 lockscreenNavigationOnly -> setOf("maps.navigate", "location.get")
@@ -590,7 +601,7 @@ class AssistantNodeCoordinator(
                         callScopeConfirmed = payload?.get("matrixForegroundCallsOnly") == JsonPrimitive(true)
                         if (profileActions && payload?.get("matrixProfileActions") != JsonPrimitive(true)) throw ForegroundScopeUnconfirmed()
                         if (requireCallScope && !callScopeConfirmed) throw ForegroundScopeUnconfirmed()
-                        if (standalone && !profileActions && callScopeConfirmed && payload?.get("matrixSupportsProfileActions") == JsonPrimitive(true)) {
+                        if (standalone && !pushProbe && !profileActions && callScopeConfirmed && payload?.get("matrixSupportsProfileActions") == JsonPrimitive(true)) {
                             throw ProfileActionsSupported()
                         }
                     }
