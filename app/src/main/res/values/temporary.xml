@@ -6,7 +6,7 @@
     <string name="a11y_assistant_move_down">Move down</string>
     <string name="screen_assistant_wake_word_title">Assistant wake word</string>
     <string name="screen_assistant_wake_word_lock_screen">Wake word on the lock screen</string>
-    <string name="screen_assistant_wake_word_lock_screen_description">Allows a voice call to the verified assistant paired with this chat. Only enabled Google Maps navigation can be passed to another app while the device is locked.</string>
+    <string name="screen_assistant_wake_word_lock_screen_description">Allows a voice call to the verified assistant paired with this chat. An enabled Node uses the same tool permissions while the device is locked.</string>
     <string name="screen_assistant_wake_word_description">Detect the wake word on this device. Detection pauses during calls.</string>
     <string name="screen_assistant_wake_word_starting">Starting microphone</string>
     <string name="screen_assistant_wake_word_listening">Listening for the wake word</string>

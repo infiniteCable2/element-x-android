@@ -6,7 +6,7 @@
     <string name="a11y_assistant_move_down">Nach unten schieben</string>
     <string name="screen_assistant_wake_word_title">Weckwort für den Assistenten</string>
     <string name="screen_assistant_wake_word_lock_screen">Weckwort bei gesperrtem Gerät</string>
-    <string name="screen_assistant_wake_word_lock_screen_description">Erlaubt einen Sprachanruf zum verifizierten Assistenten, der mit diesem Chat gekoppelt ist. Bei gesperrtem Gerät können nur freigegebene Navigationsziele an Google Maps übergeben werden.</string>
+    <string name="screen_assistant_wake_word_lock_screen_description">Erlaubt einen Sprachanruf zum verifizierten Assistenten, der mit diesem Chat gekoppelt ist. Für eine aktivierte Node gelten bei gesperrtem Gerät dieselben Werkzeugfreigaben.</string>
     <string name="screen_assistant_wake_word_description">Erkennt das Weckwort auf diesem Gerät. Während eines Anrufs pausiert die Erkennung.</string>
     <string name="screen_assistant_wake_word_starting">Mikrofon wird geöffnet</string>
     <string name="screen_assistant_wake_word_listening">Wartet auf das Weckwort</string>

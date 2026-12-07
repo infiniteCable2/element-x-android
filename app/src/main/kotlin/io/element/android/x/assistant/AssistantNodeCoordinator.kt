@@ -177,7 +177,6 @@ class AssistantNodeCoordinator(
     suspend fun runAssistant(
         sessionId: String,
         roomId: String,
-        lockscreenNavigationOnly: Boolean = false,
         onReadOnlyLink: () -> Unit = {},
         isInvocationCurrent: (String, String) -> Boolean,
     ) {
@@ -188,7 +187,7 @@ class AssistantNodeCoordinator(
         var sharedCall: (() -> Boolean)? = null
         val admitted = synchronized(admission) {
             val reader = standaloneRequest
-            if (reader != null && reader.binding.sessionId == sessionId && reader.profileActions && !lockscreenNavigationOnly) {
+            if (reader != null && reader.binding.sessionId == sessionId && reader.profileActions) {
                 // The Node and voice rooms may be chosen separately. The running voice session must
                 // independently prove the exact same decryption-ready Matrix device as the profile link.
                 val binding = reader.binding
@@ -234,7 +233,6 @@ class AssistantNodeCoordinator(
             runSession(
                 sessionId,
                 roomId,
-                lockscreenNavigationOnly = lockscreenNavigationOnly,
                 expectedBinding = previousBinding,
                 requireCallScope = requireCallScope,
                 pendingCloses = pendingCloses,
@@ -339,7 +337,6 @@ class AssistantNodeCoordinator(
     private suspend fun runSession(
         sessionId: String,
         roomId: String,
-        lockscreenNavigationOnly: Boolean = false,
         standalone: Boolean = false,
         profileActions: Boolean = false,
         availability: () -> AssistantNodeLifecycle.Availability? = { null },
@@ -379,7 +376,6 @@ class AssistantNodeCoordinator(
                         null,
                         surface.launcher,
                         pairingOnly = false,
-                        lockscreenNavigationOnly = lockscreenNavigationOnly,
                         standalone = standalone,
                         profileActions = profileActions,
                         availability = availability,
@@ -445,7 +441,6 @@ class AssistantNodeCoordinator(
         setup: OpenClawNodeSetup?,
         launcher: AndroidToolLauncher,
         pairingOnly: Boolean,
-        lockscreenNavigationOnly: Boolean = false,
         standalone: Boolean = false,
         profileActions: Boolean = false,
         availability: () -> AssistantNodeLifecycle.Availability? = { null },
@@ -487,38 +482,34 @@ class AssistantNodeCoordinator(
             var executing = false
             var invokeDeadline: OpenClawInvokeDeadline? = null
             fun canHandoff() = executing && !pairingOnly && isInvocationCurrent() && channel.isActive && (invokeDeadline?.remainingMs() ?: 0) > 0
-            val executionLauncher = when {
-                profileActions -> surface.forProfileInvocation(::canHandoff) {
-                    synchronized(admission) {
+            val readLink = standalone && !profileActions
+            val executionLauncher = if (readLink) StandaloneAndroidToolLauncher else surface.forInvocation(
+                remainingMs = { invokeDeadline?.remainingMs() ?: 0L },
+                hasForegroundCall = {
+                    !standalone || synchronized(admission) {
                         standaloneRequest?.takeIf { it.binding == binding }?.foregroundCall
                     }?.invoke() == true
-                }
-                standalone -> StandaloneAndroidToolLauncher
-                else -> surface.forInvocation(lockscreenNavigationOnly, ::canHandoff)
-            }
-            val allowedCommands = when {
-                profileActions -> null
-                standalone -> StandaloneAndroidToolLauncher.advertisedCommands
-                lockscreenNavigationOnly -> setOf("maps.navigate", "location.get")
-                else -> null
-            }
-            val catalogLauncher = if (standalone || lockscreenNavigationOnly) executionLauncher else launcher
+                },
+                isAuthorised = ::canHandoff,
+            )
+            val allowedCommands = StandaloneAndroidToolLauncher.advertisedCommands.takeIf { readLink }
+            val catalogLauncher = if (pairingOnly) launcher else executionLauncher
             var catalogSettings: AssistantChat? = null
             var excludedStandardCommands = emptySet<String>()
             // Availability and current action grants are independent of the current app launch surface.
             val catalogSession = AndroidToolSession(toolbox, catalogLauncher, allowedCommands) {
                 val chat = selected()?.first
                 // Re-evaluate handlers on a settings change without querying the package manager on every watchdog tick.
-                val excluded = if (!pairingOnly && !lockscreenNavigationOnly && (!standalone || profileActions)) {
+                val excluded = if (!pairingOnly && !readLink) {
                     if (chat != catalogSettings) {
                         excludedStandardCommands = toolTargets.excludedStandardCatalogCommands(chat)
                         catalogSettings = chat
                     }
                     excludedStandardCommands
                 } else emptySet()
-                val grants = chat.effectiveToolGrants(standalone) - excluded
+                val grants = chat.effectiveToolGrants() - excluded
                 val approved = chat?.approvedWifiAccessPoints.orEmpty()
-                val useWifi = !pairingOnly && !lockscreenNavigationOnly && AndroidToolCapabilities.NETWORK in grants && approved.isNotEmpty()
+                val useWifi = !pairingOnly && AndroidToolCapabilities.NETWORK in grants && approved.isNotEmpty()
                 useWifiObservation(useWifi)
                 if (useWifi) {
                     if (wifi.current()?.accessPoint?.key in approved) grants else grants - AndroidToolCapabilities.NETWORK
@@ -529,7 +520,7 @@ class AssistantNodeCoordinator(
             val executeSession = AndroidToolSession(toolbox, executionLauncher, allowedCommands) {
                 val selection = selected()
                 if (canHandoff()) {
-                    selection?.first.effectiveToolGrants(standalone)
+                    selection?.first.effectiveToolGrants()
                 } else {
                     emptySet()
                 }
@@ -554,7 +545,7 @@ class AssistantNodeCoordinator(
                 renewReadLink = standalone,
                 configuredNetworkCommands = {
                     val chat = if (profileActions) selected()?.first else null
-                    val grants = chat.effectiveToolGrants(standalone)
+                    val grants = chat.effectiveToolGrants()
                     if (chat?.approvedWifiAccessPoints.orEmpty().isEmpty() || AndroidToolCapabilities.NETWORK !in grants) {
                         emptySet()
                     } else {
@@ -751,7 +742,7 @@ class AssistantNodeCoordinator(
     }
 }
 
-internal fun AssistantChat?.effectiveToolGrants(standalone: Boolean): Set<String> = this?.let { chat ->
+internal fun AssistantChat?.effectiveToolGrants(): Set<String> = this?.let { chat ->
     val networkGrants = if (chat.networkNodeEnabled && chat.goEChargerSerials.isNotEmpty() &&
         AndroidToolCapabilities.NETWORK in chat.toolCapabilities
     ) {
@@ -764,12 +755,8 @@ internal fun AssistantChat?.effectiveToolGrants(standalone: Boolean): Set<String
     } else {
         emptySet()
     }
-    if (!standalone) {
-        networkGrants + toolboxGrants
-    } else {
-        val readGrants = if (AndroidToolCapabilities.DEVICE in toolboxGrants) toolboxGrants else toolboxGrants - "device.sensors.read"
-        networkGrants + readGrants + AndroidToolCapabilities.DEVICE + "device.status"
-    }
+    val readGrants = if (AndroidToolCapabilities.DEVICE in toolboxGrants) toolboxGrants else toolboxGrants - "device.sensors.read"
+    networkGrants + readGrants + AndroidToolCapabilities.DEVICE + "device.status"
 }.orEmpty()
 
 private val networkNodeCapabilities = setOf(

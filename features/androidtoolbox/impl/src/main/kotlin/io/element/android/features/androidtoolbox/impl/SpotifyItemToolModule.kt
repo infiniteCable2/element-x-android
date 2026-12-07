@@ -27,7 +27,7 @@ class SpotifyItemToolModule @Inject constructor(private val targets: AndroidTool
         "media.item.open", "Spotify handoff",
         parameterSchema(mapOf("app" to appAliasSchema, "uri" to buildJsonObject { put("type", "string"); put("maxLength", 256) }), "uri"),
         requiresTargetApp = true,
-        supportsUserHandoff = true,
+        supportsAppHandoff = true,
     ))
     override fun isAvailable(launcher: AndroidToolLauncher) = launcher.isAppAvailable(SPOTIFY_PACKAGE)
 

@@ -27,13 +27,13 @@ import kotlinx.serialization.json.put
 class DefaultAndroidToolLauncherFactory(@ApplicationContext private val context: Context) : AndroidToolLauncherFactory {
     override fun create(isVisible: () -> Boolean): AndroidToolLauncher = AndroidActivityLauncher(context, isVisible = isVisible)
 
-    override fun createLockscreenNavigation(isVisible: () -> Boolean): AndroidToolLauncher =
-        AndroidActivityLauncher(context, lockscreenNavigationOnly = true, isVisible = isVisible)
+    override fun createForAppHandoff(isAuthorised: () -> Boolean): AndroidToolLauncher =
+        AndroidActivityLauncher(context, authoriseHandoff = isAuthorised, isVisible = { false })
 }
 
 internal class AndroidActivityLauncher(
     private val context: Context,
-    private val lockscreenNavigationOnly: Boolean = false,
+    private val authoriseHandoff: (() -> Boolean)? = null,
     private val isVisible: () -> Boolean,
 ) : AndroidToolLauncher {
     override fun isInteractive() = interactionBlocked() == null
@@ -45,8 +45,8 @@ internal class AndroidActivityLauncher(
         val power = context.getSystemService(PowerManager::class.java)
         return when {
             keyguard == null || power == null -> inactive("Android could not check whether the phone is available for this action.")
-            !lockscreenNavigationOnly && keyguard.isDeviceLocked -> inactive("Unlock the phone to perform this Android action.")
-            !lockscreenNavigationOnly && (!power.isInteractive || keyguard.isKeyguardLocked) ->
+            keyguard.isDeviceLocked -> inactive("Unlock the phone to perform this Android action.")
+            !power.isInteractive || keyguard.isKeyguardLocked ->
                 inactive("Wake the phone and bring an Android window into view to perform this action.")
             !isVisible() -> inactive("Open Element or the local assistant on the phone to perform this action.")
             else -> null
@@ -63,18 +63,24 @@ internal class AndroidActivityLauncher(
         false
     }
 
+    // A validated app handoff is an ordinary request to Android. The platform controls whether the Activity becomes visible.
+    private fun submissionFailure(): AndroidToolResult.Failure? = when {
+        authoriseHandoff == null -> interactionBlocked()
+        authoriseHandoff() -> null
+        else -> AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "The Node invocation is no longer authorized.")
+    }
+
     override fun submit(action: AndroidAppLaunch): AndroidToolResult {
-        interactionBlocked()?.let { return it }
+        submissionFailure()?.let { return it }
         val uri = Uri.parse(action.uri)
-        if (lockscreenNavigationOnly && (action.packageName != MAPS_PACKAGE || uri.scheme != "https" || uri.encodedAuthority != "www.google.com" ||
-                uri.encodedPath != "/maps/dir/" || uri.getQueryParameters("dir_action") != listOf("navigate"))
-        ) return AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "Only Google Maps navigation is allowed in this session.")
         val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(action.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             if (intent.resolveActivity(context.packageManager) == null) {
                 return AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AVAILABLE, "No installed app can handle this action.")
             }
-            if (!isInteractive()) return AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "The assistant handoff was revoked.")
+            if (submissionFailure() != null) {
+                return AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "The app handoff was revoked.")
+            }
             context.startActivity(intent)
             // startActivity is a handoff, not proof of navigation, playback or completion inside another app.
             AndroidToolResult.Success(buildJsonObject {
@@ -84,28 +90,31 @@ internal class AndroidActivityLauncher(
         } catch (_: ActivityNotFoundException) {
             AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AVAILABLE, "The target app is unavailable.")
         } catch (_: SecurityException) {
-            AndroidToolResult.Failure(AndroidToolResult.Reason.NOT_AUTHORIZED, "Android refused this app launch.")
+            launchDenied(AndroidToolResult.Reason.NOT_AUTHORIZED)
         }
     }
 
     override fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult {
-        if (lockscreenNavigationOnly) {
-            return AndroidToolResult.Failure(AndroidToolResult.Reason.DEVICE_INACTIVE, "The assistant must be visible and unlocked.")
-        }
-        interactionBlocked()?.let { return it }
+        if (authoriseHandoff != null && selectedPackage.isNullOrBlank()) return unsupportedIntent()
+        submissionFailure()?.let { return it }
         check(intent.component == null && intent.`package` == null && intent.selector == null && intent.clipData == null)
         val requested = Intent(intent).setPackage(selectedPackage).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             if (requested.resolveActivity(context.packageManager) == null) return unsupportedIntent()
-            interactionBlocked()?.let { return it }
+            submissionFailure()?.let { return it }
             context.startActivity(requested)
             AndroidToolResult.Success(buildJsonObject { put("status", "submitted") })
         } catch (_: ActivityNotFoundException) {
             unsupportedIntent()
         } catch (_: SecurityException) {
-            AndroidToolResult.Failure(AndroidToolResult.Reason.PERMISSION_REQUIRED, "Android refused the handoff to the requested activity.")
+            launchDenied(AndroidToolResult.Reason.PERMISSION_REQUIRED)
         }
     }
+
+    private fun launchDenied(reason: AndroidToolResult.Reason) = AndroidToolResult.Failure(
+        if (authoriseHandoff != null) AndroidToolResult.Reason.ACTIVITY_START_DENIED else reason,
+        "Android refused the handoff to the requested activity.",
+    )
 
     private fun unsupportedIntent() = AndroidToolResult.Failure(
         AndroidToolResult.Reason.UNSUPPORTED, "No allowed app handles this Android action.",

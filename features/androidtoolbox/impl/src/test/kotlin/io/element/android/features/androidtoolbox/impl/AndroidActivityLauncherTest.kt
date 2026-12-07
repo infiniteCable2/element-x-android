@@ -50,7 +50,7 @@ class AndroidActivityLauncherTest : RobolectricTest() {
     private val launcher = AndroidActivityLauncher(context) { visible }
 
     @Test
-    fun `locked launcher only submits the Google Maps navigation URI while visible`() {
+    fun `authenticated app handoff delegates to Android while locked and stops immediately on revocation`() {
         every { keyguard.isDeviceLocked } returns true
         every { keyguard.isKeyguardLocked } returns true
         every { manager.resolveActivity(any<Intent>(), any<Int>()) } returns ResolveInfo().apply {
@@ -60,15 +60,13 @@ class AndroidActivityLauncherTest : RobolectricTest() {
                 applicationInfo = ApplicationInfo().apply { packageName = action.packageName }
             }
         }
-        val locked = AndroidActivityLauncher(context, lockscreenNavigationOnly = true) { visible }
-        val navigation = action.copy(uri = "https://www.google.com/maps/dir/?api=1&destination=Sample&dir_action=navigate")
-        assertThat(locked.submit(action)).isInstanceOf(AndroidToolResult.Failure::class.java)
-        assertThat(locked.submit(navigation.copy(packageName = "example.other"))).isInstanceOf(AndroidToolResult.Failure::class.java)
-        assertThat(locked.submit(navigation.copy(uri = navigation.uri.replace("www.google.com", "example.org"))))
-            .isInstanceOf(AndroidToolResult.Failure::class.java)
-        assertThat(locked.submit(navigation)).isInstanceOf(AndroidToolResult.Success::class.java)
+        var authorised = true
+        val node = DefaultAndroidToolLauncherFactory(context).createForAppHandoff { authorised }
         visible = false
-        assertThat(locked.submit(navigation)).isInstanceOf(AndroidToolResult.Failure::class.java)
+        assertThat(node.isInteractive()).isFalse()
+        assertThat(node.submit(action)).isInstanceOf(AndroidToolResult.Success::class.java)
+        authorised = false
+        assertThat(node.submit(action)).isInstanceOf(AndroidToolResult.Failure::class.java)
         verify(exactly = 1) { context.startActivity(any()) }
     }
 
@@ -148,8 +146,8 @@ class AndroidActivityLauncherTest : RobolectricTest() {
         var revokeOnPrompt = false
         var prompts = 0
         val profile = object : AndroidToolLauncher by background {
-            override val permitsUserHandoff = true
-            override suspend fun requestUserHandoff(
+            override val permitsAppHandoff = true
+            override suspend fun handoffToApp(
                 description: String,
                 perform: suspend (AndroidToolLauncher) -> AndroidToolResult,
             ): AndroidToolResult {

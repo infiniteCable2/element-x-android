@@ -293,19 +293,18 @@ class AssistantNodeCoordinatorTest {
             fixture.bindingSaved = true
             fixture.deviceToken = "saved-device-token"
             fixture.locationEnabled = true
-            fixture.visible = display != LocationDisplay.Hidden
+            fixture.visible = display == LocationDisplay.Element || display == LocationDisplay.OtherApp
             if (display == LocationDisplay.OtherApp) fixture.showReplacementSurface()
-            val locked = display == LocationDisplay.LockScreen
             val running = backgroundScope.launch {
-                fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId, lockscreenNavigationOnly = locked) { _, _ -> true }
+                fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
             }
             withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
             val announced = checkNotNull(fixture.gateway.announcedCommands).contains(JsonPrimitive("location.get"))
-            assertThat(announced).isEqualTo(!locked)
+            assertThat(announced).isEqualTo(fixture.visible)
             fixture.gateway.invocation(command = "location.get", params = "{}")
             val response = withTimeout(5_000) { fixture.gateway.result.await() }
             val expectedError = when (display) {
-                LocationDisplay.Hidden -> "DEVICE_INACTIVE"
+                LocationDisplay.Hidden -> "PERMISSION_REQUIRED"
                 LocationDisplay.LockScreen -> "PERMISSION_REQUIRED"
                 LocationDisplay.Element, LocationDisplay.OtherApp -> null
             }
@@ -325,7 +324,7 @@ class AssistantNodeCoordinatorTest {
         fixture.backgroundLocationEnabled = true
         fixture.visible = false
         val running = backgroundScope.launch {
-            fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId, lockscreenNavigationOnly = true) { _, _ -> true }
+            fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
         }
         withTimeout(5_000) { fixture.gateway.catalogPublished.await() }
         assertThat(checkNotNull(fixture.gateway.announcedCommands)).contains(JsonPrimitive("location.get"))
@@ -1180,7 +1179,7 @@ class AssistantNodeCoordinatorTest {
                 }
             }
         }, mockk(relaxed = true) {
-            every { showAppHandoff(any()) } answers { allowHandoffNotification }
+            every { showAppHandoff(any(), any()) } answers { allowHandoffNotification }
         }).apply { bind(this) { visible } }
 
         suspend fun approveHandoff() {

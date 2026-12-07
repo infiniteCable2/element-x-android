@@ -226,10 +226,10 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         selected.value = choice.copy(toolDefaultAppAliases = mapOf(category to clockApp.alias))
         var switchTarget = true
         val profile = object : AndroidToolLauncher by launcher {
-            override val permitsUserHandoff = true
+            override val permitsAppHandoff = true
             override fun isInteractive() = false
 
-            override suspend fun requestUserHandoff(
+            override suspend fun handoffToApp(
                 description: String,
                 perform: suspend (AndroidToolLauncher) -> AndroidToolResult,
             ): AndroidToolResult {

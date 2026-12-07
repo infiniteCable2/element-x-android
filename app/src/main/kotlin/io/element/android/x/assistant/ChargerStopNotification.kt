@@ -22,7 +22,6 @@ import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.x.R
 
 internal const val CHARGER_STOP_CONFIRMATION_MS = 15_000L
-internal const val ANDROID_HANDOFF_CONFIRMATION_MS = 15_000L
 
 @Inject
 class ChargerStopNotification(@ApplicationContext private val context: Context) {
@@ -31,9 +30,9 @@ class ChargerStopNotification(@ApplicationContext private val context: Context) 
         R.string.screen_assistant_go_e_stop_confirm, R.string.screen_assistant_go_e_stop_review, CHARGER_STOP_CONFIRMATION_MS,
     )
 
-    fun showAppHandoff(token: String): Boolean = show(
+    fun showAppHandoff(token: String, remainingMs: Long): Boolean = show(
         token, AndroidHandoffConfirmationActivity::class.java, ANDROID_HANDOFF_INTENT_SCHEME, HANDOFF_CHANNEL,
-        R.string.screen_assistant_handoff_title, R.string.screen_assistant_handoff_notification, ANDROID_HANDOFF_CONFIRMATION_MS,
+        R.string.screen_assistant_handoff_title, R.string.screen_assistant_handoff_notification, remainingMs,
     )
 
     private fun show(
@@ -66,7 +65,6 @@ class ChargerStopNotification(@ApplicationContext private val context: Context) 
             .setContentTitle(title)
             .setContentText(context.getString(textId))
             .setContentIntent(tap)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setAutoCancel(true)
             .setTimeoutAfter(timeoutMs)
             .build()

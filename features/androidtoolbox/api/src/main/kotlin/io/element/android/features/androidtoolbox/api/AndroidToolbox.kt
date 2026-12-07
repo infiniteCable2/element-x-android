@@ -24,7 +24,7 @@ data class AndroidToolDefinition(
     val requiresTargetApp: Boolean = false,
     private val selectionCommand: String? = null,
     val nodePluginId: String = "android-toolbox",
-    val supportsUserHandoff: Boolean = false,
+    val supportsAppHandoff: Boolean = false,
 ) {
     val selectionKey: String
         get() {
@@ -53,11 +53,11 @@ interface AndroidToolModule {
 
 data class AndroidAppLaunch(val packageName: String, val uri: String)
 
-/** A launch surface belongs to a visible, user-initiated assistant session, not to remote JSON. */
+/** Local adapter for Android intents, interactive surfaces and operation-specific confirmations. */
 interface AndroidToolLauncher {
     val requiresBackgroundLocationPermission: Boolean get() = false
     val permitsBackgroundActions: Boolean get() = false
-    val permitsUserHandoff: Boolean get() = false
+    val permitsAppHandoff: Boolean get() = false
 
     fun isInteractive(): Boolean
     /** Explains a failed [isInteractive] check without granting any new launch authority. */
@@ -66,7 +66,7 @@ interface AndroidToolLauncher {
         "Open Element or the local assistant on the phone to perform this action.",
     )
     fun isAppAvailable(packageName: String): Boolean
-    suspend fun requestUserHandoff(
+    suspend fun handoffToApp(
         description: String,
         perform: suspend (AndroidToolLauncher) -> AndroidToolResult,
     ): AndroidToolResult = interactionFailure()
@@ -88,7 +88,7 @@ sealed interface ChargerStopConfirmation {
 fun interface AndroidToolLauncherFactory {
     fun create(isVisible: () -> Boolean): AndroidToolLauncher
 
-    fun createLockscreenNavigation(isVisible: () -> Boolean): AndroidToolLauncher = create(isVisible)
+    fun createForAppHandoff(isAuthorised: () -> Boolean): AndroidToolLauncher? = null
 }
 
 sealed interface AndroidToolResult {
@@ -102,6 +102,7 @@ sealed interface AndroidToolResult {
         NOT_AUTHORIZED,
         PERMISSION_REQUIRED,
         DEVICE_INACTIVE,
+        ACTIVITY_START_DENIED,
         UNSUPPORTED,
         TARGET_REQUIRED,
         EXECUTION_FAILED,

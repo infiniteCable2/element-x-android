@@ -73,7 +73,7 @@ class DefaultAndroidToolbox(
                 )
             }
             val blocked = interactionFailure()
-            val useHandoff = blocked != null && !standalone && definition.supportsUserHandoff && launcher.permitsUserHandoff
+            val useHandoff = blocked != null && !standalone && definition.supportsAppHandoff && launcher.permitsAppHandoff
             if (blocked != null && !useHandoff) return@withContext blocked
             suspend fun liveGrants() = grants().takeIf {
                 allowed(it) && hasLocationGrant(module.capability, launcher, it) && (useHandoff || interactionFailure() == null)
@@ -81,7 +81,7 @@ class DefaultAndroidToolbox(
             try {
                 module.executionUnavailable(launcher)?.let { return@withContext it }
                 val result = if (useHandoff) {
-                    executeWithUserHandoff(module, definition, params, launcher, ::liveGrants)
+                    executeAppHandoff(module, definition, params, launcher, ::liveGrants)
                 } else {
                     module.execute(command, params, launcher, ::liveGrants)
                 }
@@ -96,7 +96,7 @@ class DefaultAndroidToolbox(
             }
         }
 
-    private suspend fun executeWithUserHandoff(
+    private suspend fun executeAppHandoff(
         module: AndroidToolModule,
         definition: AndroidToolDefinition,
         params: JsonObject,
@@ -116,9 +116,9 @@ class DefaultAndroidToolbox(
         val preview = module.execute(definition.command, params, probe, liveGrants)
         if (preview is AndroidToolResult.Failure) return preview
         val expected = proposed ?: return unavailableToolConsent()
-        return launcher.requestUserHandoff(definition.description) { confirmed ->
-            if (liveGrants().isEmpty()) return@requestUserHandoff unavailableToolConsent()
-            module.executionUnavailable(confirmed)?.let { return@requestUserHandoff it }
+        return launcher.handoffToApp(definition.description) { confirmed ->
+            if (liveGrants().isEmpty()) return@handoffToApp unavailableToolConsent()
+            module.executionUnavailable(confirmed)?.let { return@handoffToApp it }
             val exactLauncher = object : AndroidToolLauncher by confirmed {
                 override fun submit(action: AndroidAppLaunch) =
                     if (expected == HandoffTarget.App(action)) confirmed.submit(action) else unavailableToolConsent()
@@ -130,7 +130,7 @@ class DefaultAndroidToolbox(
                     return confirmed.submitIntent(intent, selectedPackage)
                 }
             }
-            // Revalidate the original parameters and explicit app grant after the user acts.
+            // Revalidate the original parameters and explicit app grant immediately before submitting to Android.
             module.execute(definition.command, params, exactLauncher, liveGrants)
         }
     }

@@ -28,7 +28,7 @@ class AndroidToolSessionTest {
     private val params = JsonObject(mapOf("query" to JsonPrimitive("Sample park")))
 
     @Test
-    fun `lock screen session only advertises and executes granted navigation`() = runTest {
+    fun `a restricted session only advertises and executes its allowed commands`() = runTest {
         val launcher = RecordingAndroidToolLauncher()
         val toolbox = DefaultAndroidToolbox(setOf(GoogleMapsToolModule()), testCoroutineDispatchers())
         var grants = setOf("maps")

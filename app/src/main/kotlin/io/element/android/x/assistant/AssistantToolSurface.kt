@@ -35,41 +35,40 @@ class AssistantToolSurface(
     internal val androidHandoff = pendingHandoff.asStateFlow()
     val launcher = factory.create { binding?.isVisible?.invoke() == true }
 
-    fun forInvocation(lockscreenNavigationOnly: Boolean = false, isAuthorised: () -> Boolean): AndroidToolLauncher {
-        return invocationLauncher(lockscreenNavigationOnly, profile = false, isAuthorised) { true }
-    }
-
-    fun forProfileInvocation(isAuthorised: () -> Boolean, hasForegroundCall: () -> Boolean): AndroidToolLauncher =
-        invocationLauncher(lockscreenNavigationOnly = false, profile = true, isAuthorised, hasForegroundCall)
-
-    private fun invocationLauncher(
-        lockscreenNavigationOnly: Boolean,
-        profile: Boolean,
+    fun forInvocation(
+        remainingMs: () -> Long,
+        hasForegroundCall: () -> Boolean = { true },
         isAuthorised: () -> Boolean,
-        hasForegroundCall: () -> Boolean,
     ): AndroidToolLauncher {
         fun callVisible() = hasForegroundCall() && binding?.isVisible?.invoke() == true
-        val allowed = { isAuthorised() && (callVisible() || profile && elementWindow?.isVisible?.invoke() == true) }
-        val delegate = if (lockscreenNavigationOnly) factory.createLockscreenNavigation(allowed) else factory.create(allowed)
+        fun hasWindow() = callVisible() || elementWindow?.isVisible?.invoke() == true
+        val window = factory.create(::hasWindow)
+        val delegate = factory.create { isAuthorised() && hasWindow() }
         return object : AndroidToolLauncher by delegate {
-            override val requiresBackgroundLocationPermission = lockscreenNavigationOnly || profile
-            override val permitsBackgroundActions = profile
-            override val permitsUserHandoff = profile && !lockscreenNavigationOnly
+            override val requiresBackgroundLocationPermission get() = !window.isInteractive()
+            override val permitsBackgroundActions = true
+            override val permitsAppHandoff = true
 
-            override suspend fun requestUserHandoff(
+            override suspend fun handoffToApp(
                 description: String,
                 perform: suspend (AndroidToolLauncher) -> AndroidToolResult,
             ): AndroidToolResult {
-                if (!permitsUserHandoff || !isAuthorised()) return interactionFailure()
+                if (!isAuthorised()) return interactionFailure()
+                factory.createForAppHandoff(isAuthorised)?.let { platform ->
+                    val result = perform(platform)
+                    if (result !is AndroidToolResult.Failure || result.reason != AndroidToolResult.Reason.ACTIVITY_START_DENIED) return result
+                }
                 val request = PendingAndroidHandoff(description, UUID.randomUUID().toString(), isAuthorised)
                 if (!pendingHandoff.compareAndSet(null, request)) {
                     return unavailableHandoff("An Android action is already awaiting confirmation on the phone.")
                 }
                 try {
-                    if (!stopNotification.showAppHandoff(request.token)) {
+                    val budget = remainingMs()
+                    if (budget <= 0) return unavailableHandoff("The Android action expired before confirmation on the phone.")
+                    if (!stopNotification.showAppHandoff(request.token, budget)) {
                         return unavailableHandoff("Enable Toolbox confirmation notifications in Android to approve this action.")
                     }
-                    return when (val answer = withTimeoutOrNull(ANDROID_HANDOFF_CONFIRMATION_MS) { request.decision.await() }) {
+                    return when (val answer = withTimeoutOrNull(budget) { request.decision.await() }) {
                         null, AndroidHandoffDecision.Expired -> unavailableHandoff("The Android action expired before confirmation on the phone.")
                         AndroidHandoffDecision.Declined -> AndroidToolResult.Failure(
                             AndroidToolResult.Reason.NOT_AUTHORIZED,
@@ -93,13 +92,13 @@ class AssistantToolSurface(
             override fun submitIntent(intent: Intent, selectedPackage: String?): AndroidToolResult = handoff { delegate.submitIntent(intent, selectedPackage) }
 
             override suspend fun confirmChargerStop(deviceKey: String): ChargerStopConfirmation {
-                if (lockscreenNavigationOnly || !isAuthorised() || pendingStop.value != null) return ChargerStopConfirmation.Unavailable
+                if (!isAuthorised() || pendingStop.value != null) return ChargerStopConfirmation.Unavailable
                 val before = binding
                 val request = if (before != null && callVisible() && delegate.isInteractive()) {
                     PendingChargerStop(deviceKey) { binding === before && callVisible() && delegate.isInteractive() }
-                } else if (profile) {
+                } else {
                     PendingChargerStop(deviceKey, UUID.randomUUID().toString(), isAuthorised)
-                } else return ChargerStopConfirmation.Unavailable
+                }
                 return awaitChargerStop(request)
             }
 

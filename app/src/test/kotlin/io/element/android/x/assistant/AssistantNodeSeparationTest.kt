@@ -54,10 +54,10 @@ class AssistantNodeSeparationTest {
             networkNodeEnabled = true,
             toolboxEnabled = false,
         )
-        assertThat(chat.effectiveToolGrants(standalone = true))
+        assertThat(chat.effectiveToolGrants())
             .containsExactly(network, disabledChargerRead, AndroidToolCapabilities.DEVICE, "device.status")
-        assertThat(chat.copy(toolboxEnabled = true).effectiveToolGrants(standalone = true)).containsAtLeast(background, sensor)
-        assertThat(chat.copy(networkNodeEnabled = false).effectiveToolGrants(standalone = true))
+        assertThat(chat.copy(toolboxEnabled = true).effectiveToolGrants()).containsAtLeast(background, sensor)
+        assertThat(chat.copy(networkNodeEnabled = false).effectiveToolGrants())
             .containsExactly(AndroidToolCapabilities.DEVICE, "device.status")
     }
 }
