@@ -28,6 +28,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageT
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageFormat
 import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
@@ -49,6 +50,7 @@ import io.element.android.libraries.matrix.test.FakeMatrixClientProvider
 import io.element.android.libraries.matrix.test.notification.FakeNotificationService
 import io.element.android.libraries.matrix.test.notification.aNotificationData
 import io.element.android.libraries.matrix.test.permalink.FakePermalinkParser
+import io.element.android.libraries.push.api.push.AssistantNodePushHandler
 import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.notifications.fake.FakeNotificationMediaRepo
 import io.element.android.libraries.push.impl.notifications.fixtures.aNotifiableMessageEvent
@@ -1055,11 +1057,29 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
         return getOrNull()?.get(request)
     }
 
+    @Test
+    fun `encrypted assistant wake is handed to the node without a chat notification`() = runTest {
+        val wake = aNotificationData(
+            content = NotificationContent.MessageLike.RoomMessage(A_USER_ID_2, OtherMessageType("io.openclaw.node.wake", "Wake")),
+        ).copy(isEncrypted = true)
+        val received = mutableListOf<NotificationData>()
+        val request = aPushRequest(A_SESSION_ID, A_ROOM_ID, AN_EVENT_ID, "firebase")
+        val resolver = createDefaultNotifiableEventResolver(
+            notificationResult = Result.success(mapOf(AN_EVENT_ID to Result.success(wake))),
+            assistantNodePushHandlers = setOf(AssistantNodePushHandler { received.add(it) }),
+        )
+
+        assertThat(resolver.resolveEvents(A_SESSION_ID, listOf(request)).getOrThrow().getValue(request).exceptionOrNull())
+            .isEqualTo(NotificationResolverException.EventFilteredOut)
+        assertThat(received).containsExactly(wake)
+    }
+
     private fun createDefaultNotifiableEventResolver(
         notificationService: FakeNotificationService? = FakeNotificationService(),
         notificationResult: Result<Map<EventId, Result<NotificationData>>> = Result.success(emptyMap()),
         callNotificationEventResolver: FakeCallNotificationEventResolver = FakeCallNotificationEventResolver(),
         sessionStore: SessionStore = InMemorySessionStore(),
+        assistantNodePushHandlers: Set<AssistantNodePushHandler> = emptySet(),
     ): DefaultNotifiableEventResolver {
         val context = RuntimeEnvironment.getApplication() as Context
         notificationService?.givenGetNotificationsResult(notificationResult)
@@ -1085,6 +1105,7 @@ class DefaultNotifiableEventResolverTest : RobolectricTest() {
             ),
             featureFlagService = FakeFeatureFlagService(),
             sessionStore = sessionStore,
+            assistantNodePushHandlers = assistantNodePushHandlers,
         )
     }
 }

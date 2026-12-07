@@ -135,4 +135,7 @@ data class OtherMessageType(
      */
     val isKeyVerificationRequest: Boolean
         get() = msgType == "m.key.verification.request"
+
+    val isAssistantNodeWake: Boolean
+        get() = msgType == "io.openclaw.node.wake"
 }

@@ -13,6 +13,7 @@ import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.services.appnavstate.api.AppForegroundStateService
+import io.element.android.x.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
@@ -35,6 +36,7 @@ class AssistantNodeServiceStartup(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun startObserving() {
         foreground.startObservingForeground()
+        if (BuildConfig.ASSISTANT_NODE_PUSH_TEST) return
         scope.launch {
             lockScreen.awaitInitialLockCheck()
             val canStartService = combine(foreground.isInForeground, lockScreen.lockState, lockScreen.isSetupRequired()) { visible, lock, setupRequired ->
