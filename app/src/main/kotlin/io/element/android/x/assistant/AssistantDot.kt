@@ -75,7 +75,7 @@ import io.element.android.x.R
 import kotlin.math.roundToInt
 
 internal val assistantDotSize = 52.dp
-private val assistantControlsCornerRadius = 24.dp
+private val assistantControlsCornerRadius = assistantDotSize / 2f
 private val assistantConfirmationCornerRadius = 16.dp
 
 internal class AssistantDotPosition {
@@ -156,7 +156,7 @@ internal fun AssistantDot(
                     } while (true)
                 }
             }
-            .padding(4.dp),
+            .padding(if (avatar == null || repeatSpeech) 4.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (repeatSpeech) {
@@ -206,7 +206,7 @@ internal fun AssistantDotSession(
     BoxWithConstraints(modifier) {
         val maxControlsWidth = maxWidth.coerceAtMost(400.dp)
         val nameWidth = if (orientation == Orientation.Vertical) 104.dp else {
-            val horizontalInsets = 20.dp
+            val horizontalInsets = 16.dp
             val actionWidth = 48.dp * 4f
             (maxControlsWidth - assistantDotSize - horizontalInsets - actionWidth).coerceIn(56.dp, 104.dp)
         }
@@ -281,9 +281,13 @@ internal fun AssistantDotSession(
                             }
                         }
                         if (orientation == Orientation.Vertical) {
-                            Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    dot(Modifier, false)
+                            Column(Modifier.padding(end = 4.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.Start),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    dot(Modifier.align(Alignment.Top), false)
                                     identity()
                                 }
                                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { actions() }
@@ -291,10 +295,10 @@ internal fun AssistantDotSession(
                             }
                         } else {
                             Row(
-                                modifier = Modifier.padding(horizontal = 4.dp),
+                                modifier = Modifier.padding(end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                dot(Modifier, false)
+                                dot(Modifier.align(Alignment.Top), false)
                                 Box(Modifier.padding(start = 8.dp, end = 4.dp)) { identity() }
                                 Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) { actions() }
                                 hangUp()

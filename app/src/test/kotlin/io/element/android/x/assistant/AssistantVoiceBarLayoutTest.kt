@@ -150,6 +150,15 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         }
         val context = requireNotNull(activity)
         val dot = onNodeWithContentDescription(context.getString(AssistantVoicePhase.Connected.label()))
+        fun assertAvatarAtControlsEdge() {
+            val avatar = dot.fetchSemanticsNode().boundsInWindow
+            val panel = touchable.getValue(DotPart.Controls)
+            assertThat(avatar.left).isWithin(1f).of(panel.bounds.left)
+            assertThat(avatar.top).isWithin(1f).of(panel.bounds.top)
+            assertThat(avatar.width).isWithin(1f).of(avatar.height)
+            assertThat(panel.cornerRadiusPx).isWithin(1f).of(avatar.width / 2f)
+        }
+
         val identity = onNodeWithText("Avery")
         val status = onNodeWithText(context.getString(AssistantVoicePhase.Connected.label()))
         val middle = onNodeWithText(pendingCaptions[6].text)
@@ -165,6 +174,7 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         dot.performClick()
         identity.assertIsDisplayed()
         status.assertIsDisplayed()
+        assertAvatarAtControlsEdge()
         assertThat(identity.fetchSemanticsNode().boundsInRoot.left).isGreaterThan(dot.fetchSemanticsNode().boundsInRoot.left)
         assertThat(status.fetchSemanticsNode().boundsInRoot.top).isGreaterThan(identity.fetchSemanticsNode().boundsInRoot.top)
         runOnIdle {
@@ -188,6 +198,7 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         dot.performClick()
         identity.assertIsDisplayed()
         status.assertIsDisplayed()
+        assertAvatarAtControlsEdge()
         runOnIdle {
             assertThat(touchable.keys).containsExactly(DotPart.Controls, DotPart.Transcript)
             val controls = touchable.getValue(DotPart.Controls).bounds
