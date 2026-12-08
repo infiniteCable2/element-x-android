@@ -58,6 +58,13 @@ class AssistantChatResolverTest {
         pinSetupRequired.value = false
         pinSetup.value = true
         assertThat(resolver.resolve()).isEqualTo(AssistantChatState.Locked)
+        var directoryReads = 0
+        val operator = resolver.resolveOperator {
+            directoryReads++
+            chat
+        }
+        assertThat(operator).isEqualTo(AssistantChatState.Locked)
+        assertThat(directoryReads).isEqualTo(0)
         verify(exactly = 0) { preferences.getAndroidAssistantChatFlow() }
     }
 

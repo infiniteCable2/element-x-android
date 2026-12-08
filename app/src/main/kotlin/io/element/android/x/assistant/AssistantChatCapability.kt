@@ -56,11 +56,13 @@ class AssistantChatCapability(
         .callTimeout(5, TimeUnit.SECONDS)
         .build()
 
-    suspend fun confirm(target: AssistantChat): AssistantChat? = withTimeoutOrNull(12.seconds) {
+    suspend fun confirm(target: AssistantChat): AssistantChat? = identify(target)?.chat
+
+    internal suspend fun identify(target: AssistantChat): ConfirmedAgent? = withTimeoutOrNull(12.seconds) {
         runCatchingExceptions { request(target) }.getOrNull()
     }
 
-    private suspend fun request(target: AssistantChat): AssistantChat? {
+    private suspend fun request(target: AssistantChat): ConfirmedAgent? {
         val client = clients.getOrRestore(target.sessionId).getOrNull() ?: return null
         val peer = client.verifiedAssistantPeer(target.sessionId, target.roomId) ?: return null
         val bound = bindings.load().getOrThrow()?.takeIf {
@@ -82,7 +84,8 @@ class AssistantChatCapability(
             }
         }
         if (response.eventType != AssistantCapabilityEvent.TYPE || client.verifiedAssistantPeer(target.sessionId, target.roomId) != peer) return null
-        return target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value)
+        val agentId = AssistantCapabilityEvent.agentId(response.contentJson)
+        return ConfirmedAgent(target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value), agentId)
     }
 
     private suspend fun roomDeviceHint(target: AssistantChat, peer: UserId): String? {
@@ -138,8 +141,12 @@ internal object AssistantCapabilityEvent {
         val event = parse(json) ?: return false
         return event["v"] == JsonPrimitive(1) && event["kind"] == JsonPrimitive("response") &&
             event["room_id"] == JsonPrimitive(room.value) && event["request_id"] == JsonPrimitive(requestId) &&
-            event["assistant"] == JsonPrimitive(true)
+            event["assistant"] == JsonPrimitive(true) && ("agent_id" !in event || agentId(json) != null)
     }
+
+    fun agentId(json: String): String? =
+        (parse(json)?.get("agent_id") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it.matches(Regex("[a-z0-9][a-z0-9_-]{0,63}")) }
 
     fun deviceHint(json: String, peer: UserId): String? {
         val event = parse(json) ?: return null

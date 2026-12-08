@@ -137,6 +137,7 @@ fun HomeTopBar(
                             else -> stringResource(selectedNavigationItem.labelRes)
                         }
                     }
+                    HomeNavigationBarItem.Assistants -> stringResource(selectedNavigationItem.labelRes)
                     HomeNavigationBarItem.Spaces -> null
                 }
                 displayTitle?.let {

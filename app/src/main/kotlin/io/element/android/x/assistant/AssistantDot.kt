@@ -10,14 +10,17 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -103,8 +107,12 @@ internal fun AssistantDot(
     modifier: Modifier = Modifier,
     signal: AssistantVoiceSignal? = null,
     repeatSpeech: Boolean = false,
+    onHold: (() -> Unit)? = null,
+    holdLabel: String? = null,
 ) {
     val move by rememberUpdatedState(onDrag)
+    val tap by rememberUpdatedState(onTap)
+    val hold by rememberUpdatedState(onHold)
     val status = if (repeatSpeech) stringResource(R.string.screen_assistant_repeat_speech) else phase?.let { stringResource(it.label()) }
     val colour by animateColorAsState((signal ?: AssistantVoiceSignal.Neutral).colour(), label = "Assistant dot outline")
     Box(
@@ -112,15 +120,39 @@ internal fun AssistantDot(
             .clip(CircleShape)
             .background(ElementTheme.colors.bgCanvasDefault)
             .border(2.dp, colour, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap)
+            .combinedClickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap, onLongClickLabel = holdLabel, onLongClick = onHold)
             .semantics {
                 contentDescription = status ?: actionLabel
                 if (repeatSpeech) liveRegion = LiveRegionMode.Polite
             }
             .pointerInput(Unit) {
-                detectDragGestures { change, offset ->
-                    change.consume()
-                    move(offset)
+                // Commit a touch action on release so moving a held point cannot also open its chat.
+                // combinedClickable supplies keyboard and accessibility actions.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
+                    down.consume()
+                    var dragging = false
+                    var previous = down.position
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.isConsumed || event.changes.size > 1) break
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) dragging = true
+                        if (dragging) move(change.position - previous)
+                        previous = change.position
+                        change.consume()
+                        if (!change.pressed) {
+                            if (!dragging) {
+                                val longAction = hold
+                                if (longAction != null && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
+                                    longAction()
+                                } else {
+                                    tap()
+                                }
+                            }
+                            break
+                        }
+                    } while (true)
                 }
             }
             .padding(4.dp),
@@ -163,6 +195,7 @@ internal fun AssistantDotSession(
     onHangUp: () -> Unit,
     onBounds: (DotPart, AssistantTouchablePanel?) -> Unit,
     confirmation: (@Composable () -> Unit)?,
+    onOpenChat: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val state = frame.voice
@@ -188,6 +221,8 @@ internal fun AssistantDotSession(
                 phase = state.phase,
                 actionLabel = actionLabel,
                 onTap = onToggleControls,
+                onHold = onOpenChat,
+                holdLabel = stringResource(R.string.assistant_dot_chat),
                 onDrag = { position.move(it, travel) },
                 signal = signal,
                 repeatSpeech = compact && talkStatus == AssistantTalkStatus.RepeatSpeech,
@@ -228,6 +263,9 @@ internal fun AssistantDotSession(
                         val actions: @Composable () -> Unit = {
                             AssistantMicrophoneButton(state, onMute)
                             AssistantAudioOutputButton(state.audioOutput?.available, onToggleAudio)
+                            if (onOpenChat != null) {
+                                IconButton(onClick = onOpenChat) { Icon(CompoundIcons.Chat(), stringResource(R.string.assistant_dot_chat)) }
+                            }
                             IconButton(onClick = onToggleText) {
                                 Icon(
                                     if (panels.textOpen) CompoundIcons.ChevronDown() else CompoundIcons.ChevronUp(),
@@ -361,6 +399,42 @@ private fun AssistantDotPreview() = ElementPreview {
 @Composable
 private fun AssistantDotRepeatPreview() = ElementPreview {
     AssistantDot(null, AssistantVoicePhase.Connected, "Open controls", {}, {}, signal = AssistantVoiceSignal.Ready, repeatSpeech = true)
+}
+
+@Composable
+internal fun AssistantPointPreview(
+    options: io.element.android.libraries.preferences.api.store.AssistantVoiceOptions,
+    transparency: Int,
+    name: String?,
+) {
+    val density = LocalDensity.current
+    val caption = stringResource(R.string.assistant_dot_preview_text)
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * options.fontPercent / 100f),
+    ) {
+        // Use the real renderer and startup policy. Preview controls never operate an actual call.
+        AssistantDotSession(
+            frame = AssistantVoiceOverlayState.Presentation(
+                voice = AssistantVoiceState(AssistantVoicePhase.Connected, assistantName = name),
+                captions = listOf(AssistantVoiceCaption(1, AssistantVoiceCaption.Role.Assistant, caption)),
+            ),
+            panels = AssistantOverlayPanels.start(options.overlay),
+            orientation = options.overlay.orientation,
+            position = remember { AssistantDotPosition() },
+            avatar = null,
+            transparency = transparency,
+            onToggleControls = {},
+            onToggleText = {},
+            onMute = {},
+            onToggleAudio = {},
+            onHangUp = {},
+            onOpenChat = {},
+            onBounds = { _, _ -> },
+            confirmation = null,
+            modifier = Modifier.fillMaxWidth().height(220.dp).background(ElementTheme.colors.bgSubtleSecondary)
+                .clearAndSetSemantics { contentDescription = caption }.padding(12.dp),
+        )
+    }
 }
 
 @PreviewsDayNight

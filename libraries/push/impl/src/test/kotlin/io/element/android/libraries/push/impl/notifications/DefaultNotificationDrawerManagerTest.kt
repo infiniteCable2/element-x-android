@@ -18,7 +18,6 @@ import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.features.lockscreen.test.FakeLockScreenService
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
-import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
@@ -35,8 +34,6 @@ import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.ui.components.aMatrixUser
 import io.element.android.libraries.matrixmedia.test.FakeImageLoaderHolder
 import io.element.android.libraries.push.api.notifications.NotificationIdProvider
-import io.element.android.libraries.push.api.notifications.bubbles.BubbleRoom
-import io.element.android.libraries.push.api.notifications.bubbles.ConversationBubbleService
 import io.element.android.libraries.push.impl.notifications.factories.NotificationAccountParams
 import io.element.android.libraries.push.impl.notifications.factories.NotificationCreator
 import io.element.android.libraries.push.impl.notifications.factories.aNotificationAccountParams
@@ -52,7 +49,6 @@ import io.element.android.libraries.push.impl.notifications.fixtures.aSimpleNoti
 import io.element.android.libraries.push.impl.notifications.fixtures.anInviteNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.FallbackNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableEvent
-import io.element.android.libraries.push.test.notifications.bubbles.FakeConversationBubbleService
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.sessionstorage.api.observer.SessionObserver
 import io.element.android.libraries.sessionstorage.test.InMemorySessionStore
@@ -72,7 +68,6 @@ import io.element.android.tests.testutils.lambda.value
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -593,51 +588,6 @@ class DefaultNotificationDrawerManagerTest {
     }
 
     @Test
-    fun `clearReadRoomsNotifications restores the selected bubble after cancelling read messages`() = runTest {
-        val bubbleService = RecordingBubbleService(BubbleRoom(A_SESSION_ID, A_ROOM_ID))
-        val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ ->
-            assertThat(bubbleService.restoredRooms).isEmpty()
-        }
-        val sut = createClearReadRoomsManager(
-            cancelNotificationResult = cancelNotificationResult,
-            notifications = listOf(aRoomStatusBarNotification(A_ROOM_ID, 1)),
-            roomInfo = aRoomInfo(id = A_ROOM_ID),
-            bubbleService = bubbleService,
-        )
-        sut.clearReadRoomsNotifications(A_SESSION_ID)
-        runCurrent()
-        cancelNotificationResult.assertions().isCalledOnce().with(value(A_ROOM_ID.value), value(1))
-        assertThat(bubbleService.restoredRooms).containsExactly(BubbleRoom(A_SESSION_ID, A_ROOM_ID))
-    }
-
-    @Test
-    fun `clearReadRoomsNotifications does not restore a different room's bubble`() =
-        testReadNotificationDoesNotRestoreBubble(BubbleRoom(A_SESSION_ID, A_ROOM_ID_2))
-
-    @Test
-    fun `clearReadRoomsNotifications does not restore another account's bubble`() =
-        testReadNotificationDoesNotRestoreBubble(BubbleRoom(A_SESSION_ID_2, A_ROOM_ID))
-
-    @Test
-    fun `clearReadRoomsNotifications does not restore a disabled bubble`() = testReadNotificationDoesNotRestoreBubble(null)
-
-    @Test
-    fun `clearMessagesForRoom does not restore an explicitly dismissed bubble`() = runTest {
-        val bubbleService = RecordingBubbleService(BubbleRoom(A_SESSION_ID, A_ROOM_ID))
-        val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
-        val sut = createDefaultNotificationDrawerManager(
-            notificationDisplayer = FakeNotificationDisplayer(cancelNotificationResult = cancelNotificationResult),
-            bubbleService = bubbleService,
-        )
-        sut.clearMessagesForRoom(A_SESSION_ID, A_ROOM_ID, preserveBubble = false)
-        runCurrent()
-        cancelNotificationResult.assertions().isCalledOnce().with(
-            value(A_ROOM_ID.value), value(NotificationIdProvider.getRoomMessagesNotificationId(A_SESSION_ID)),
-        )
-        assertThat(bubbleService.restoredRooms).isEmpty()
-    }
-
-    @Test
     fun `clearReadRoomsNotifications keeps notifications of rooms with unread messages`() = testKeepsNotification(
         aRoomInfo(id = A_ROOM_ID, numUnreadMessages = 1)
     )
@@ -743,42 +693,15 @@ class DefaultNotificationDrawerManagerTest {
     }
 
     private fun testKeepsNotification(roomInfo: RoomInfo?) = runTest {
-        val bubbleService = RecordingBubbleService(BubbleRoom(A_SESSION_ID, A_ROOM_ID))
         val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
         val sut = createClearReadRoomsManager(
             cancelNotificationResult = cancelNotificationResult,
             notifications = listOf(aRoomStatusBarNotification(A_ROOM_ID, 1)),
             roomInfo = roomInfo,
-            bubbleService = bubbleService,
         )
         sut.clearReadRoomsNotifications(A_SESSION_ID)
         runCurrent()
         cancelNotificationResult.assertions().isNeverCalled()
-        assertThat(bubbleService.restoredRooms).isEmpty()
-    }
-
-    private fun testReadNotificationDoesNotRestoreBubble(selectedRoom: BubbleRoom?) = runTest {
-        val bubbleService = RecordingBubbleService(selectedRoom)
-        val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
-        val sut = createClearReadRoomsManager(
-            cancelNotificationResult = cancelNotificationResult,
-            notifications = listOf(aRoomStatusBarNotification(A_ROOM_ID, 1)),
-            roomInfo = aRoomInfo(id = A_ROOM_ID),
-            bubbleService = bubbleService,
-        )
-        sut.clearReadRoomsNotifications(A_SESSION_ID)
-        runCurrent()
-        cancelNotificationResult.assertions().isCalledOnce().with(value(A_ROOM_ID.value), value(1))
-        assertThat(bubbleService.restoredRooms).isEmpty()
-    }
-
-    private class RecordingBubbleService(selectedRoom: BubbleRoom?) : ConversationBubbleService by FakeConversationBubbleService() {
-        override val selectedRoom = MutableStateFlow(selectedRoom)
-        val restoredRooms = mutableListOf<BubbleRoom>()
-
-        override fun restoreAfterMessagesCleared(sessionId: SessionId, roomId: RoomId) {
-            restoredRooms += BubbleRoom(sessionId, roomId)
-        }
     }
 
     private fun aRoomStatusBarNotification(roomId: RoomId, notificationId: Int): StatusBarNotification = mockk {
@@ -793,7 +716,6 @@ class DefaultNotificationDrawerManagerTest {
         clientResult: Result<FakeMatrixClient>? = null,
         summaryNotification: StatusBarNotification? = null,
         count: Int = notifications.size,
-        bubbleService: ConversationBubbleService = FakeConversationBubbleService(),
     ): DefaultNotificationDrawerManager {
         val matrixClient = FakeMatrixClient().apply {
             getRoomInfoLambda = { roomId -> Result.success(roomInfo?.takeIf { it.id == roomId }) }
@@ -806,7 +728,6 @@ class DefaultNotificationDrawerManagerTest {
                 countResult = { count },
             ),
             matrixClientProvider = FakeMatrixClientProvider(getClient = { clientResult ?: Result.success(matrixClient) }),
-            bubbleService = bubbleService,
         )
     }
 
@@ -895,7 +816,6 @@ fun TestScope.createDefaultNotificationDrawerManager(
     sessionObserver: SessionObserver = FakeSessionObserver(),
     analyticsService: FakeAnalyticsService = FakeAnalyticsService(),
     lockScreenService: LockScreenService = FakeLockScreenService(),
-    bubbleService: ConversationBubbleService = FakeConversationBubbleService(),
 ): DefaultNotificationDrawerManager {
     return DefaultNotificationDrawerManager(
         notificationDisplayer = notificationDisplayer,
@@ -917,7 +837,6 @@ fun TestScope.createDefaultNotificationDrawerManager(
         imageLoaderHolder = FakeImageLoaderHolder(),
         activeNotificationsProvider = activeNotificationsProvider,
         lockScreenService = lockScreenService,
-        bubbleService = bubbleService,
         sessionObserver = sessionObserver,
     )
 }

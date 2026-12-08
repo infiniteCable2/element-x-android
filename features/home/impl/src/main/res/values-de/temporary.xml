@@ -6,4 +6,6 @@
     <string name="a11y_roomlist_connection_connecting">%1$s verbindet sich</string>
     <string name="a11y_roomlist_connection_disconnected">%1$s getrennt</string>
     <string name="a11y_roomlist_connection_confirmed">%1$s ist für diesen Chat bestätigt</string>
+    <string name="screen_home_tab_assistants">Assistenz</string>
+    <string name="screen_home_connect_assistant">Agent verbinden</string>
 </resources>

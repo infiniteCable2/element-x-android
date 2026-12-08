@@ -30,7 +30,6 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrixmedia.api.ImageLoaderHolder
 import io.element.android.libraries.push.api.notifications.NotificationBitmapLoader
-import io.element.android.libraries.push.api.notifications.bubbles.ConversationBubbleService
 import io.element.android.libraries.push.api.notifications.conversations.NotificationConversationService
 import io.element.android.libraries.push.impl.intent.IntentProvider
 import io.element.android.libraries.push.impl.notifications.shortcut.createShortcutId
@@ -59,7 +58,6 @@ class DefaultNotificationConversationService(
     private val matrixClientProvider: MatrixClientProvider,
     private val imageLoaderHolder: ImageLoaderHolder,
     private val lockScreenService: LockScreenService,
-    private val bubbleService: ConversationBubbleService,
     sessionObserver: SessionObserver,
     @AppCoroutineScope private val coroutineScope: CoroutineScope,
 ) : NotificationConversationService {
@@ -138,7 +136,6 @@ class DefaultNotificationConversationService(
     }
 
     override suspend fun onLeftRoom(sessionId: SessionId, roomId: RoomId) {
-        bubbleService.clear(sessionId, roomId)
         val shortcutsToRemove = listOf(createShortcutId(sessionId, roomId))
         runCatchingExceptions {
             ShortcutManagerCompat.removeDynamicShortcuts(context, shortcutsToRemove)
@@ -155,8 +152,6 @@ class DefaultNotificationConversationService(
     }
 
     override suspend fun onAvailableRoomsChanged(sessionId: SessionId, roomIds: Set<RoomId>) {
-        bubbleService.selectedRoom.value?.takeIf { it.sessionId == sessionId && it.roomId !in roomIds }
-            ?.let { bubbleService.clear(it.sessionId, it.roomId) }
         runCatchingExceptions {
             val shortcuts = ShortcutManagerCompat.getDynamicShortcuts(context)
 

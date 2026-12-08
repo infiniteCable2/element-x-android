@@ -63,6 +63,7 @@ import io.element.android.features.assistant.impl.AssistantConsoleNavigation
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.x.di.AppBindings
 import kotlinx.coroutines.CoroutineScope
@@ -95,8 +96,17 @@ class AssistantVoiceService : VoiceInteractionService() {
         if (dotJob?.isActive != true) {
             val controller = bindings<AppBindings>().assistantVoiceController()
             dotJob = serviceScope.launch {
-                showAssistantIdleDot(controller) { chat ->
+                showAssistantIdleDot(controller) { chat, action ->
                     if (activeService !== this@AssistantVoiceService) return@showAssistantIdleDot
+                    when (action) {
+                        AssistantOverlayOptions.Action.None -> return@showAssistantIdleDot
+                        AssistantOverlayOptions.Action.Chat -> {
+                            val intent = bindings<AppBindings>().intentProvider().getViewRoomIntent(chat.sessionId, chat.roomId, null, null)
+                            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            return@showAssistantIdleDot
+                        }
+                        AssistantOverlayOptions.Action.Conversation -> Unit
+                    }
                     val current = controller.activeAttempt.value
                     if (current != null) {
                         if (controller.canReopen(current)) reopen(current)
@@ -265,6 +275,7 @@ private class AssistantVoiceSession(
                                 avatar = avatar,
                                 transparency = transparency,
                                 onToggleControls = { controller.updatePanels(attempt, AssistantOverlayPanels::toggleControls) },
+                                onOpenChat = if (chat != null && !lockscreenSurface) ({ openChat(attempt) }) else null,
                                 onToggleText = { controller.updatePanels(attempt, AssistantOverlayPanels::toggleText) },
                                 onMute = { controller.toggleMute(attempt) },
                                 onToggleAudio = if (state.audioOutput?.changing == false) ({ controller.toggleAudioOutput(attempt) }) else null,
@@ -500,7 +511,11 @@ private class AssistantVoiceSession(
     private fun openChat(attempt: String) {
         scope.launch {
             val chat = controller.chatToOpen() ?: return@launch
-            if (displayedAttempt != attempt || controller.presentation.value.attemptId != attempt) return@launch
+            val frame = controller.presentation.value
+            if (displayedAttempt != attempt || frame.attemptId != attempt ||
+                frame.sessionId != chat.sessionId || frame.roomId != chat.roomId ||
+                frame.confirmedAssistantUserId != chat.confirmedAssistantUserId || frame.confirmedAssistantDeviceId != chat.confirmedAssistantDeviceId
+            ) return@launch
             val intent = service.bindings<AppBindings>().intentProvider()
                 .getViewRoomIntent(chat.sessionId, chat.roomId, threadId = null, eventId = null)
             service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

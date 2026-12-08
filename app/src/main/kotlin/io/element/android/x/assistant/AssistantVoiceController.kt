@@ -168,7 +168,7 @@ class AssistantVoiceController(
     }
 
     internal suspend fun canShowDot(chat: AssistantChat): Boolean =
-        chat.voiceEnabled && canStart() && resolver.resolve() == AssistantChatState.Ready(chat)
+        canStart() && resolver.resolve() == AssistantChatState.Ready(chat)
 
     internal suspend fun loadDotAvatar(chat: AssistantChat): Bitmap? = withTimeoutOrNull(8.seconds) {
         if (!canShowDot(chat)) return@withTimeoutOrNull null
@@ -241,6 +241,10 @@ class AssistantVoiceController(
         }
         if ((expectedChat != null && target != expectedChat) || (fromWakeWord && !preferences.getAssistantWakeWordEnabledFlow().first())) {
             return update(attemptId, AssistantVoicePhase.Ended)
+        }
+        overlay.update(attemptId) {
+            it.copy(sessionId = target.sessionId, roomId = target.roomId,
+                confirmedAssistantUserId = target.confirmedAssistantUserId, confirmedAssistantDeviceId = target.confirmedAssistantDeviceId)
         }
         if (!target.voiceEnabled) return update(attemptId, AssistantVoicePhase.OpenChat)
         if (!hasMicrophonePermission()) return update(attemptId, AssistantVoicePhase.Permission)
@@ -495,7 +499,7 @@ class AssistantVoiceController(
         return !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked
     }
 
-    private fun isActiveAssistant(): Boolean =
+    internal fun isActiveAssistant(): Boolean =
         VoiceInteractionService.isActiveService(context, ComponentName(context, AssistantVoiceService::class.java))
 
     private fun hasMicrophonePermission(): Boolean =

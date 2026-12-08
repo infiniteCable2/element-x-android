@@ -63,7 +63,7 @@ class NotificationBroadcastReceiverHandler(
                 handleSmartReply(sessionId, roomId, eventId, threadId, intent)
             }
             actionIds.dismissRoom -> if (roomId != null) {
-                notificationCleaner.clearMessagesForRoom(sessionId, roomId, preserveBubble = false)
+                notificationCleaner.clearMessagesForRoom(sessionId, roomId)
             }
             actionIds.dismissSummary ->
                 notificationCleaner.clearAllMessagesEvents(sessionId)

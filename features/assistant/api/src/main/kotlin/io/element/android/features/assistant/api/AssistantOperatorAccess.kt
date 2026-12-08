@@ -22,7 +22,7 @@ class OperatorBootstrapInvalid : Exception()
 
 /** Short-lived connections. The caller retains its target across review, confirmation and readback. */
 interface AssistantOperatorAccess {
-    suspend fun currentTarget(): OperatorTarget?
+    suspend fun currentTarget(account: SessionId): OperatorTarget?
     suspend fun isPaired(target: OperatorTarget): Boolean
     suspend fun publicIdentity(target: OperatorTarget): OperatorPublicIdentity
     suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean = false)

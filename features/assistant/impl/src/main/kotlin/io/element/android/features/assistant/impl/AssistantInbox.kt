@@ -81,7 +81,7 @@ class AssistantInbox(private val access: AssistantOperatorAccess) {
 
     suspend fun refresh(account: SessionId) = refreshLock.withLock {
         val target = try {
-            access.currentTarget()?.takeIf { it.account == account }
+            access.currentTarget(account)?.takeIf { it.account == account }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -119,7 +119,7 @@ class AssistantInbox(private val access: AssistantOperatorAccess) {
                 }
                 AssistantInboxState(target, AttentionItems(approvals.sortedBy { it.expiresAtMillis }, questions, pairings), session.methods, paired = true)
             }
-            mutable.value = if (access.currentTarget() == target) result.copy(closed = mutable.value.closed) else AssistantInboxState()
+            mutable.value = if (access.currentTarget(account) == target) result.copy(closed = mutable.value.closed) else AssistantInboxState()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

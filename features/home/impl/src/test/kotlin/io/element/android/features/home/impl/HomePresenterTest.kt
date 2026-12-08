@@ -175,6 +175,10 @@ class HomePresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
+            assertThat(HomeNavigationBarItem.from(1)).isEqualTo(HomeNavigationBarItem.Spaces)
+            assertThat(HomeNavigationBarItem.navigationOrder).containsExactly(
+                HomeNavigationBarItem.Chats, HomeNavigationBarItem.Assistants, HomeNavigationBarItem.Spaces,
+            ).inOrder()
             assertThat(initialState.currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Chats)
             initialState.eventSink(HomeEvent.SelectHomeNavigationBarItem(HomeNavigationBarItem.Spaces))
             val finalState = awaitItem()

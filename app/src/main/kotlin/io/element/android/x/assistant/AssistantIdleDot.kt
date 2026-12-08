@@ -20,6 +20,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
@@ -33,7 +34,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.preferences.api.store.AssistantChat
-import io.element.android.x.R
+import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions.Action
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.callbackFlow
@@ -45,7 +46,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-internal suspend fun Context.showAssistantIdleDot(controller: AssistantVoiceController, onTap: (AssistantChat) -> Unit) {
+internal suspend fun Context.showAssistantIdleDot(controller: AssistantVoiceController, onAction: (AssistantChat, Action) -> Unit) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     combine(
         controller.voiceOptions.map { it.overlay.showIdleDot }.distinctUntilChanged(),
@@ -58,7 +59,7 @@ internal suspend fun Context.showAssistantIdleDot(controller: AssistantVoiceCont
             getSystemService(PowerManager::class.java)?.isInteractive == true && controller.isDeviceUnlocked() }
     }.collectLatest { chat ->
         if (chat == null || !controller.canShowDot(chat)) return@collectLatest
-        showDotWindow(controller, chat) { if (controller.canShowDot(chat)) onTap(chat) }
+        showDotWindow(controller, chat) { action -> if (controller.canShowDot(chat)) onAction(chat, action) }
     }
 }
 
@@ -88,7 +89,7 @@ private fun Context.dotEnvironmentChanges() = callbackFlow {
 private suspend fun Context.showDotWindow(
     controller: AssistantVoiceController,
     chat: AssistantChat,
-    onTap: suspend () -> Unit,
+    onAction: suspend (Action) -> Unit,
 ) = coroutineScope {
     val display = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY) ?: return@coroutineScope
     val context = createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
@@ -127,13 +128,17 @@ private suspend fun Context.showDotWindow(
                 value = runCatchingExceptions { controller.loadDotAvatar(chat) }.getOrNull()
             }
             ElementTheme(applySystemBarsUpdate = false) {
+                val options = controller.voiceOptions.collectAsState(initial = null).value ?: return@ElementTheme
+                fun dispatch(action: Action) {
+                    launch { if (Settings.canDrawOverlays(context) && controller.isDeviceUnlocked()) onAction(action) }
+                }
                 AssistantDot(
                     avatar = avatar,
                     phase = null,
-                    actionLabel = stringResource(R.string.screen_assistant_dot_activate),
-                    onTap = {
-                        launch { if (Settings.canDrawOverlays(context) && controller.isDeviceUnlocked()) onTap() }
-                    },
+                    actionLabel = stringResource(options.overlay.tap.label()),
+                    onTap = { dispatch(options.overlay.tap) },
+                    onHold = { dispatch(options.overlay.hold) },
+                    holdLabel = stringResource(options.overlay.hold.label()),
                     onDrag = { controller.dotPosition.move(it, travel) },
                 )
             }

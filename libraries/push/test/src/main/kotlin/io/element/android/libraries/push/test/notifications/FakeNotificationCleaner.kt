@@ -28,7 +28,7 @@ class FakeNotificationCleaner(
         clearAllMessagesEventsLambda(sessionId)
     }
 
-    override fun clearMessagesForRoom(sessionId: SessionId, roomId: RoomId, preserveBubble: Boolean) {
+    override fun clearMessagesForRoom(sessionId: SessionId, roomId: RoomId) {
         clearMessagesForRoomLambda(sessionId, roomId)
     }
 

@@ -23,7 +23,6 @@ import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
 import io.element.android.libraries.matrix.test.A_COLOR_INT
 import io.element.android.libraries.matrix.test.A_ROOM_ID
-import io.element.android.libraries.matrix.test.A_ROOM_ID_2
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.A_THREAD_ID
 import io.element.android.libraries.matrix.test.core.aBuildMeta
@@ -31,7 +30,6 @@ import io.element.android.libraries.matrix.ui.components.aMatrixUser
 import io.element.android.libraries.matrixmedia.test.FakeImageLoader
 import io.element.android.libraries.matrixmedia.test.FakeInitialsAvatarBitmapGenerator
 import io.element.android.libraries.push.api.notifications.NotificationBitmapLoader
-import io.element.android.libraries.push.test.notifications.bubbles.FakeConversationBubbleService
 import io.element.android.libraries.push.impl.notifications.DefaultNotificationBitmapLoader
 import io.element.android.libraries.push.impl.notifications.NotificationActionIds
 import io.element.android.libraries.push.impl.notifications.RoomEventGroupInfo
@@ -58,7 +56,6 @@ import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
 
 class DefaultNotificationCreatorTest : RobolectricTest() {
     @Test
@@ -331,77 +328,11 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `selected room notification has bubble metadata unless app pin is enabled`() = runTest {
-        val bubbleService = FakeConversationBubbleService().apply { select(A_SESSION_ID, A_ROOM_ID) }
-        val sut = createNotificationCreator(bubbleService = bubbleService)
-
-        val bubbleNotification = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent(body = "Hello")))
-        assertThat(bubbleNotification.bubbleMetadata).isNotNull()
-        assertThat(bubbleNotification.bubbleMetadata?.isBubbleSuppressable).isFalse()
-        assertThat(bubbleNotification.bubbleMetadata?.isNotificationSuppressed).isFalse()
-        assertThat(bubbleNotification.locusId).isNull()
-        assertThat(bubbleService.latestPreview.value?.latestMessage).isEqualTo("Hello")
-
-        bubbleService.isAvailable.value = false
-        val regularNotification = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent(body = "Hello")))
-        assertThat(regularNotification.bubbleMetadata).isNull()
-        assertThat(regularNotification.locusId).isNull()
-    }
-
-    @Test
-    @Config(sdk = [Build.VERSION_CODES.R])
-    fun `selected room still has bubble metadata on Android 11`() = runTest {
-        val bubbleService = FakeConversationBubbleService().apply { select(A_SESSION_ID, A_ROOM_ID) }
-        val sut = createNotificationCreator(bubbleService = bubbleService)
-        val notification = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent()))
-        assertThat(notification.bubbleMetadata).isNotNull()
-        assertThat(notification.bubbleMetadata?.isNotificationSuppressed).isFalse()
-        assertThat(notification.locusId).isNull()
-    }
-
-    @Test
-    fun `updating an old suppressible bubble removes chat hiding and restores unread notification`() = runTest {
-        val bubbleService = FakeConversationBubbleService().apply { select(A_SESSION_ID, A_ROOM_ID) }
-        val sut = createNotificationCreator(bubbleService = bubbleService)
-        val original = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent()))
-        val metadata = checkNotNull(original.bubbleMetadata)
-        val oldMetadata = Notification.BubbleMetadata.Builder(checkNotNull(metadata.intent), checkNotNull(metadata.icon))
-            .setDesiredHeight(600)
-            .setSuppressNotification(true)
-            .setSuppressableBubble(true)
-            .build()
-        val oldNotification = Notification.Builder.recoverBuilder(RuntimeEnvironment.getApplication(), original)
-            .setBubbleMetadata(oldMetadata)
-            .setLocusId(android.content.LocusId("old-chat-context"))
-            .build()
-
-        val result = sut.createRoomNotification(
-            events = listOf(aNotifiableMessageEvent(eventId = AN_EVENT_ID_2)),
-            existingNotification = oldNotification,
-        )
-
-        assertThat(result.bubbleMetadata).isNotNull()
-        assertThat(result.bubbleMetadata?.isBubbleSuppressable).isFalse()
-        assertThat(result.bubbleMetadata?.isNotificationSuppressed).isFalse()
-        assertThat(result.locusId).isNull()
-    }
-
-    @Test
-    fun `other rooms do not inherit the selected bubble`() = runTest {
-        val bubbleService = FakeConversationBubbleService().apply { select(A_SESSION_ID, A_ROOM_ID_2) }
-        val sut = createNotificationCreator(bubbleService = bubbleService)
-        val notification = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent()))
-        assertThat(notification.bubbleMetadata).isNull()
-        assertThat(notification.locusId).isNull()
-    }
-
-    @Test
     fun `test createMessagesListNotification should bing and thread`() = runTest {
         val sut = createNotificationCreator(
             enterpriseService = FakeEnterpriseService(
                 getNoisyNotificationChannelIdResult = { null },
             ),
-            bubbleService = FakeConversationBubbleService().apply { select(A_SESSION_ID, A_ROOM_ID) },
         )
         val result = sut.createMessagesListNotification(
             notificationAccountParams = aNotificationAccountParams(),
@@ -423,8 +354,6 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
             events = listOf(aNotifiableMessageEvent()),
         )
         result.commonAssertions()
-        assertThat(result.bubbleMetadata).isNull()
-        assertThat(result.locusId).isNull()
     }
 
     @Test
@@ -589,7 +518,6 @@ fun createNotificationCreator(
         sdkIntProvider = FakeBuildVersionSdkIntProvider(Build.VERSION_CODES.R),
         initialsAvatarBitmapGenerator = FakeInitialsAvatarBitmapGenerator(),
     ),
-    bubbleService: FakeConversationBubbleService = FakeConversationBubbleService(),
 ): NotificationCreator {
     return DefaultNotificationCreator(
         context = context,
@@ -615,7 +543,6 @@ fun createNotificationCreator(
             clock = FakeSystemClock(),
         ),
         bitmapLoader = bitmapLoader,
-        bubbleService = bubbleService,
         acceptInvitationActionFactory = AcceptInvitationActionFactory(
             context = context,
             actionIds = NotificationActionIds(buildMeta),

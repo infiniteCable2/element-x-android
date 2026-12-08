@@ -313,6 +313,7 @@ dependencies {
     implementation(projects.features.migration.api)
     implementation(projects.appnav)
     implementation(projects.features.home.api)
+    implementation(libs.androidx.datastore.preferences)
     implementation(projects.features.networkmonitor.api)
     implementation(projects.appconfig)
     implementation(projects.libraries.appupdater.impl)
@@ -345,6 +346,8 @@ dependencies {
     testCommonDependencies(libs)
     testImplementation(libs.androidx.compose.ui.test.junit)
     testImplementation(projects.libraries.matrix.test)
+    testImplementation(projects.libraries.preferences.test)
+    testImplementation(projects.libraries.sessionStorage.test)
     testImplementation(projects.services.toolbox.test)
 }
 

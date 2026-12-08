@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+package io.element.android.x.assistant
+
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.PreferenceDataStoreFactory
+import io.element.android.libraries.sessionstorage.api.observer.SessionListener
+import io.element.android.libraries.sessionstorage.api.observer.SessionObserver
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+
+internal data class ConfirmedAgent(val chat: AssistantChat, val agentId: String?) {
+    fun sameGateway(other: ConfirmedAgent) = chat.sessionId == other.chat.sessionId &&
+        chat.confirmedAssistantUserId == other.chat.confirmedAssistantUserId &&
+        chat.confirmedAssistantDeviceId == other.chat.confirmedAssistantDeviceId
+}
+
+/** A local chat directory, independent of voice selection and device authorization. */
+@Inject
+@SingleIn(AppScope::class)
+class AssistantDirectory(factory: PreferenceDataStoreFactory, sessions: SessionObserver) {
+    private val store = factory.create("assistant_chat_directory")
+
+    init {
+        sessions.addListener(object : SessionListener {
+            override suspend fun onSessionDeleted(userId: String, wasLastSession: Boolean) {
+                store.edit {
+                    it.remove(key(SessionId(userId)))
+                    it.remove(operatorKey(SessionId(userId)))
+                }
+            }
+        })
+    }
+
+    private fun key(account: SessionId) = stringSetPreferencesKey(account.value)
+
+    private fun operatorKey(account: SessionId) = stringPreferencesKey("operator:" + account.value)
+
+    internal fun operator(account: SessionId) = store.data.map { prefs -> prefs[operatorKey(account)]?.let { decode(account, it)?.chat } }
+
+    internal suspend fun selectOperator(chat: AssistantChat, replace: Boolean) {
+        val peer = chat.confirmedAssistantUserId ?: return
+        val device = chat.confirmedAssistantDeviceId ?: return
+        store.edit { prefs ->
+            val key = operatorKey(chat.sessionId)
+            if (replace || key !in prefs) {
+                prefs[key] = JsonArray(listOf(chat.roomId.value, peer, device, "").map(::JsonPrimitive)).toString()
+            }
+        }
+    }
+
+    internal fun agents(account: SessionId) = store.data.map { prefs -> prefs[key(account)].orEmpty().mapNotNull { decode(account, it) } }
+
+    internal suspend fun register(agent: ConfirmedAgent, replace: Set<ConfirmedAgent> = emptySet()): Boolean {
+        val chat = agent.chat
+        val peer = chat.confirmedAssistantUserId ?: return false
+        val device = chat.confirmedAssistantDeviceId ?: return false
+        val key = key(chat.sessionId)
+        var accepted = false
+        store.edit { prefs ->
+            val rows = prefs[key].orEmpty()
+            val existing = rows.mapNotNull { decode(chat.sessionId, it) }
+            val collisions = existing.filter { conflicts(it, agent) }.toSet()
+            if (collisions != replace) return@edit
+            val retainedId = agent.agentId ?: existing.firstOrNull { it.chat.hasSameConfirmedAssistantAs(chat) }?.agentId
+            val encoded = JsonArray(listOf(chat.roomId.value, peer, device, retainedId.orEmpty()).map(::JsonPrimitive)).toString()
+            prefs[key] = rows.filterTo(mutableSetOf()) { row ->
+                val saved = decode(chat.sessionId, row)
+                saved?.chat?.roomId != chat.roomId && saved !in collisions
+            } + encoded
+            accepted = true
+        }
+        return accepted
+    }
+
+    private fun decode(account: SessionId, encoded: String): ConfirmedAgent? = runCatching {
+        val parts = Json.parseToJsonElement(encoded) as JsonArray
+        require(parts.size == 4)
+        val (room, peer, device, id) = parts.map { it.jsonPrimitive.content }
+        ConfirmedAgent(AssistantChat(account, RoomId(room), confirmedAssistantUserId = peer, confirmedAssistantDeviceId = device), id.ifEmpty { null })
+    }.getOrNull()
+
+    internal companion object {
+        fun conflicts(saved: ConfirmedAgent, candidate: ConfirmedAgent): Boolean {
+            if (saved.chat.sessionId != candidate.chat.sessionId) return false
+            if (saved.chat.roomId == candidate.chat.roomId) {
+                return !saved.sameGateway(candidate) ||
+                (saved.agentId != null && candidate.agentId != null && saved.agentId != candidate.agentId)
+            }
+            return saved.sameGateway(candidate) && (saved.agentId == null || candidate.agentId == null || saved.agentId == candidate.agentId)
+        }
+    }
+}

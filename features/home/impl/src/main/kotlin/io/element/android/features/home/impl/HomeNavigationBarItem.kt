@@ -21,17 +21,22 @@ enum class HomeNavigationBarItem(
     ),
     Spaces(
         labelRes = R.string.screen_home_tab_spaces
-    );
+    ),
+    Assistants(labelRes = R.string.screen_home_tab_assistants);
 
     @Composable
     fun icon(
         isSelected: Boolean,
     ) = when (this) {
         Chats -> if (isSelected) CompoundIcons.ChatSolid() else CompoundIcons.Chat()
+        Assistants -> CompoundIcons.MicOn()
         Spaces -> if (isSelected) CompoundIcons.SpaceSolid() else CompoundIcons.Space()
     }
 
     companion object {
+        // Saved ordinals predate the assistant destination. Keep the visual order independent.
+        val navigationOrder = listOf(Chats, Assistants, Spaces)
+
         fun from(index: Int): HomeNavigationBarItem {
             return entries.getOrElse(index) { Chats }
         }

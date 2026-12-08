@@ -49,6 +49,48 @@ import org.robolectric.annotation.GraphicsMode
 class AssistantVoiceBarLayoutTest : RobolectricTest() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `idle point separates tap hold and drag even after a long hold`() = runAndroidComposeUiTest {
+        var taps = 0
+        var holds = 0
+        var moved = false
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantDot(
+                    avatar = null,
+                    phase = null,
+                    actionLabel = "Talk",
+                    onTap = { taps++ },
+                    onHold = { holds++ },
+                    holdLabel = "Open chat",
+                    onDrag = { moved = true },
+                )
+            }
+        }
+        val point = onNodeWithContentDescription("Talk")
+        point.performTouchInput {
+            down(center)
+            up()
+        }
+        point.performTouchInput {
+            down(center)
+            advanceEventTime(900)
+            up()
+        }
+        point.performTouchInput {
+            down(center)
+            advanceEventTime(900)
+            moveBy(Offset(40.dp.toPx(), 0f))
+            up()
+        }
+        runOnIdle {
+            assertThat(taps).isEqualTo(1)
+            assertThat(holds).isEqualTo(1)
+            assertThat(moved).isTrue()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `the status card keeps open chat available only on the unlocked screen`() = runAndroidComposeUiTest {
         val locked = mutableStateOf(false)
         var opened = 0

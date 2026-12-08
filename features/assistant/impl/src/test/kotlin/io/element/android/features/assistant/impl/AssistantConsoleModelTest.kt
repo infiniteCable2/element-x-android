@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import io.element.android.libraries.matrix.api.core.SessionId
 import org.junit.Test
 
 class AssistantConsoleModelTest {
@@ -140,7 +141,7 @@ class AssistantConsoleModelTest {
 
     private class PairAccess(var selected: OperatorTarget, val firstResult: Exception) : AssistantOperatorAccess {
         val calls = mutableListOf<String>()
-        override suspend fun currentTarget() = selected
+        override suspend fun currentTarget(account: SessionId) = selected
         override suspend fun publicIdentity(target: OperatorTarget) = OperatorPublicIdentity("fixture", "public")
         override suspend fun isPaired(target: OperatorTarget) = calls.size > 1
         override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) {
@@ -152,7 +153,7 @@ class AssistantConsoleModelTest {
     }
 
     private class Access(private val target: OperatorTarget, val reply: (String) -> String) : AssistantOperatorAccess {
-        override suspend fun currentTarget() = target
+        override suspend fun currentTarget(account: SessionId) = target
         override suspend fun isPaired(target: OperatorTarget) = true
         override suspend fun publicIdentity(target: OperatorTarget) = OperatorPublicIdentity("fixture", "public")
         override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("Unexpected pairing")

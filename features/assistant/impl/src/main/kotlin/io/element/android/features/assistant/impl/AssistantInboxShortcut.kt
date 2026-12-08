@@ -86,19 +86,24 @@ fun AssistantInboxShortcut(client: MatrixClient) {
             } else if (items.count == 1 && items.questions.isNotEmpty()) {
                 AssistantConsoleNavigation.question(context, target, items.questions.single().id)
             } else {
-                AssistantConsoleNavigation.open(context, account)
+                AssistantConsoleNavigation.open(context, account, devices = items.count == 1 && items.pairings.isNotEmpty())
             }
         },
     ) {
         Text(
             text = if (items.count == 1) {
-                stringResource(R.string.screen_assistant_pending_one)
+                val approval = items.approvals.singleOrNull()
+                val question = items.questions.singleOrNull()
+                listOfNotNull(approval?.agentId ?: question?.agentId, approval?.title ?: question?.message ?: items.pairings.singleOrNull()?.name)
+                    .joinToString(" · ").ifBlank { stringResource(R.string.screen_assistant_pending_one) }
             } else {
                 stringResource(R.string.screen_assistant_pending_many, items.count)
             },
             modifier = Modifier.padding(16.dp),
             color = ElementTheme.colors.textPrimary,
             style = ElementTheme.typography.fontBodyLgMedium,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }

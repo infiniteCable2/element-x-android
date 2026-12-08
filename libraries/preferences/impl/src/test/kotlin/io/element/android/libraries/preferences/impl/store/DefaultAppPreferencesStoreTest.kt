@@ -95,11 +95,19 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
         assertThat(store.getAssistantVoiceOptionsFlow().first().overlay).isEqualTo(AssistantOverlayOptions())
         store.updateAssistantOverlayOptions { it.copy(showIdleDot = true, openControlsOnStart = false) }
         store.updateAssistantOverlayOptions {
-            it.copy(textOnStart = AssistantOverlayOptions.TextOnStart.AlongsideDot, orientation = AssistantOverlayOptions.Orientation.Vertical)
+            it.copy(
+                textOnStart = AssistantOverlayOptions.TextOnStart.AlongsideDot,
+                orientation = AssistantOverlayOptions.Orientation.Vertical,
+                tap = AssistantOverlayOptions.Action.Chat,
+                hold = AssistantOverlayOptions.Action.None,
+            )
         }
         val reopened = DefaultAppPreferencesStore(buildMeta, factory)
         assertThat(reopened.getAssistantVoiceOptionsFlow().first().overlay).isEqualTo(
-            AssistantOverlayOptions(true, false, AssistantOverlayOptions.TextOnStart.AlongsideDot, AssistantOverlayOptions.Orientation.Vertical),
+            AssistantOverlayOptions(
+                true, false, AssistantOverlayOptions.TextOnStart.AlongsideDot, AssistantOverlayOptions.Orientation.Vertical,
+                tap = AssistantOverlayOptions.Action.Chat, hold = AssistantOverlayOptions.Action.None,
+            ),
         )
     }
 

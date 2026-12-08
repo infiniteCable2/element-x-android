@@ -26,16 +26,19 @@ internal class AssistantChatResolver(
     private val sessionStore: SessionStore,
     private val lockScreenService: LockScreenService,
 ) {
-    suspend fun resolve(): AssistantChatState = resolve(forNode = false)
+    suspend fun resolve(): AssistantChatState = resolve(requireConfirmation = true) { preferences.getAndroidAssistantChatFlow().first() }
 
-    suspend fun resolveNode(): AssistantChatState = resolve(forNode = true)
+    suspend fun resolveNode(): AssistantChatState = resolve(requireConfirmation = false) { preferences.getAssistantChatFlow().first() }
 
-    private suspend fun resolve(forNode: Boolean): AssistantChatState = runCatchingExceptions {
+    suspend fun resolveOperator(savedTarget: suspend () -> AssistantChat?): AssistantChatState = resolve(requireConfirmation = true) {
+        savedTarget() ?: preferences.getAndroidAssistantChatFlow().first()
+    }
+
+    private suspend fun resolve(requireConfirmation: Boolean, selection: suspend () -> AssistantChat?): AssistantChatState = runCatchingExceptions {
         lockScreenService.awaitInitialLockCheck()
         if (isAppLocked()) return@runCatchingExceptions AssistantChatState.Locked
-        val selection = if (forNode) preferences.getAssistantChatFlow() else preferences.getAndroidAssistantChatFlow()
-        val chat = selection.first() ?: return@runCatchingExceptions AssistantChatState.NotConfigured
-        if (!forNode && (chat.confirmedAssistantUserId == null || chat.confirmedAssistantDeviceId == null)) {
+        val chat = selection() ?: return@runCatchingExceptions AssistantChatState.NotConfigured
+        if (requireConfirmation && (chat.confirmedAssistantUserId == null || chat.confirmedAssistantDeviceId == null)) {
             return@runCatchingExceptions AssistantChatState.Unconfirmed
         }
         val session = sessionStore.getSession(chat.sessionId.value)

@@ -56,6 +56,7 @@ class ElementXApplication private constructor(
     override fun onCreate() {
         super.onCreate()
 
+        io.element.android.x.assistant.retireConversationBubble(this)
         enableStrictMode()
 
         AppInitializer.getInstance(this).apply {

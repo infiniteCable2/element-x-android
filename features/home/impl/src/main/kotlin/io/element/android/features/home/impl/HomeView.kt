@@ -22,13 +22,18 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.toInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -44,6 +49,7 @@ import io.element.android.features.home.impl.components.HomeTopBar
 import io.element.android.features.home.impl.components.MultiAccountAnnouncementBottomSheet
 import io.element.android.features.home.impl.components.RoomListContentView
 import io.element.android.features.home.impl.components.RoomListMenuAction
+import io.element.android.features.assistant.impl.LocalAssistantRoomAttention
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.roomlist.RoomListContextMenu
 import io.element.android.features.home.impl.roomlist.RoomListDeclineInviteMenu
@@ -93,6 +99,7 @@ fun HomeView(
     acceptDeclineInviteView: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     attentionBanner: @Composable () -> Unit = {},
+    assistantContent: @Composable (LazyListState, Boolean, () -> Unit) -> Unit = { _, _, _ -> },
     leaveRoomView: @Composable () -> Unit,
 ) {
     val state: RoomListState = homeState.roomListState
@@ -129,6 +136,7 @@ fun HomeView(
         HomeScaffold(
             state = homeState,
             attentionBanner = attentionBanner,
+            assistantContent = assistantContent,
             onSetUpRecoveryClick = onSetUpRecoveryClick,
             onConfirmRecoveryKeyClick = onConfirmRecoveryKeyClick,
             onRoomClick = { roomId -> if (firstThrottler.canHandle()) onRoomClick(roomId, null) },
@@ -168,6 +176,7 @@ fun HomeView(
 private fun HomeScaffold(
     state: HomeState,
     attentionBanner: @Composable () -> Unit,
+    assistantContent: @Composable (LazyListState, Boolean, () -> Unit) -> Unit,
     onSetUpRecoveryClick: () -> Unit,
     onConfirmRecoveryKeyClick: () -> Unit,
     onRoomClick: (RoomId) -> Unit,
@@ -200,6 +209,8 @@ private fun HomeScaffold(
 
     val roomsLazyListState = rememberLazyListState()
     val spacesLazyListState = rememberLazyListState()
+    val assistantsListState = rememberLazyListState()
+    var connectAssistant by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier,
@@ -235,7 +246,7 @@ private fun HomeScaffold(
                 spaceFiltersState = roomListState.spaceFiltersState,
                 canReportBug = state.canReportBug,
             )
-            if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Chats) attentionBanner()
+            if (state.currentHomeNavigationBarItem != HomeNavigationBarItem.Spaces) attentionBanner()
             }
         },
         floatingActionButton = {
@@ -249,6 +260,7 @@ private fun HomeScaffold(
                     // scroll to top if selecting the same item
                     if (item == state.currentHomeNavigationBarItem) {
                         val lazyListStateTarget = when (item) {
+                            HomeNavigationBarItem.Assistants -> assistantsListState
                             HomeNavigationBarItem.Chats -> roomsLazyListState
                             HomeNavigationBarItem.Spaces -> spacesLazyListState
                         }
@@ -266,6 +278,7 @@ private fun HomeScaffold(
                 },
                 floatingActionButton = {
                     when (state.currentHomeNavigationBarItem) {
+                        HomeNavigationBarItem.Assistants -> HomeFloatingActionButton({ connectAssistant = true }, R.string.screen_home_connect_assistant)
                         HomeNavigationBarItem.Chats -> {
                             HomeFloatingActionButton(onStartChatClick, CommonStrings.action_create_room)
                         }
@@ -316,6 +329,9 @@ private fun HomeScaffold(
                                 .consumeWindowInsets(outerPadding)
                         )
                         SpaceFiltersView(roomListState.spaceFiltersState)
+                    }
+                    HomeNavigationBarItem.Assistants -> Box(Modifier.padding(outerPadding)) {
+                        assistantContent(assistantsListState, connectAssistant) { connectAssistant = false }
                     }
                     HomeNavigationBarItem.Spaces -> {
                         HomeSpacesView(
@@ -368,7 +384,7 @@ private fun HomeBottomBar(
         modifier = modifier
             .zIndex(1f),
     ) {
-        HomeNavigationBarItem.entries.forEachIndexed { index, item ->
+        HomeNavigationBarItem.navigationOrder.forEachIndexed { index, item ->
             if (index > 0) {
                 HorizontalFloatingToolbarSeparator()
             }
@@ -378,7 +394,11 @@ private fun HomeBottomBar(
                 tooltipLabel = stringResource(item.labelRes),
                 isSelected = isSelected,
                 onClick = { onItemClick(item) },
-                counter = totalUnreadCount.takeIf { item == HomeNavigationBarItem.Chats && it > 0 }
+                counter = when (item) {
+                    HomeNavigationBarItem.Chats -> totalUnreadCount.takeIf { it > 0 }
+                    HomeNavigationBarItem.Assistants -> LocalAssistantRoomAttention.current?.second
+                    HomeNavigationBarItem.Spaces -> null
+                }
             )
         }
     }

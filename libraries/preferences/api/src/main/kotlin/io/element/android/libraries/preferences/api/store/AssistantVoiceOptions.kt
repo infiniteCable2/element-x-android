@@ -26,7 +26,10 @@ data class AssistantOverlayOptions(
     val openControlsOnStart: Boolean = true,
     val textOnStart: TextOnStart = TextOnStart.WithControls,
     val orientation: Orientation = Orientation.Horizontal,
+    val tap: Action = Action.Conversation,
+    val hold: Action = Action.Chat,
 ) {
+    enum class Action { Conversation, Chat, None }
     enum class TextOnStart { Off, WithControls, AlongsideDot }
     enum class Orientation { Horizontal, Vertical }
 }

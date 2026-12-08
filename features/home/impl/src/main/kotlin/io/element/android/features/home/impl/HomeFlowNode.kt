@@ -81,6 +81,7 @@ class HomeFlowNode(
     @Assisted plugins: List<Plugin>,
     private val matrixClient: MatrixClient,
     private val presenter: HomePresenter,
+    private val assistantHome: io.element.android.features.assistant.impl.AssistantHomeContent,
     private val inviteFriendsUseCase: InviteFriendsUseCase,
     private val analyticsService: AnalyticsService,
     private val acceptDeclineInviteView: AcceptDeclineInviteView,
@@ -223,6 +224,9 @@ class HomeFlowNode(
             HomeView(
                 homeState = state,
                 attentionBanner = { AssistantInboxShortcut(matrixClient) },
+                assistantContent = { list, connect, dismiss ->
+                    assistantHome.Render(matrixClient, list, connect, dismiss) { room -> navigateToRoom(room, null) }
+                },
                 onRoomClick = ::navigateToRoom,
                 onSettingsClick = callback::navigateToSettings,
                 onAddAccountClick = callback::navigateToAddAccount,

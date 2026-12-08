@@ -49,6 +49,8 @@ private val assistantWakeWordWhileLockedKey = booleanPreferencesKey("assistantWa
 private val assistantOverlayTransparencyKey = intPreferencesKey("assistantOverlayTransparency")
 private val assistantOverlayFontSizeKey = intPreferencesKey("assistantOverlayFontSize")
 private val assistantSpeechTimeoutKey = intPreferencesKey("assistantSpeechTimeout")
+private val assistantTapKey = stringPreferencesKey("assistantDotTap")
+private val assistantHoldKey = stringPreferencesKey("assistantDotHold")
 private val assistantIdleDotKey = booleanPreferencesKey("assistantIdleDot")
 private val assistantOpenControlsKey = booleanPreferencesKey("assistantOpenControls")
 private val assistantTextOnStartKey = stringPreferencesKey("assistantTextOnStart")
@@ -130,6 +132,8 @@ class DefaultAppPreferencesStore(
     override suspend fun updateAssistantOverlayOptions(update: (AssistantOverlayOptions) -> AssistantOverlayOptions) {
         store.edit {
             val options = update(it.assistantOverlayOptions())
+            it[assistantTapKey] = options.tap.name
+            it[assistantHoldKey] = options.hold.name
             it[assistantIdleDotKey] = options.showIdleDot
             it[assistantOpenControlsKey] = options.openControlsOnStart
             it[assistantTextOnStartKey] = options.textOnStart.name
@@ -139,6 +143,8 @@ class DefaultAppPreferencesStore(
 
     private fun Preferences.assistantOverlayOptions() = AssistantOverlayOptions(
         showIdleDot = this[assistantIdleDotKey] ?: false,
+        tap = AssistantOverlayOptions.Action.entries.firstOrNull { it.name == this[assistantTapKey] } ?: AssistantOverlayOptions.Action.Conversation,
+        hold = AssistantOverlayOptions.Action.entries.firstOrNull { it.name == this[assistantHoldKey] } ?: AssistantOverlayOptions.Action.Chat,
         openControlsOnStart = this[assistantOpenControlsKey] ?: true,
         textOnStart = AssistantOverlayOptions.TextOnStart.entries.firstOrNull { it.name == this[assistantTextOnStartKey] }
             ?: AssistantOverlayOptions.TextOnStart.WithControls,

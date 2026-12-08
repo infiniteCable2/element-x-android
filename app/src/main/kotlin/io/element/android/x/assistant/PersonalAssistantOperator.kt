@@ -26,12 +26,15 @@ import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.x.BuildConfig
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.flow.first
+import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.sync.withLock
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 class PersonalAssistantOperator(
     preferences: AppPreferencesStore,
+    private val directory: AssistantDirectory,
     sessions: SessionStore,
     lockScreen: LockScreenService,
     private val clients: MatrixClientProvider,
@@ -42,8 +45,9 @@ class PersonalAssistantOperator(
     private val selection = AssistantChatResolver(preferences, sessions, lockScreen)
     private val connections = Mutex()
 
-    override suspend fun currentTarget(): OperatorTarget? {
-        val chat = (selection.resolve() as? AssistantChatState.Ready)?.chat ?: return null
+    override suspend fun currentTarget(account: SessionId): OperatorTarget? {
+        val resolved = selection.resolveOperator { directory.operator(account).first() }
+        val chat = (resolved as? AssistantChatState.Ready)?.chat?.takeIf { it.sessionId == account } ?: return null
         val peer = chat.confirmedAssistantUserId ?: return null
         val device = chat.confirmedAssistantDeviceId ?: return null
         return OperatorTarget(chat.sessionId, chat.roomId, UserId(peer), DeviceId(device))
@@ -55,7 +59,7 @@ class PersonalAssistantOperator(
     }
 
     override suspend fun publicIdentity(target: OperatorTarget): OperatorPublicIdentity {
-        check(currentTarget() == target)
+        check(currentTarget(target.account) == target)
         return identities.forPeer(target.account.value, target.room.value, target.peer.value, target.device.value)
             .loadOrCreate().getOrThrow().let { OperatorPublicIdentity(it.deviceId, it.publicKey) }
     }
@@ -73,13 +77,13 @@ class PersonalAssistantOperator(
         recoverPairing: Boolean,
         action: suspend (AssistantOperatorSession) -> T,
     ): T = connections.withLock {
-        check(currentTarget() == target)
+        check(currentTarget(target.account) == target)
         val client = clients.getOrRestore(target.account).getOrThrow()
         check(client.verifiedAssistantPeer(target.account, target.room) == target.peer)
         val channel = channels.create(client, MatrixDevicePeer(target.peer, target.device, requireVerified = true), setOf(MatrixOperatorConnection.EVENT_TYPE))
         val signer = identities.forPeer(target.account.value, target.room.value, target.peer.value, target.device.value)
         MatrixOperatorConnection(target, channel, signer, credentials, BuildConfig.VERSION_NAME) {
-            check(currentTarget() == target && client.verifiedAssistantPeer(target.account, target.room) == target.peer)
+            check(currentTarget(target.account) == target && client.verifiedAssistantPeer(target.account, target.room) == target.peer)
         }.use(bootstrap, recoverPairing, action)
     }
 }

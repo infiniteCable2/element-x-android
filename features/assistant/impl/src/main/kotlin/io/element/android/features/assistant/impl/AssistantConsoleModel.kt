@@ -99,7 +99,7 @@ internal class AssistantConsoleModel(
         val pairing = content.value as? ConsoleContent.Pair
         if (page == mutablePage.value && pairing != null && bootstrap != null) {
             run {
-                val current = access.currentTarget()
+                val current = access.currentTarget(account)
                 if (current != null && current == target && access.publicIdentity(current) == pairing.identity) {
                     pairing
                 } else {
@@ -125,7 +125,7 @@ internal class AssistantConsoleModel(
         job?.cancel()
         mutablePage.value = page
         run {
-            val current = access.currentTarget()?.takeIf { it.account == account && (target == null || it == target) }
+            val current = access.currentTarget(account)?.takeIf { it.account == account && (target == null || it == target) }
             if (current == null) return@run ConsoleContent.MissingTarget
             target = current
             if (!access.isPaired(current)) return@run ConsoleContent.Pair(access.publicIdentity(current))
@@ -187,14 +187,14 @@ internal class AssistantConsoleModel(
 
     fun openConversation(open: (OperatorTarget) -> Unit) {
         val current = target ?: return
-        scope.launch { if (access.currentTarget() == current) open(current) }
+        scope.launch { if (access.currentTarget(account) == current) open(current) }
     }
 
     fun showPairing(recovery: Boolean = false) {
         discardBootstrap()
         val current = target ?: return
         run {
-            check(access.currentTarget() == current)
+            check(access.currentTarget(account) == current)
             ConsoleContent.Pair(access.publicIdentity(current), recovery = recovery)
         }
     }
@@ -234,7 +234,7 @@ internal class AssistantConsoleModel(
     private fun submitBootstrap(mode: ConsoleContent.Pair, secret: CharArray) {
         val current = target ?: return
         run {
-            if (access.currentTarget() != current || access.publicIdentity(current) != mode.identity) {
+            if (access.currentTarget(account) != current || access.publicIdentity(current) != mode.identity) {
                 discardBootstrap()
                 return@run ConsoleContent.MissingTarget
             }

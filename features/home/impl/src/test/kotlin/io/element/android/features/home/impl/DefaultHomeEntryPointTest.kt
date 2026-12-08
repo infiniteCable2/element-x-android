@@ -34,6 +34,7 @@ class DefaultHomeEntryPointTest : RobolectricTest() {
                 plugins = plugins,
                 matrixClient = FakeMatrixClient(),
                 presenter = createHomePresenter(),
+                assistantHome = io.element.android.features.assistant.impl.AssistantHomeContent { _, _, _, _, _ -> },
                 inviteFriendsUseCase = { lambdaError() },
                 analyticsService = FakeAnalyticsService(),
                 acceptDeclineInviteView = { _, _, _, _ -> lambdaError() },

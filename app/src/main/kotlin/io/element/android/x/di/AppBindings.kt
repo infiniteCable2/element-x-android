@@ -32,8 +32,6 @@ import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.push.api.push.AssistantNodePushHandler
 import io.element.android.libraries.matrix.api.tracing.TracingService
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
-import io.element.android.libraries.push.api.notifications.bubbles.ConversationBubbleService
-import io.element.android.libraries.push.api.notifications.conversations.NotificationConversationService
 import io.element.android.libraries.push.impl.intent.IntentProvider
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.services.analytics.api.AnalyticsService
@@ -58,6 +56,7 @@ interface AppBindings {
     fun sessionStore(): SessionStore
     fun intentProvider(): IntentProvider
     fun assistantVoiceController(): AssistantVoiceController
+    fun assistantDirectory(): io.element.android.x.assistant.AssistantDirectory
     fun assistantChatCapability(): AssistantChatCapability
     fun assistantNodeCoordinator(): AssistantNodeCoordinator
     fun assistantToolSurface(): AssistantToolSurface
@@ -67,8 +66,6 @@ interface AppBindings {
     fun toolboxMediaSessions(): ToolboxMediaSessions
     fun toolboxGoECharger(): GoEChargerNetwork
     fun matrixClientProvider(): MatrixClientProvider
-    fun conversationBubbleService(): ConversationBubbleService
-    fun notificationConversationService(): NotificationConversationService
 
     fun migrationEntryPoint(): MigrationEntryPoint
 

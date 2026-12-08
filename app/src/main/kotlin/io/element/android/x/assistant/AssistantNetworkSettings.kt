@@ -145,13 +145,7 @@ internal fun AssistantNetworkSettings(
             ListItem(supportingContent = { Text(chatLabel) }, onClick = selectNodeRoom) {
                 Text(stringResource(R.string.screen_network_settings_choose_node_chat))
             }
-            if (chat != null) key(chat.sessionId, chat.roomId) {
-                val nodes = app.assistantNodeCoordinator()
-                var showPairing by rememberSaveable { mutableStateOf(false) }
-                val pairing by remember { nodes.observeStatus(chat) }.collectAsState(initial = AssistantToolboxStatus())
-                AssistantToolboxConnectionSettings(pairing, nodeEnabled = chat.networkNodeEnabled) { showPairing = true }
-                if (showPairing) AssistantNodePairingDialog(chat, nodes, onDismiss = { showPairing = false })
-            }
+            if (chat != null) NodeConnection(app, chat)
             NetworkSettingsMenu(
                 canConfigure = chat != null,
                 canConfigurePlugin = supported && chat != null,
@@ -275,6 +269,15 @@ private fun NetworkPermissionDetails(
         TextButton(text = stringResource(R.string.screen_network_settings_open_location_settings), onClick = openAndroidLocationSettings)
     }
     TextButton(text = stringResource(R.string.screen_network_settings_open_app_permissions), onClick = openAndroidAppPermissions)
+}
+
+@Composable
+internal fun NodeConnection(app: AppBindings, chat: AssistantChat) = key(chat.sessionId, chat.roomId) {
+    val nodes = app.assistantNodeCoordinator()
+    var showPairing by rememberSaveable { mutableStateOf(false) }
+    val pairing by remember { nodes.observeStatus(chat) }.collectAsState(initial = AssistantToolboxStatus())
+    AssistantToolboxConnectionSettings(pairing, nodeEnabled = chat.networkNodeEnabled) { showPairing = true }
+    if (showPairing) AssistantNodePairingDialog(chat, nodes, onDismiss = { showPairing = false })
 }
 
 @Composable
