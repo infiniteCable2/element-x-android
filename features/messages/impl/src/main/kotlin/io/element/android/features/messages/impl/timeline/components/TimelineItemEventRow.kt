@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -72,10 +74,17 @@ import androidx.constraintlayout.compose.ConstrainScope
 import androidx.constraintlayout.compose.ConstraintLayout
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.assistant.api.ApprovalKind
+import io.element.android.features.assistant.api.ApprovalRef
+import io.element.android.features.assistant.impl.AssistantChatReview
+import io.element.android.features.assistant.impl.AssistantConsoleNavigation
+import io.element.android.features.assistant.impl.RememberAssistantResult
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
+import io.element.android.features.messages.impl.timeline.components.event.AssistantApprovalSummary
 import io.element.android.features.messages.impl.timeline.components.event.TimelineItemEventContentView
+import io.element.android.features.messages.impl.timeline.components.event.rememberAssistantNotice
 import io.element.android.features.messages.impl.timeline.components.receipt.ReadReceiptViewState
 import io.element.android.features.messages.impl.timeline.components.receipt.TimelineItemReadReceiptView
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
@@ -90,6 +99,7 @@ import io.element.android.features.messages.impl.timeline.model.event.TimelineIt
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStickerContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
@@ -122,6 +132,8 @@ import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.EmbeddedEventInfo
 import io.element.android.libraries.matrix.api.timeline.item.ThreadSummary
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
+import io.element.android.libraries.matrix.api.timeline.item.event.MatrixApprovalRequest
+import io.element.android.libraries.matrix.api.timeline.item.event.MatrixAssistantNotice
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageShield
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
@@ -153,6 +165,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import io.element.android.features.assistant.impl.R as AssistantStrings
 
 // The bubble has a negative margin to be placed a bit upper regarding the sender
 // information and overlap the avatar.
@@ -189,11 +202,34 @@ fun TimelineItemEventRow(
     eventSink: (TimelineEvent.TimelineItemEvent) -> Unit,
     modifier: Modifier = Modifier,
     selectionData: TimelineItemSelectionData = TimelineItemSelectionData(),
-    eventContentView: @Composable (Modifier, (ContentAvoidingLayoutData) -> Unit) -> Unit = { contentModifier, onContentLayoutChange ->
+    eventContentView: (@Composable (Modifier, (ContentAvoidingLayoutData) -> Unit) -> Unit)? = null,
+) {
+    val target = timelineRoomInfo.assistantTarget
+    val notice = if (eventContentView == null) rememberAssistantNotice(event, target?.peer?.value) else null
+    if (notice is MatrixAssistantNotice.Result && target != null) {
+        RememberAssistantResult(target, notice)
+        return
+    }
+    val renderContent: @Composable (Modifier, (ContentAvoidingLayoutData) -> Unit) -> Unit = eventContentView ?: { contentModifier, onContentLayoutChange ->
         // Only pass down a custom clickable lambda if the content can be clicked separately
         val onContentClick = onEventClick.takeUnless { event.isWholeContentClickable }
 
-        TimelineItemEventContentView(
+        val request = notice as? MatrixApprovalRequest
+        val kind = ApprovalKind.entries.find { it.wireValue == request?.kind }
+        if (request != null && target != null && kind != null) {
+            AssistantChatReview(target, ApprovalRef(request.id, kind), request.title, event.eventId?.value, request.expiresAtMillis) { open ->
+                AssistantApprovalSummary(request, (event.content as? TimelineItemTextBasedContent)?.body, contentModifier, open)
+            }
+        } else if (notice is MatrixAssistantNotice.Question && target != null) {
+            val context = LocalContext.current
+            Column(contentModifier) {
+                (event.content as? TimelineItemTextBasedContent)?.body?.let { androidx.compose.material3.Text(it) }
+                TextButton(onClick = {
+                    AssistantConsoleNavigation.question(context, target, notice.id)
+                }) { androidx.compose.material3.Text(stringResource(AssistantStrings.string.screen_assistant_answer_question)) }
+            }
+        } else {
+            TimelineItemEventContentView(
             eventId = event.eventId,
             content = event.content,
             timelineProtectionState = timelineProtectionState,
@@ -206,8 +242,8 @@ fun TimelineItemEventRow(
             modifier = contentModifier,
             onContentLayoutChange = onContentLayoutChange,
         )
-    },
-) {
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -307,7 +343,7 @@ fun TimelineItemEventRow(
                                 state = state.draggableState,
                             ),
                         eventSink = eventSink,
-                        eventContentView = eventContentView,
+                        eventContentView = renderContent,
                     )
                 }
             }
@@ -329,7 +365,7 @@ fun TimelineItemEventRow(
                 onReactionLongClick = { emoji -> onReactionLongClick(emoji, event) },
                 onMoreReactionsClick = { onMoreReactionsClick(event) },
                 eventSink = eventSink,
-                eventContentView = eventContentView,
+                eventContentView = renderContent,
             )
         }
 

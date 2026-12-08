@@ -26,6 +26,7 @@ android {
 setupDependencyInjection()
 
 dependencies {
+    implementation(projects.features.assistant.impl)
     api(projects.features.messages.api)
     implementation(projects.appconfig)
     implementation(projects.features.call.api)

@@ -46,7 +46,7 @@ data class MatrixApprovalRequest(
         private fun fromMetadata(data: JsonObject): MatrixApprovalRequest? {
             if (data.number("version") != 1L || data.string("type") != "approval.request" || data.string("state") != "pending") return null
             val kind = data.string("kind")?.takeIf { it in setOf("exec", "plugin", "system-agent") } ?: return null
-            val id = data.string("id")?.takeIf { it.isNotBlank() } ?: return null
+            val id = data.string("id")?.takeIf { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 128 } ?: return null
             val title = data.string("title")?.takeIf { it.isNotBlank() } ?: return null
             val expiry = data.number("expiresAtMs")?.takeIf { it > 0 } ?: return null
             val command = data.string("commandText")
@@ -58,8 +58,17 @@ data class MatrixApprovalRequest(
                 ApprovalDecision.entries.firstOrNull { it.wireValue == key } ?: return null
             }
             if (decisions.distinct().size != decisions.size) return null
-            return MatrixApprovalRequest(id, kind, title, data.string("description"), command, data.string("agentId"),
-                data.string("nodeId") ?: data.string("host"), expiry, decisions)
+            return MatrixApprovalRequest(
+                id,
+                kind,
+                title,
+                data.string("description"),
+                command,
+                data.string("agentId"),
+                data.string("nodeId") ?: data.string("host"),
+                expiry,
+                decisions
+            )
         }
 
         private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content

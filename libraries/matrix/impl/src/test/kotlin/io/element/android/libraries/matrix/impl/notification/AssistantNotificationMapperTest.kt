@@ -18,7 +18,8 @@ import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import org.junit.Test
 
 class AssistantNotificationMapperTest {
-    private val question = """{"type":"m.room.message","content":{"body":"Private question text","com.openclaw.question":{"version":1,"type":"question.request","id":"q"}}}"""
+    private val question = """{"type":"m.room.message","content":{"body":"Private question text",""" +
+        """"com.openclaw.question":{"version":1,"type":"question.request","id":"q"}}}"""
     private fun map(raw: String, encrypted: Boolean = true): NotificationContent {
         val item = aRustNotificationItem(rawEvent = raw, roomInfo = aRustNotificationRoomInfo(isEncrypted = encrypted))
         return NotificationMapper(FakeSystemClock()).map(A_SESSION_ID, AN_EVENT_ID, A_ROOM_ID, item).getOrThrow().content

@@ -33,6 +33,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.exception.NotificationResolverException
 import io.element.android.libraries.matrix.api.media.getMediaPreviewValue
 import io.element.android.libraries.matrix.api.media.isPreviewEnabled
+import io.element.android.libraries.matrix.api.notification.AssistantNoticeKind
 import io.element.android.libraries.matrix.api.notification.NotificationContent
 import io.element.android.libraries.matrix.api.notification.NotificationData
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
@@ -52,8 +53,9 @@ import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageTy
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
 import io.element.android.libraries.matrix.ui.messages.toPlainText
-import io.element.android.libraries.push.impl.R
+import io.element.android.libraries.push.api.push.AssistantAttentionObserver
 import io.element.android.libraries.push.api.push.AssistantNodePushHandler
+import io.element.android.libraries.push.impl.R
 import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.notifications.model.InviteNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
@@ -99,7 +101,7 @@ class DefaultNotifiableEventResolver(
     private val featureFlagService: FeatureFlagService,
     private val sessionStore: SessionStore,
     private val assistantNodePushHandlers: Set<AssistantNodePushHandler>,
-    private val attentionObservers: Set<io.element.android.libraries.push.api.push.AssistantAttentionObserver> = emptySet(),
+    private val attentionObservers: Set<AssistantAttentionObserver> = emptySet(),
 ) : NotifiableEventResolver {
     override suspend fun resolveEvents(
         sessionId: SessionId,
@@ -175,13 +177,23 @@ class DefaultNotifiableEventResolver(
                 }
                 content.assistantNotice?.let { kind ->
                     attentionObservers.forEach { it.onHint(userId, roomId, content.senderId) }
-                    if (kind == io.element.android.libraries.matrix.api.notification.AssistantNoticeKind.Result) throw NotificationResolverException.EventFilteredOut
+                    if (kind == AssistantNoticeKind.Result) throw NotificationResolverException.EventFilteredOut
                     return@runCatchingExceptions ResolvedPushEvent.Event(buildNotifiableMessageEvent(
-                        sessionId = userId, senderId = content.senderId, roomId = roomId, eventId = eventId,
-                        noisy = isNoisy, timestamp = timestamp, senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId),
-                        body = stringProvider.getString(if (kind == io.element.android.libraries.matrix.api.notification.AssistantNoticeKind.Question)
-                            CommonStrings.screen_assistant_question_notification else CommonStrings.screen_assistant_approval_heading),
-                        roomName = roomDisplayName, roomIsDm = isDm, threadId = threadId,
+                        sessionId = userId,
+                        senderId = content.senderId,
+                        roomId = roomId,
+                        eventId = eventId,
+                        noisy = isNoisy,
+                        timestamp = timestamp,
+                        senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId),
+                        body = stringProvider.getString(if (kind == AssistantNoticeKind.Question) {
+                            CommonStrings.screen_assistant_question_notification
+                        } else {
+                            CommonStrings.screen_assistant_approval_heading
+                        }),
+                        roomName = roomDisplayName,
+                        roomIsDm = isDm,
+                        threadId = threadId,
                     ))
                 }
                 val showMediaPreview = client.mediaPreviewService.getMediaPreviewValue().isPreviewEnabled(roomJoinRule)

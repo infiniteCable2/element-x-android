@@ -9,7 +9,26 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class MatrixApprovalRequestTest {
-    private val request = """{"version":1,"type":"approval.request","state":"pending","kind":"exec","id":"r1","title":"Review","commandText":"df -h","expiresAtMs":1234,"allowedDecisions":["allow-once","deny"]}"""
+    private val request = """{"version":1,"type":"approval.request","state":"pending","kind":"exec","id":"r1","title":"Review",""" +
+        """"commandText":"df -h","expiresAtMs":1234,"allowedDecisions":["allow-once","deny"]}"""
+
+    @Test
+    fun `terminal hint needs the original event relation and a known state`() {
+        val content = """{"version":1,"type":"approval.result","state":"denied","kind":"exec","id":"r1",""" +
+            """"m.relates_to":{"rel_type":"m.reference","event_id":"${'$'}original"}}"""
+        val event = """{"type":"com.openclaw.approval","content":$content}"""
+        assertThat(MatrixAssistantNotice.fromEventJson(event)).isEqualTo(MatrixAssistantNotice.Result("r1", "exec", "denied", "\$original"))
+        assertThat(MatrixAssistantNotice.fromEventJson(event.replace("m.reference", "m.replace"))).isNull()
+        assertThat(MatrixAssistantNotice.fromEventJson(event.replace("denied", "pending"))).isNull()
+    }
+
+    @Test
+    fun `question hint accepts only a bounded id in its supported envelope`() {
+        val event = """{"type":"m.room.message","content":{"com.openclaw.question":{"version":1,"type":"question.request","id":"q1"}}}"""
+        assertThat(MatrixAssistantNotice.fromEventJson(event)).isEqualTo(MatrixAssistantNotice.Question("q1"))
+        assertThat(MatrixAssistantNotice.fromEventJson(event.replace("q1", "ä".repeat(65)))).isNull()
+        assertThat(MatrixAssistantNotice.fromEventJson(event.replace("m.room.message", "m.room.encrypted"))).isNull()
+    }
 
     private fun message(metadata: String) = """{"type":"m.room.message","content":{"msgtype":"m.text","com.openclaw.approval":$metadata}}"""
 

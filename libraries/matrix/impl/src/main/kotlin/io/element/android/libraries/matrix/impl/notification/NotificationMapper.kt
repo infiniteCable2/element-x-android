@@ -15,18 +15,17 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.notification.AssistantNoticeKind
 import io.element.android.libraries.matrix.api.notification.NotificationContent
 import io.element.android.libraries.matrix.api.notification.NotificationData
+import io.element.android.libraries.matrix.api.timeline.item.event.MatrixApprovalRequest
+import io.element.android.libraries.matrix.api.timeline.item.event.MatrixAssistantNotice
+import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 import io.element.android.libraries.matrix.impl.room.join.map
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import org.matrix.rustcomponents.sdk.NotificationEvent
 import org.matrix.rustcomponents.sdk.NotificationItem
 import org.matrix.rustcomponents.sdk.use
-
-import io.element.android.libraries.matrix.api.notification.AssistantNoticeKind
-import io.element.android.libraries.matrix.api.timeline.item.event.MatrixAssistantNotice
-import io.element.android.libraries.matrix.api.timeline.item.event.MatrixApprovalRequest
-import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 
 class NotificationMapper(
     private val clock: SystemClock,
@@ -51,7 +50,9 @@ class NotificationMapper(
                         is MatrixApprovalRequest -> AssistantNoticeKind.Approval
                     }
                     NotificationContent.MessageLike.RoomMessage(UserId(timeline.event.senderId()), NoticeMessageType("", null), kind)
-                } else notificationContentMapper.map(item.event).getOrThrow()
+                } else {
+                    notificationContentMapper.map(item.event).getOrThrow()
+                }
                 NotificationData(
                     sessionId = sessionId,
                     eventId = eventId,

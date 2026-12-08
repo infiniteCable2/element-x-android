@@ -21,17 +21,21 @@ sealed interface MatrixAssistantNotice {
             if (raw.length > 65_536) return null
             if (MatrixApprovalRequest.EVENT_TYPE in raw) MatrixApprovalRequest.fromEventJson(raw)?.let { return it }
             if (QUESTION_KEY !in raw && MatrixApprovalRequest.EVENT_TYPE !in raw) return null
-            val event = try { Json.parseToJsonElement(raw) as? JsonObject } catch (_: SerializationException) { null } ?: return null
+            val event = try {
+                Json.parseToJsonElement(raw) as? JsonObject
+            } catch (_: SerializationException) {
+                null
+            } ?: return null
             val content = event["content"] as? JsonObject ?: return null
             return when (event.text("type")) {
                 "m.room.message" -> {
                     val data = content[QUESTION_KEY] as? JsonObject ?: return null
                     if (data["version"] != JsonPrimitive(1) || data.text("type") != "question.request") return null
-                    data.text("id")?.takeIf { it.isNotBlank() }?.let(::Question)
+                    data.text("id")?.takeIf { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 128 }?.let(::Question)
                 }
                 MatrixApprovalRequest.EVENT_TYPE -> {
                     if (content["version"] != JsonPrimitive(1) || content.text("type") != "approval.result") return null
-                    val id = content.text("id")?.takeIf(String::isNotBlank) ?: return null
+                    val id = content.text("id")?.takeIf { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 128 } ?: return null
                     val state = content.text("state")?.takeIf { it in setOf("allowed", "denied", "expired", "cancelled") } ?: return null
                     val kind = content.text("kind")?.takeIf { it in setOf("exec", "plugin", "system-agent") } ?: return null
                     val relation = content["m.relates_to"] as? JsonObject ?: return null
