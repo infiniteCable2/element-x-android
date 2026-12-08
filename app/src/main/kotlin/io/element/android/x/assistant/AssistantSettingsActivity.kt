@@ -46,6 +46,7 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
 import io.element.android.features.androidtoolbox.impl.MapsNavigationListenerBindings
+import io.element.android.features.assistant.impl.AssistantConsoleNavigation
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.handleSecureFlag
 import io.element.android.libraries.architecture.bindings
@@ -57,8 +58,8 @@ import io.element.android.libraries.designsystem.components.preferences.Preferen
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.IconSource
-import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.ListItem
+import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -72,13 +73,18 @@ import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.x.BuildConfig
 import io.element.android.x.R
 import io.element.android.x.di.AppBindings
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.roundToInt
+import io.element.android.features.assistant.impl.R as AssistantStrings
 
 class AssistantSettingsActivity : ComponentActivity() {
+    companion object {
+        const val OPEN_TOOLS = "openTools"
+    }
+
     private val app by lazy { bindings<AppBindings>() }
     private val mapsStatus by lazy { bindings<MapsNavigationListenerBindings>().mapsNavigationStatus() }
     private var mapsAndroidAccess by mutableStateOf(false)
@@ -234,7 +240,11 @@ class AssistantSettingsActivity : ComponentActivity() {
         val summaries = joinedRooms(sessionId)
         val savedAssistantRoom = rememberSelectedRoom(sessionId, selectedAssistant?.sessionId, selectedAssistant?.roomId, summaries)
         val savedBubbleRoom = rememberSelectedRoom(sessionId, selectedBubble?.sessionId, selectedBubble?.roomId, summaries)
-        var page by rememberSaveable { mutableStateOf(AssistantSettingsPage.Main) }
+        var page by rememberSaveable {
+            mutableStateOf(
+            if (intent.getBooleanExtra(OPEN_TOOLS, false)) AssistantSettingsPage.Tools else AssistantSettingsPage.Main
+        )
+        }
         var toolboxPage by key(sessionId, "toolboxPages") {
             rememberSaveable { mutableStateOf<AssistantToolboxPage>(AssistantToolboxPage.Root) }
         }
@@ -257,11 +267,15 @@ class AssistantSettingsActivity : ComponentActivity() {
             ?.let { selection -> summaries.firstOrNull { it.roomId == selection.roomId } }?.info
         val canUseVoice = currentAssistantInfo?.let { it.isDirect && it.isEncrypted == true && it.joinedMembersCount == 2L } == true &&
             selectedAssistant?.confirmedAssistantDeviceId != null
-        val title = if (page != AssistantSettingsPage.Tools) stringResource(page.title) else when (val current = toolboxPage) {
+        val title = if (page != AssistantSettingsPage.Tools) {
+            stringResource(page.title)
+        } else {
+            when (val current = toolboxPage) {
             AssistantToolboxPage.Root -> stringResource(toolboxCategoryTitle(null))
             is AssistantToolboxPage.Category -> stringResource(toolboxCategoryTitle(current.id))
             is AssistantToolboxPage.App -> current.label
             AssistantToolboxPage.MapsHistory -> stringResource(R.string.screen_assistant_settings_maps_history)
+        }
         }
         val pageKey = if (page == AssistantSettingsPage.Tools) toolboxPage else page.name
         saveablePages.SaveableStateProvider(pageKey) {
@@ -284,8 +298,10 @@ class AssistantSettingsActivity : ComponentActivity() {
                         ) { picker = page }
                         if (!bubbleAvailable) Text(stringResource(R.string.screen_assistant_settings_bubble_pin))
                         if (bubbleFailed) Text(stringResource(R.string.screen_assistant_settings_bubble_error))
-                        if (room != null) SettingsItem(R.string.screen_assistant_settings_clear, enabled = !bubbleSaving) {
+                        if (room != null) {
+                            SettingsItem(R.string.screen_assistant_settings_clear, enabled = !bubbleSaving) {
                             bubble.clear(room.sessionId, room.roomId)
+                        }
                         }
                         SettingsItem(R.string.screen_assistant_settings_bubble_android) {
                             val action = Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -306,8 +322,15 @@ class AssistantSettingsActivity : ComponentActivity() {
                         if (chat?.sessionId == sessionId && chat.confirmedAssistantDeviceId == null) {
                             SettingsItem(R.string.screen_assistant_confirm_chat, enabled = !confirmingChat) { confirmChat(chat) }
                         }
-                        if (chat != null) SettingsItem(R.string.screen_assistant_settings_clear, enabled = !confirmingChat) {
+                        if (chat != null) {
+                            SettingsItem(R.string.screen_assistant_settings_clear, enabled = !confirmingChat) {
                             scope.launch { prefs.setAndroidAssistantChat(null) }
+                        }
+                        }
+                        if (chat?.sessionId == sessionId && chat.confirmedAssistantDeviceId != null) {
+                            SettingsItem(AssistantStrings.string.screen_assistant_devices) {
+                                AssistantConsoleNavigation.open(this@AssistantSettingsActivity, sessionId, devices = true)
+                            }
                         }
                         SettingsItem(R.string.screen_assistant_settings_system) { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
                         if (voiceAvailable && chat?.sessionId == sessionId) {
@@ -401,14 +424,18 @@ class AssistantSettingsActivity : ComponentActivity() {
         } else {
             summaries
         }
-        val pickerTitle = if (target == AssistantSettingsPage.Bubble) R.string.screen_assistant_settings_choose_bubble
-        else R.string.screen_assistant_settings_choose_chat
+        val pickerTitle = if (target == AssistantSettingsPage.Bubble) {
+            R.string.screen_assistant_settings_choose_bubble
+        } else {
+            R.string.screen_assistant_settings_choose_chat
+        }
         val selectedRoom = when (target) {
             AssistantSettingsPage.Voice -> savedAssistantRoom
             AssistantSettingsPage.Bubble -> savedBubbleRoom
             else -> null
         }
-        if (target != null) AssistantRoomPicker(pickerTitle, candidates, selectedRoom, { picker = null }) { room ->
+        if (target != null) {
+            AssistantRoomPicker(pickerTitle, candidates, selectedRoom, { picker = null }) { room ->
             picker = null
             if (target == AssistantSettingsPage.Voice) {
                 confirmChat(AssistantChat(sessionId, room.roomId))
@@ -423,12 +450,15 @@ class AssistantSettingsActivity : ComponentActivity() {
                         if (created && bubble.isAvailable.first()) {
                             bubble.select(sessionId, room.roomId)
                             bubble.showSelectedBubble(name, avatar)
-                        } else bubbleFailed = true
+                        } else {
+                            bubbleFailed = true
+                        }
                     } finally {
                         bubbleSaving = false
                     }
                 }
             }
+        }
         }
     }
 
@@ -498,8 +528,11 @@ class AssistantSettingsActivity : ComponentActivity() {
         SettingsItem(
             title = R.string.screen_assistant_settings_maps_status_android,
             description = stringResource(
-                if (mapsAndroidAccess) R.string.screen_assistant_settings_maps_status_android_on
-                else R.string.screen_assistant_settings_maps_status_android_off,
+                if (mapsAndroidAccess) {
+                    R.string.screen_assistant_settings_maps_status_android_on
+                } else {
+                    R.string.screen_assistant_settings_maps_status_android_off
+                },
             ),
             onClick = ::openMapsAndroidAccessSettings,
         )
@@ -539,7 +572,11 @@ private fun AssistantSettingsMenu(voiceAvailable: Boolean, onOpen: (AssistantSet
 private fun SettingsItem(@StringRes title: Int, description: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     ListItem(
         content = { Text(stringResource(title)) },
-        supportingContent = if (description == null) null else { { Text(description) } },
+        supportingContent = if (description == null) {
+            null
+        } else {
+            { Text(description) }
+        },
         enabled = enabled,
         onClick = onClick,
     )
@@ -602,8 +639,11 @@ private fun SpeechTimeoutSetting(seconds: Int, save: (Int) -> Unit) {
     var position by remember(seconds) { mutableStateOf(durations.indexOf(seconds).coerceAtLeast(0)) }
     val chosen = durations[position]
     Text(
-        if (chosen == 0) stringResource(R.string.screen_assistant_settings_speech_timeout_off)
-        else stringResource(R.string.screen_assistant_settings_speech_timeout, chosen)
+        if (chosen == 0) {
+            stringResource(R.string.screen_assistant_settings_speech_timeout_off)
+        } else {
+            stringResource(R.string.screen_assistant_settings_speech_timeout, chosen)
+        }
     )
     Slider(
         value = position.toFloat(),

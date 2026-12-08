@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.assistant.impl.LocalAssistantRoomAttention
 import io.element.android.features.home.api.RoomConnectionStatus
 import io.element.android.features.home.api.RoomConnectionStatus.Connection
 import io.element.android.features.home.impl.R
@@ -76,6 +77,7 @@ import io.element.android.libraries.matrix.ui.components.InviteSenderView
 import io.element.android.libraries.matrix.ui.model.InviteSender
 import io.element.android.libraries.ui.strings.CommonStrings
 import timber.log.Timber
+import io.element.android.features.assistant.impl.R as AssistantStrings
 
 internal val minHeight = 84.dp
 
@@ -141,6 +143,17 @@ internal fun RoomSummaryRow(
                         dmUserStatus = room.dmUserStatus,
                         connections = connections,
                     )
+                    LocalAssistantRoomAttention.current?.takeIf { it.first == room.roomId }?.let { (_, count) ->
+                        Text(
+                            text = if (count == 1) {
+                                stringResource(AssistantStrings.string.screen_assistant_pending_one)
+                            } else {
+                                stringResource(AssistantStrings.string.screen_assistant_pending_many, count)
+                            },
+                            style = ElementTheme.typography.fontBodySmRegular,
+                            color = ElementTheme.colors.textActionAccent,
+                        )
+                    }
                     MessagePreviewAndIndicatorRow(room = room, showUnreadCount = showUnreadCount, showAllActivity = showAllActivity)
                 }
             }

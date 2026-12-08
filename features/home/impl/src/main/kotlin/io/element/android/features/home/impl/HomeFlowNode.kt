@@ -32,6 +32,8 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.MobileScreen
 import io.element.android.annotations.ContributesNode
+import io.element.android.features.assistant.impl.AssistantInboxShortcut
+import io.element.android.features.assistant.impl.AssistantRoomAttention
 import io.element.android.features.home.api.HomeEntryPoint
 import io.element.android.features.home.impl.components.RoomListMenuAction
 import io.element.android.features.home.impl.model.RoomListRoomSummary
@@ -217,8 +219,10 @@ class HomeFlowNode(
                 loadingJoinedRoomJob.value = AsyncData.Loading(job)
             }
 
+            AssistantRoomAttention(matrixClient.sessionId) {
             HomeView(
                 homeState = state,
+                attentionBanner = { AssistantInboxShortcut(matrixClient) },
                 onRoomClick = ::navigateToRoom,
                 onSettingsClick = callback::navigateToSettings,
                 onAddAccountClick = callback::navigateToAddAccount,
@@ -248,6 +252,7 @@ class HomeFlowNode(
                     )
                 }
             )
+            }
         }
     }
 

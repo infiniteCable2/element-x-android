@@ -7,8 +7,8 @@ package io.element.android.x.assistant
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Region
@@ -33,18 +33,22 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,6 +58,8 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.assistant.impl.AssistantConsoleBindings
+import io.element.android.features.assistant.impl.AssistantConsoleNavigation
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.preferences.api.store.AssistantChat
@@ -71,6 +77,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.floor
+import io.element.android.features.assistant.impl.R as AssistantStrings
 
 class AssistantVoiceService : VoiceInteractionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -155,7 +162,6 @@ class AssistantVoiceService : VoiceInteractionService() {
             return pending.chat.takeIf { SystemClock.elapsedRealtime() < pending.deadline }
         }
 
-
         internal fun consumeWakeWord(args: Bundle?): AssistantChat? {
             val pending = pendingWakeWord ?: return null
             if (SystemClock.elapsedRealtime() >= pending.deadline) {
@@ -237,6 +243,14 @@ private class AssistantVoiceSession(
                 if (surface == AssistantOverlaySurface.Dot) {
                     val panels = checkNotNull(presentation.panels)
                     val chat = selection?.takeIf { it.sessionId == presentation.sessionId && it.roomId == presentation.roomId }
+                    val attentionInbox = remember(service) { service.bindings<AssistantConsoleBindings>().assistantInbox() }
+                    val attention by attentionInbox.state.collectAsState()
+                    LaunchedEffect(chat, lockscreenSurface) {
+                        if (!lockscreenSurface && chat != null) attentionInbox.refresh(chat.sessionId)
+                    }
+                    val openRequests = attention.items?.count?.takeIf {
+                        !lockscreenSurface && chat != null && attention.target?.account == chat.sessionId && attention.target?.room == chat.roomId
+                    } ?: 0
                     key(attempt, chat) {
                         val avatar by produceState<Bitmap?>(null) {
                             value = runCatchingExceptions { chat?.let { controller.loadDotAvatar(it) } }.getOrNull()
@@ -261,6 +275,19 @@ private class AssistantVoiceSession(
                                     {
                                         ChargerStopPrompt(request.deviceKey) { approved ->
                                             controller.toolSurface.answerChargerStop(request, approved)
+                                        }
+                                    }
+                                } ?: chat?.takeIf { openRequests > 0 }?.let { activeChat ->
+                                    {
+                                        TextButton(onClick = {
+                                            AssistantConsoleNavigation.open(service, activeChat.sessionId)
+                                            hide()
+                                        }) {
+                                            Text(if (openRequests == 1) {
+                                                stringResource(AssistantStrings.string.screen_assistant_pending_one)
+                                            } else {
+                                                stringResource(AssistantStrings.string.screen_assistant_pending_many, openRequests)
+                                            })
                                         }
                                     }
                                 },
@@ -344,7 +371,9 @@ private class AssistantVoiceSession(
             return
         }
         val attempt = currentAttempt ?: controller.prepare(
-            wakeWordChat ?: idleDotChat, initiallyCompact = lockscreenSurface, fromWakeWord = wakeWordChat != null,
+            wakeWordChat ?: idleDotChat,
+            initiallyCompact = lockscreenSurface,
+            fromWakeWord = wakeWordChat != null,
         ) ?: return
         displayedAttempt = attempt
         shown = true
@@ -447,8 +476,11 @@ private class AssistantVoiceSession(
     @Suppress("DEPRECATION")
     private fun keepLockedWindowAwake(enabled: Boolean) {
         val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if (enabled) window?.window?.addFlags(keepOn)
-        else window?.window?.clearFlags(keepOn or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        if (enabled) {
+            window?.window?.addFlags(keepOn)
+        } else {
+            window?.window?.clearFlags(keepOn or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
     }
 
     @Suppress("DEPRECATION")

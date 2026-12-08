@@ -11,6 +11,7 @@ package io.element.android.features.home.impl
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -91,6 +92,7 @@ fun HomeView(
     onDeclineInviteAndBlockUser: (roomSummary: RoomListRoomSummary) -> Unit,
     acceptDeclineInviteView: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    attentionBanner: @Composable () -> Unit = {},
     leaveRoomView: @Composable () -> Unit,
 ) {
     val state: RoomListState = homeState.roomListState
@@ -126,6 +128,7 @@ fun HomeView(
 
         HomeScaffold(
             state = homeState,
+            attentionBanner = attentionBanner,
             onSetUpRecoveryClick = onSetUpRecoveryClick,
             onConfirmRecoveryKeyClick = onConfirmRecoveryKeyClick,
             onRoomClick = { roomId -> if (firstThrottler.canHandle()) onRoomClick(roomId, null) },
@@ -164,6 +167,7 @@ fun HomeView(
 @Composable
 private fun HomeScaffold(
     state: HomeState,
+    attentionBanner: @Composable () -> Unit,
     onSetUpRecoveryClick: () -> Unit,
     onConfirmRecoveryKeyClick: () -> Unit,
     onRoomClick: (RoomId) -> Unit,
@@ -200,6 +204,7 @@ private fun HomeScaffold(
     Scaffold(
         modifier = modifier,
         topBar = {
+            Column {
             HomeTopBar(
                 selectedNavigationItem = state.currentHomeNavigationBarItem,
                 currentUserAndNeighbors = state.currentUserAndNeighbors,
@@ -230,6 +235,8 @@ private fun HomeScaffold(
                 spaceFiltersState = roomListState.spaceFiltersState,
                 canReportBug = state.canReportBug,
             )
+            if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Chats) attentionBanner()
+            }
         },
         floatingActionButton = {
             val coroutineScope = rememberCoroutineScope()

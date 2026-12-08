@@ -1,0 +1,104 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package io.element.android.features.assistant.impl
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.element.android.compound.theme.ElementTheme
+import io.element.android.libraries.architecture.bindings
+import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
+
+val LocalAssistantRoomAttention = staticCompositionLocalOf<Pair<RoomId, Int>?> { null }
+
+@Composable
+fun AssistantRoomAttention(account: SessionId, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
+    val state by inbox.state.collectAsState()
+    val count = state.items?.count ?: 0
+    val room = state.target?.takeIf { it.account == account && count > 0 }?.room
+    CompositionLocalProvider(LocalAssistantRoomAttention provides room?.let { it to count }, content = content)
+}
+
+@Composable
+fun AssistantInboxShortcut(client: MatrixClient) {
+    val account = client.sessionId
+    val context = LocalContext.current
+    val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(account, owner, inbox) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val events = client.roomListService.allRooms.summaries.map { rooms ->
+                val target = inbox.state.value.target?.takeIf { it.account == account }
+                val event = rooms.firstOrNull { it.roomId == target?.room }?.latestEvent as? LatestEventValue.Remote
+                event?.takeIf { it.senderId == target?.peer }?.timestamp
+            }.distinctUntilChanged().drop(1).filter { it != null }.map { Unit }
+            val pushes = inbox.changes.filter { it.account == account }.map { Unit }
+            merge(events, pushes).onStart { emit(Unit) }.conflate().collect { inbox.refresh(account) }
+        }
+    }
+    val state by inbox.state.collectAsState()
+    val target = state.target?.takeIf { it.account == account } ?: return
+    val items = state.items ?: return
+    if (items.count == 0) return
+    LaunchedEffect(target, items) {
+        val next = (items.approvals.map { it.expiresAtMillis } + items.questions.map { it.expiresAtMillis }).minOrNull() ?: return@LaunchedEffect
+        delay((next - System.currentTimeMillis()).coerceAtLeast(0L))
+        inbox.discardExpired(target, System.currentTimeMillis())
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = ElementTheme.colors.bgSubtleSecondary,
+        onClick = {
+            val approval = items.approvals.singleOrNull()?.takeIf { items.count == 1 }
+            if (approval != null) {
+                AssistantConsoleNavigation.review(context, target, approval.ref)
+            } else if (items.count == 1 && items.questions.isNotEmpty()) {
+                AssistantConsoleNavigation.question(context, target, items.questions.single().id)
+            } else {
+                AssistantConsoleNavigation.open(context, account)
+            }
+        },
+    ) {
+        Text(
+            text = if (items.count == 1) {
+                stringResource(R.string.screen_assistant_pending_one)
+            } else {
+                stringResource(R.string.screen_assistant_pending_many, items.count)
+            },
+            modifier = Modifier.padding(16.dp),
+            color = ElementTheme.colors.textPrimary,
+            style = ElementTheme.typography.fontBodyLgMedium,
+        )
+    }
+}

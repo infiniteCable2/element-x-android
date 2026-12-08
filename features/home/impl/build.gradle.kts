@@ -28,6 +28,7 @@ android {
 setupDependencyInjection()
 
 dependencies {
+    implementation(projects.features.assistant.impl)
     implementation(projects.appconfig)
     implementation(projects.libraries.core)
     implementation(projects.libraries.androidutils)
