@@ -1,0 +1,300 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package io.element.android.features.assistant.impl
+
+import io.element.android.features.assistant.api.AgentQuestion
+import io.element.android.features.assistant.api.AgentQuestions
+import io.element.android.features.assistant.api.ApprovalKind
+import io.element.android.features.assistant.api.ApprovalRef
+import io.element.android.features.assistant.api.ApprovalReview
+import io.element.android.features.assistant.api.ApprovalReviewer
+import io.element.android.features.assistant.api.AssistantOperatorAccess
+import io.element.android.features.assistant.api.DeviceAdministration
+import io.element.android.features.assistant.api.GatewayDevice
+import io.element.android.features.assistant.api.GatewayDevices
+import io.element.android.features.assistant.api.GatewayReport
+import io.element.android.features.assistant.api.OperatorConfirmationRequired
+import io.element.android.features.assistant.api.OperatorPublicIdentity
+import io.element.android.features.assistant.api.OperatorTarget
+import io.element.android.features.assistant.api.PairingUpgradeRejected
+import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.timeline.item.event.ApprovalDecision
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+internal sealed interface ConsolePage {
+    data object Inbox : ConsolePage
+    data object Devices : ConsolePage
+    data class Report(val report: GatewayReport) : ConsolePage
+    data class History(val cursor: String? = null) : ConsolePage
+    data class Approval(val ref: ApprovalRef) : ConsolePage
+    data class Question(val id: String) : ConsolePage
+    data class Device(val device: GatewayDevice) : ConsolePage
+}
+
+internal sealed interface ConsoleContent {
+    data object Loading : ConsoleContent
+    data class Report(val data: GatewayReport.Snapshot) : ConsoleContent
+    data object MissingTarget : ConsoleContent
+    data object Unavailable : ConsoleContent
+    data object WaitingForOwner : ConsoleContent
+    data object UpgradeRejected : ConsoleContent
+    data object UpgradeUnconfirmed : ConsoleContent
+    data class Pair(val identity: OperatorPublicIdentity, val pending: Boolean = false, val recovery: Boolean = false) : ConsoleContent
+    data class Inbox(val items: AttentionItems) : ConsoleContent
+    data class Approval(val review: ApprovalReview, val canDecide: Boolean) : ConsoleContent
+    data class Question(val question: AgentQuestion, val canAnswer: Boolean) : ConsoleContent
+    data class Devices(val devices: GatewayDevices, val methods: Set<String>, val dashboard: String?, val canUpgrade: Boolean) : ConsoleContent
+    data class Device(val device: GatewayDevice, val previous: GatewayDevice?, val methods: Set<String>, val operatorId: String?) : ConsoleContent
+    data class History(val entries: List<kotlin.Pair<String, ApprovalRef>>, val nextCursor: String?) : ConsoleContent
+}
+
+/** Owned by the foreground activity. Each action refers to the same personal target as the displayed data. */
+internal class AssistantConsoleModel(
+    private val access: AssistantOperatorAccess,
+    private val inbox: AssistantInbox,
+    private val account: SessionId,
+    private val initialTarget: OperatorTarget?,
+    start: ConsolePage,
+    private val scope: CoroutineScope,
+) {
+    private val mutablePage = MutableStateFlow(start)
+    val page = mutablePage.asStateFlow()
+    private val mutableContent = MutableStateFlow<ConsoleContent>(ConsoleContent.Loading)
+    val content = mutableContent.asStateFlow()
+    private val navigation = ArrayDeque<ConsolePage>()
+    private var target = initialTarget
+    private var job: Job? = null
+
+    fun show(page: ConsolePage = mutablePage.value) {
+        if (page != mutablePage.value) navigation.addLast(mutablePage.value)
+        render(page)
+    }
+
+    fun back(): Boolean {
+        val previous = navigation.removeLastOrNull() ?: return false
+        render(previous)
+        return true
+    }
+
+    private fun render(page: ConsolePage) {
+        job?.cancel()
+        mutablePage.value = page
+        run {
+            val current = access.currentTarget()?.takeIf { it.account == account && (target == null || it == target) }
+            if (current == null) return@run ConsoleContent.MissingTarget
+            target = current
+            if (!access.isPaired(current)) return@run ConsoleContent.Pair(access.publicIdentity(current))
+            load(current, page)
+        }
+    }
+
+    private suspend fun load(current: OperatorTarget, page: ConsolePage): ConsoleContent {
+        if (page == ConsolePage.Inbox) {
+            inbox.refresh(account)
+            val snapshot = inbox.state.value
+            check(snapshot.target == current && !snapshot.unavailable)
+            return ConsoleContent.Inbox(requireNotNull(snapshot.items))
+        }
+        return access.withSession(current) { session ->
+            when (page) {
+                ConsolePage.Inbox -> error("Invalid page")
+                is ConsolePage.Report -> ConsoleContent.Report(page.report.read(session))
+                is ConsolePage.Approval -> {
+                    val review = ApprovalReviewer(session).get(page.ref)
+                    if (review is ApprovalReview.Closed) inbox.recordClosed(current, review)
+                    ConsoleContent.Approval(review, "approval.resolve" in session.methods)
+                }
+                is ConsolePage.Question -> ConsoleContent.Question(AgentQuestions(session).get(page.id), "question.resolve" in session.methods)
+                ConsolePage.Devices -> ConsoleContent.Devices(
+                    DeviceAdministration(session).list(),
+                    session.methods,
+                    session.controlUiUrl,
+                    session.canRequestPairingAccess
+                )
+                is ConsolePage.Device -> {
+                    val list = DeviceAdministration(session).list()
+                    val rows = if (page.device.requestId != null) list.pending else list.paired + list.nodes
+                    val device = rows.first { it.owner == page.device.owner && it.id == page.device.id && it.requestId == page.device.requestId }
+                    ConsoleContent.Device(
+                        device,
+                        list.paired.firstOrNull { it.owner == device.owner && it.id == device.id },
+                        session.methods,
+                        session.operatorId
+                    )
+                }
+                is ConsolePage.History -> {
+                    val payload = session.request("approval.history", buildJsonObject {
+                        put("limit", 30)
+                        page.cursor?.let { put("cursor", it) }
+                    }) as JsonObject
+                    val items = payload.getValue("items") as JsonArray
+                    ConsoleContent.History(items.map { raw ->
+                        val row = raw as JsonObject
+                        val display = row.getValue("presentation") as JsonObject
+                        val kind = ApprovalKind.entries.single { display["kind"] == JsonPrimitive(it.wireValue) }
+                        val title = listOf("title", "commandText").firstNotNullOf { field -> (display[field] as? JsonPrimitive)?.content }
+                        title to ApprovalRef((row.getValue("id") as JsonPrimitive).content, kind)
+                    }, (payload["nextCursor"] as? JsonPrimitive)?.takeIf { it.isString && it.content != page.cursor }?.content)
+                }
+            }
+        }
+    }
+
+    fun openConversation(open: (OperatorTarget) -> Unit) {
+        val current = target ?: return
+        scope.launch { if (access.currentTarget() == current) open(current) }
+    }
+
+    fun showPairing(recovery: Boolean = false) {
+        val current = target ?: return
+        run {
+            check(access.currentTarget() == current)
+            ConsoleContent.Pair(access.publicIdentity(current), recovery = recovery)
+        }
+    }
+
+    fun pair(token: String) {
+        val mode = content.value as? ConsoleContent.Pair ?: return
+        if (token.isBlank()) return
+        val current = target ?: return
+        run {
+            try {
+                access.pair(current, token, mode.recovery)
+            } catch (_: OperatorConfirmationRequired) {
+                return@run mode.copy(pending = true)
+            }
+            load(current, mutablePage.value)
+        }
+    }
+
+    fun decide(pending: ApprovalReview.Pending, choice: ApprovalDecision) {
+        if ((content.value as? ConsoleContent.Approval)?.review != pending || choice !in pending.options) return
+        val current = target ?: return
+        run {
+            reconcile(current, ConsolePage.Approval(pending.ref)) {
+                access.withSession(current) { session ->
+                    val reviewer = ApprovalReviewer(session)
+                    val latest = reviewer.get(pending.ref)
+                    val canDecide = "approval.resolve" in session.methods
+                    val result = if (canDecide && latest == pending &&
+                        pending.expiresAtMillis > System.currentTimeMillis()) {
+                            reviewer.resolve(pending, choice)
+                        } else {
+                            latest
+                        }
+                    if (result is ApprovalReview.Closed) inbox.recordClosed(current, result)
+                    ConsoleContent.Approval(result, canDecide)
+                }
+            }
+        }
+    }
+
+    fun answer(question: AgentQuestion, answers: Map<String, List<String>>) {
+        if ((content.value as? ConsoleContent.Question)?.question != question) return
+        val current = target ?: return
+        run {
+            reconcile(current, ConsolePage.Question(question.id)) {
+                access.withSession(current) { session ->
+                    val client = AgentQuestions(session)
+                    val latest = client.get(question.id)
+                    val canAnswer = "question.resolve" in session.methods
+                    val result = if (canAnswer && latest == question && latest.expiresAtMillis > System.currentTimeMillis()) {
+                        client.answer(question, answers)
+                        client.get(question.id)
+                    } else {
+                        latest
+                    }
+                    ConsoleContent.Question(result, canAnswer)
+                }
+            }
+        }
+    }
+
+    private suspend fun reconcile(current: OperatorTarget, page: ConsolePage, action: suspend () -> ConsoleContent): ConsoleContent {
+        try {
+            return action()
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A mutation may already have committed. Open a new link and read the same object once.
+        }
+        return load(current, page)
+    }
+
+    fun requestPairingAccess() {
+        if ((content.value as? ConsoleContent.Devices)?.canUpgrade != true) return
+        val current = target ?: return
+        run(ConsoleContent.WaitingForOwner) {
+            try {
+                access.withSession(current) { it.requestPairingAccess() }
+            } catch (_: PairingUpgradeRejected) {
+                return@run ConsoleContent.UpgradeRejected
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                return@run ConsoleContent.UpgradeUnconfirmed
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@run ConsoleContent.UpgradeUnconfirmed
+            }
+            load(current, ConsolePage.Devices)
+        }
+    }
+
+    fun changeDevice(device: GatewayDevice, operation: DeviceOperation, label: String = "") {
+        if ((content.value as? ConsoleContent.Device)?.device != device) return
+        val current = target ?: return
+        run {
+            access.withSession(current) { session ->
+                val admin = DeviceAdministration(session)
+                when (operation) {
+                    DeviceOperation.Approve -> admin.decide(device, true)
+                    DeviceOperation.Reject -> admin.decide(device, false)
+                    DeviceOperation.RevokeNode -> admin.revokeNodeToken(device)
+                    DeviceOperation.Remove -> admin.remove(device)
+                    DeviceOperation.Rename -> admin.rename(device, label)
+                }
+            }
+            mutablePage.value = ConsolePage.Devices
+            load(current, ConsolePage.Devices)
+        }
+    }
+
+    private fun run(waiting: ConsoleContent = ConsoleContent.Loading, operation: suspend () -> ConsoleContent) {
+        mutableContent.value = waiting
+        job = scope.launch {
+            val result = try {
+                operation()
+            } catch (_: TimeoutCancellationException) {
+                ensureActive()
+                ConsoleContent.Unavailable
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ConsoleContent.Unavailable
+            }
+            ensureActive()
+            mutableContent.value = result
+        }
+    }
+}
+
+internal enum class DeviceOperation { Approve, Reject, Remove, RevokeNode, Rename }
