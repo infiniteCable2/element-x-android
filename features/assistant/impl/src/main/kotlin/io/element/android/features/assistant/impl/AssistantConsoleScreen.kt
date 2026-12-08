@@ -1,0 +1,253 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package io.element.android.features.assistant.impl
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.assistant.api.GatewayDevice
+import io.element.android.features.assistant.api.GatewayReport
+import io.element.android.libraries.architecture.bindings
+import java.text.DateFormat
+import java.util.Date
+
+@Composable
+internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, model: AssistantConsoleModel, back: () -> Unit) {
+    Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = back) { Text(stringResource(R.string.screen_assistant_back)) }
+                if (content !is ConsoleContent.Loading && content !is ConsoleContent.WaitingForOwner) {
+                    TextButton(onClick = { model.show() }) { Text(stringResource(R.string.screen_assistant_refresh)) }
+                }
+            }
+            Text(
+                stringResource(
+                    when (page) {
+                    ConsolePage.Inbox -> R.string.screen_assistant_inbox
+                    ConsolePage.Devices, is ConsolePage.Device -> R.string.screen_assistant_devices
+                    is ConsolePage.History -> R.string.screen_assistant_history
+                    is ConsolePage.Approval -> R.string.screen_assistant_review
+                    is ConsolePage.Report -> page.report.label()
+                    is ConsolePage.Question -> R.string.screen_assistant_questions
+                }
+                ),
+                style = ElementTheme.typography.fontHeadingLgBold,
+            )
+            if (content is ConsoleContent.Inbox || content is ConsoleContent.History || content is ConsoleContent.Devices) {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    NavButton(R.string.screen_assistant_inbox) { model.show(ConsolePage.Inbox) }
+                    NavButton(R.string.screen_assistant_history) { model.show(ConsolePage.History()) }
+                    NavButton(R.string.screen_assistant_devices) { model.show(ConsolePage.Devices) }
+                }
+            }
+            if (content is ConsoleContent.Approval || content is ConsoleContent.Question) {
+                val context = LocalContext.current
+                TextButton(onClick = {
+                    model.openConversation { target -> context.bindings<AssistantConsoleBindings>().conversationOpener().open(context, target) }
+                }) { Text(stringResource(R.string.screen_assistant_original)) }
+            }
+            key(page, content) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (content) {
+                        ConsoleContent.Loading -> CircularProgressIndicator()
+                        ConsoleContent.WaitingForOwner -> Text(stringResource(R.string.screen_assistant_wait_owner))
+                        ConsoleContent.UpgradeRejected -> Text(stringResource(R.string.screen_assistant_upgrade_rejected))
+                        ConsoleContent.UpgradeUnconfirmed -> {
+                            Text(stringResource(R.string.screen_assistant_upgrade_unknown))
+                            NavButton(R.string.screen_assistant_recover_pairing) { model.showPairing(recovery = true) }
+                        }
+                        ConsoleContent.MissingTarget -> Text(stringResource(R.string.screen_assistant_setup_target))
+                        ConsoleContent.Unavailable -> {
+                            Text(stringResource(R.string.screen_assistant_unavailable))
+                            NavButton(R.string.screen_assistant_pair_again) { model.showPairing() }
+                            NavButton(R.string.screen_assistant_recover_pairing) { model.showPairing(recovery = true) }
+                        }
+                        is ConsoleContent.Report -> {
+                            val data = content.data
+                            data.version?.let { Text(stringResource(R.string.screen_assistant_version, it)) }
+                            Text(
+                                stringResource(R.string.screen_assistant_updated, DateFormat.getDateTimeInstance().format(Date(data.updatedAt))),
+                                style = ElementTheme.typography.fontBodySmRegular
+                            )
+                            if (data.rows.isEmpty()) Text(stringResource(R.string.screen_assistant_no_entries))
+                            data.rows.forEach { row ->
+                                Text(row.name, style = ElementTheme.typography.fontBodyLgMedium)
+                                row.detail?.takeIf(String::isNotBlank)?.let { Text(it) }
+                                row.available?.let { Text(stringResource(if (it) R.string.screen_assistant_available else R.string.screen_assistant_inactive)) }
+                                HorizontalDivider()
+                            }
+                            if (data.hasMore) Text(stringResource(R.string.screen_assistant_more_dashboard))
+                        }
+                        is ConsoleContent.Pair -> PairOperator(content, model::pair)
+                        is ConsoleContent.Inbox -> {
+                            if (content.items.count == 0) Text(stringResource(R.string.screen_assistant_empty))
+                            for (approval in content.items.approvals) {
+                                val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(approval.expiresAtMillis))
+                                ConsoleRow(
+                                    approval.title ?: approval.command ?: stringResource(R.string.screen_assistant_tool),
+                                    listOfNotNull(approval.agentId, approval.target, stringResource(R.string.screen_assistant_until, time)).joinToString(" · ")
+                                ) {
+                                    model.show(ConsolePage.Approval(approval.ref))
+                                }
+                            }
+                            for (question in content.items.questions) {
+                                ConsoleRow(
+                                    question.message ?: question.fields.first().prompt,
+                                    question.agentId
+                                ) { model.show(ConsolePage.Question(question.id)) }
+                            }
+                            for (device in content.items.pairings) {
+                                ConsoleRow(device.name, stringResource(R.string.screen_assistant_pairings)) { model.show(ConsolePage.Device(device)) }
+                            }
+                        }
+                        is ConsoleContent.Approval -> ApprovalPanel(content.review, content.canDecide, model::decide)
+                        is ConsoleContent.Question -> QuestionPanel(content.question, content.canAnswer, model::answer)
+                        is ConsoleContent.Devices -> {
+                            val context = LocalContext.current
+                            NavButton(R.string.screen_assistant_local_tools) {
+                                model.openConversation { target ->
+                                    context.bindings<AssistantConsoleBindings>().conversationOpener().openLocalTools(
+                                    context,
+                                    target
+                                )
+                                }
+                            }
+                            content.dashboard?.let { url ->
+                                Text(stringResource(R.string.screen_assistant_dashboard_scope), style = ElementTheme.typography.fontBodySmRegular)
+                                val uriHandler = LocalUriHandler.current
+                                TextButton(onClick = { uriHandler.openUri(url) }) { Text(stringResource(R.string.screen_assistant_dashboard)) }
+                            }
+                            if (content.canUpgrade) {
+                                TextButton(onClick = model::requestPairingAccess) { Text(stringResource(R.string.screen_assistant_upgrade)) }
+                            }
+                            DeviceSection(R.string.screen_assistant_pairings, content.devices.pending, model)
+                            DeviceSection(R.string.screen_assistant_nodes, content.devices.nodes, model)
+                            DeviceSection(R.string.screen_assistant_paired, content.devices.paired, model)
+                            GatewayReport.entries.filter { it.method in content.methods }.forEach { report ->
+                                ConsoleRow(stringResource(report.label()), null) { model.show(ConsolePage.Report(report)) }
+                            }
+                        }
+                        is ConsoleContent.Device -> DevicePanel(content, model::changeDevice)
+                        is ConsoleContent.History -> {
+                            if (content.entries.isEmpty()) Text(stringResource(R.string.screen_assistant_no_entries))
+                            for ((title, ref) in content.entries) ConsoleRow(title, ref.kind.wireValue) { model.show(ConsolePage.Approval(ref)) }
+                            content.nextCursor?.let { cursor ->
+                                TextButton(onClick = { model.show(ConsolePage.History(cursor)) }) { Text(stringResource(R.string.screen_assistant_older)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PairOperator(pair: ConsoleContent.Pair, onPair: (String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    Text(stringResource(if (pair.recovery) R.string.screen_assistant_recovery_setup else R.string.screen_assistant_setup))
+    SectionTitle(R.string.screen_assistant_fingerprint)
+    SelectionContainer { Text(pair.identity.fingerprint) }
+    SectionTitle(R.string.screen_assistant_public_key)
+    SelectionContainer { Text(pair.identity.publicKey) }
+    if (pair.pending) Text(stringResource(R.string.screen_assistant_pair_pending))
+    OutlinedTextField(
+        value = code,
+        onValueChange = { code = it },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        label = { Text(stringResource(R.string.screen_assistant_code)) },
+        visualTransformation = PasswordVisualTransformation(),
+    )
+    Button(onClick = {
+        val token = code.trim()
+        code = ""
+        onPair(token)
+    }, enabled = code.isNotBlank()) {
+        Text(stringResource(R.string.screen_assistant_pair))
+    }
+}
+
+@Composable
+internal fun SectionTitle(@StringRes id: Int) = Text(stringResource(id), style = ElementTheme.typography.fontBodyLgMedium)
+
+@Composable
+private fun NavButton(@StringRes title: Int, click: () -> Unit) = TextButton(onClick = click) { Text(stringResource(title)) }
+
+@Composable
+internal fun ConsoleRow(title: String, subtitle: String?, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = ElementTheme.typography.fontBodyLgMedium)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, color = ElementTheme.colors.textSecondary, maxLines = 2)
+        }
+    }
+    HorizontalDivider()
+}
+
+@StringRes
+private fun GatewayReport.label() = when (this) {
+    GatewayReport.Scheduler -> R.string.screen_assistant_scheduler
+    GatewayReport.Health -> R.string.screen_assistant_health
+    GatewayReport.Agents -> R.string.screen_assistant_agents
+    GatewayReport.Models -> R.string.screen_assistant_models
+    GatewayReport.Skills -> R.string.screen_assistant_skills
+    GatewayReport.Channels -> R.string.screen_assistant_channels
+    GatewayReport.Automations -> R.string.screen_assistant_automations
+}
+
+@Composable
+private fun DeviceSection(@StringRes title: Int, devices: List<GatewayDevice>, model: AssistantConsoleModel) {
+    if (devices.isEmpty()) return
+    SectionTitle(title)
+    devices.forEach {
+        ConsoleRow(it.name, stringResource(
+            when {
+            it.requestId != null -> R.string.screen_assistant_pairings
+            it.connected -> R.string.screen_assistant_online
+            it.wakeable == true -> R.string.screen_assistant_wake
+            else -> R.string.screen_assistant_offline
+        }
+        )) { model.show(ConsolePage.Device(it)) }
+    }
+}
