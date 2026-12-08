@@ -1,0 +1,168 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+ * Please see LICENSE files in the repository root for full details.
+ */
+
+package io.element.android.features.assistant.impl
+
+import com.google.common.truth.Truth.assertThat
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthClaim
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthEntry
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthStore
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentity
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentityStore
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceProof
+import io.element.android.features.androidtoolbox.api.OpenClawDeviceTokenSlot
+import io.element.android.features.assistant.api.OperatorConfirmationRequired
+import io.element.android.features.assistant.api.OperatorTarget
+import io.element.android.libraries.matrix.api.core.DeviceId
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannel
+import io.element.android.libraries.matrix.api.device.EncryptedDeviceMessage
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Test
+
+class MatrixOperatorConnectionTest {
+    private val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@assistant:test"), DeviceId("GATEWAY"))
+    private val identity = object : OpenClawDeviceIdentityStore {
+        override suspend fun loadOrCreate() = Result.success(OpenClawDeviceIdentity("operator-id", "public"))
+        override suspend fun signV3(claim: OpenClawDeviceAuthClaim): Result<OpenClawDeviceProof> {
+            assertThat(claim.role).isEqualTo("operator")
+            assertThat(claim.clientMode).isEqualTo("ui")
+            return Result.success(OpenClawDeviceProof("operator-id", "public", "fixture", claim.signedAtMs, claim.nonce))
+        }
+    }
+
+    private class Credentials : OpenClawDeviceAuthStore {
+        var entry: OpenClawDeviceAuthEntry? = null
+        override suspend fun loadEntry(slot: OpenClawDeviceTokenSlot) = Result.success(entry)
+        override suspend fun saveToken(slot: OpenClawDeviceTokenSlot, token: String, scopes: List<String>, replacesStoredToken: String?): Result<Boolean> {
+            check(slot.role == "operator" && slot.deviceId == "operator-id" && slot.gatewayId == "GATEWAY")
+            if (entry?.token != replacesStoredToken) return Result.success(false)
+            entry = OpenClawDeviceAuthEntry(token, slot.role, scopes, 1)
+            return Result.success(true)
+        }
+        override suspend fun clearToken(slot: OpenClawDeviceTokenSlot, onlyIfToken: String?) = error("Unexpected retirement")
+    }
+
+    private class Link(val approve: Boolean = true, val invalidateAfterRead: Boolean = false) : EncryptedDeviceChannel {
+        private val inbox = Channel<EncryptedDeviceMessage>(Channel.UNLIMITED)
+        override val messages = inbox.receiveAsFlow()
+        override var isActive = true
+        var seq = 0
+        val methods = mutableListOf<String>()
+        override suspend fun awaitReady() = Unit
+
+        override suspend fun send(eventType: String, contentJson: String): Result<Unit> {
+            check(eventType == "io.openclaw.operator")
+            val env = Json.parseToJsonElement(contentJson).jsonObject
+            fun reply(frame: JsonObject) {
+                val result = buildJsonObject {
+                    for (key in listOf("version", "link_id", "room_id")) put(key, env.getValue(key))
+                    put("kind", "frame")
+                    put("seq", seq++)
+                    put("frame", frame)
+                }
+                check(inbox.trySend(EncryptedDeviceMessage(eventType, result.toString())).isSuccess)
+            }
+            when (env.getValue("kind").jsonPrimitive.content) {
+                "open" -> reply(
+                    Json.parseToJsonElement(
+                        """{"type":"event","event":"connect.challenge","payload":{"nonce":"fresh","ts":10,"matrixOperatorV1":true}}"""
+                    ).jsonObject
+                )
+                "frame" -> {
+                    val req = env.getValue("frame").jsonObject
+                    val method = req.getValue("method").jsonPrimitive.content
+                    methods.add(method)
+                    val params = req.getValue("params").jsonObject
+                    val bootstrap = method == "connect" && "bootstrapToken" in params.getValue("auth").jsonObject
+                    reply(buildJsonObject {
+                        put("type", "res")
+                        put("id", req.getValue("id"))
+                        put("ok", approve)
+                        if (!approve) {
+                            put("error", buildJsonObject { put("code", "NOT_PAIRED") })
+                        } else if (method == "connect") {
+                            put("payload", buildJsonObject {
+                            put("type", "hello-ok")
+                            put("protocol", 4)
+                            put("auth", buildJsonObject {
+                                put("role", "operator")
+                                put("method", if (bootstrap) "bootstrap-token" else "device-token")
+                                put("scopes", params.getValue("scopes"))
+                                put("deviceToken", "personal-fixture")
+                            })
+                            put("features", buildJsonObject { put("methods", JsonArray(if (bootstrap) emptyList() else listOf(JsonPrimitive("node.list")))) })
+                        })
+                        } else {
+                            put("payload", buildJsonObject { put("nodes", JsonArray(emptyList())) })
+                        }
+                    })
+                    if (method == "node.list" && invalidateAfterRead) isActive = false
+                }
+            }
+            return Result.success(Unit)
+        }
+    }
+
+    private fun connect(link: Link, credentials: Credentials) =
+        MatrixOperatorConnection(target, link, identity, credentials, "fixture", elapsedRealtime = { 10L }) {}
+
+    @Test
+    fun `personally approved bootstrap is followed by a fresh device-token link`() = runTest {
+        val credentials = Credentials()
+        val admission = Link()
+        connect(admission, credentials).use("one-time-fixture") { assertThat(it.methods).isEmpty() }
+        assertThat(admission.methods).containsExactly("connect")
+        val session = Link()
+        connect(session, credentials).use(null) {
+            assertThat(it.methods).containsExactly("node.list")
+            it.request("node.list", buildJsonObject {})
+        }
+        assertThat(session.methods).containsExactly("connect", "node.list").inOrder()
+    }
+
+    @Test
+    fun `a recovery code requests the four approved scopes and still needs a fresh link`() = runTest {
+        val credentials = Credentials()
+        connect(Link(), credentials).use("initial-code") {}
+        assertThat(credentials.entry?.scopes).doesNotContain("operator.pairing")
+        val recovery = Link()
+        connect(recovery, credentials).use("recovery-code", recoverPairing = true) { assertThat(it.methods).isEmpty() }
+        assertThat(recovery.methods).containsExactly("connect")
+        assertThat(credentials.entry?.scopes).containsExactly("operator.approvals", "operator.pairing", "operator.questions", "operator.read")
+        connect(Link(), credentials).use(null) { assertThat(it.methods).contains("node.list") }
+    }
+
+    @Test
+    fun `unconfirmed bootstrap cannot save a credential or perform an operation`() = runTest {
+        val credentials = Credentials()
+        val link = Link(approve = false)
+        val result = runCatching { connect(link, credentials).use("fixture") { error("Unexpected session") } }
+        assertThat(result.exceptionOrNull()).isInstanceOf(OperatorConfirmationRequired::class.java)
+        assertThat(credentials.entry).isNull()
+        assertThat(link.methods).containsExactly("connect")
+    }
+
+    @Test
+    fun `a response buffered when the peer lost verification is discarded`() = runTest {
+        val credentials = Credentials()
+        connect(Link(), credentials).use("fixture") {}
+        val link = Link(invalidateAfterRead = true)
+        val result = runCatching { connect(link, credentials).use(null) { it.request("node.list", buildJsonObject {}) } }
+        assertThat(result.isFailure).isTrue()
+        assertThat(link.methods).containsExactly("connect", "node.list").inOrder()
+    }
+}

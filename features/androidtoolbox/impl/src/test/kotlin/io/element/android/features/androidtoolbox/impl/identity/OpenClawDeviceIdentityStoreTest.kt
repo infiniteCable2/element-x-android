@@ -85,6 +85,28 @@ class OpenClawDeviceIdentityStoreTest {
     }
 
     @Test
+    fun `operator identity is bound to the Matrix account room user and device and independent of the node`() = runTest {
+        val file = File(temporaryFolder.root, "operator.preferences_pb")
+        val env = CredentialTestEnvironment(this, file)
+        val store = DefaultOpenClawOperatorIdentities(env.storage, testCoroutineDispatchers())
+        val original = store.forPeer("a", "room", "peer", "dev").loadOrCreate().getOrThrow()
+        for (fields in listOf(
+                listOf("b", "room", "peer", "dev"),
+                listOf("a", "other", "peer", "dev"),
+            listOf("a", "room", "another", "dev"),
+                listOf("a", "room", "peer", "other")
+            )) {
+            assertThat(store.forPeer(fields[0], fields[1], fields[2], fields[3]).loadOrCreate().getOrThrow()).isNotEqualTo(original)
+        }
+        assertThat(env.identities.loadOrCreate().getOrThrow()).isNotEqualTo(original)
+        env.close()
+        val reopened = CredentialTestEnvironment(this, file, env.keys)
+        assertThat(DefaultOpenClawOperatorIdentities(reopened.storage, testCoroutineDispatchers())
+            .forPeer("a", "room", "peer", "dev").loadOrCreate().getOrThrow()).isEqualTo(original)
+        reopened.close()
+    }
+
+    @Test
     fun `failed persistence never returns an uncommitted identity`() = runTest {
         val environment = CredentialTestEnvironment(this, File(temporaryFolder.root, "credentials.preferences_pb"))
         environment.disk.failNextWrite = true
