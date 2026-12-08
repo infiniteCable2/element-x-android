@@ -62,7 +62,11 @@
     <string name="screen_assistant_health">Gateway-Zustand</string>
     <string name="screen_assistant_services">Dienste</string>
     <string name="screen_assistant_public_key">Öffentlicher Signaturschlüssel</string>
-    <string name="screen_assistant_pair_pending">Bestätige die Geräteanfrage am vertrauten Gateway. Gib anschließend denselben noch gültigen Code erneut ein.</string>
+    <string name="screen_assistant_pair_pending">Wartet auf Freigabe am Gateway. Sobald das Gerät bestätigt ist, kannst du die Kopplung hier fortsetzen.</string>
+    <string name="screen_assistant_pair_unknown">Die Antwort ist ausgeblieben. Prüfe den Antrag am Gateway und setze die Kopplung hier fort.</string>
+    <string name="screen_assistant_pair_continue">Kopplung fortsetzen</string>
+    <string name="screen_assistant_pair_cancel">Kopplung abbrechen</string>
+    <string name="screen_assistant_pair_new_code">Fordere am Gateway einen neuen Einrichtungscode an.</string>
     <string name="screen_assistant_dashboard">Gateway-Dashboard öffnen</string>
     <string name="screen_assistant_upgrade">Recht zur Geräteverwaltung anfragen</string>
     <string name="screen_assistant_answer_question">Frage beantworten</string>

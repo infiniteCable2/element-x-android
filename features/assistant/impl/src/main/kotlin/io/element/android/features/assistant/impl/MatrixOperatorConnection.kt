@@ -12,6 +12,7 @@ import io.element.android.features.androidtoolbox.api.OpenClawDeviceAuthStore
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentityStore
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceTokenSlot
 import io.element.android.features.assistant.api.AssistantOperatorSession
+import io.element.android.features.assistant.api.OperatorBootstrapInvalid
 import io.element.android.features.assistant.api.OperatorConfirmationRequired
 import io.element.android.features.assistant.api.OperatorResponseParts
 import io.element.android.features.assistant.api.OperatorTarget
@@ -224,8 +225,12 @@ class MatrixOperatorConnection(
                 else -> frame.also { check(!parts.started) }
             }
             check(response.string("type") == "res" && response.string("id") == id)
-            if (method == "connect" && (response["error"] as? JsonObject)?.string("code") == "NOT_PAIRED") {
-                throw OperatorConfirmationRequired()
+            if (method == "connect" && response["ok"] == JsonPrimitive(false)) {
+                check(channel.isActive)
+                checkTarget()
+                val error = response["error"] as? JsonObject
+                if ((error?.get("details") as? JsonObject)?.string("code") == "AUTH_BOOTSTRAP_TOKEN_INVALID") throw OperatorBootstrapInvalid()
+                if (error?.string("code") == "NOT_PAIRED") throw OperatorConfirmationRequired()
             }
             check(response["ok"] == JsonPrimitive(true)) { "Gateway declined operator request" }
             check(channel.isActive)

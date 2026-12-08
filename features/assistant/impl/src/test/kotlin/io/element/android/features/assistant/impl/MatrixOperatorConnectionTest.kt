@@ -13,6 +13,7 @@ import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentity
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentityStore
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceProof
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceTokenSlot
+import io.element.android.features.assistant.api.OperatorBootstrapInvalid
 import io.element.android.features.assistant.api.OperatorConfirmationRequired
 import io.element.android.features.assistant.api.OperatorTarget
 import io.element.android.libraries.matrix.api.core.DeviceId
@@ -56,7 +57,7 @@ class MatrixOperatorConnectionTest {
         override suspend fun clearToken(slot: OpenClawDeviceTokenSlot, onlyIfToken: String?) = error("Unexpected retirement")
     }
 
-    private class Link(val approve: Boolean = true, val invalidateAfterRead: Boolean = false) : EncryptedDeviceChannel {
+    private class Link(val approve: Boolean = true, val invalidateAfterRead: Boolean = false, val invalidCode: Boolean = false) : EncryptedDeviceChannel {
         private val inbox = Channel<EncryptedDeviceMessage>(Channel.UNLIMITED)
         override val messages = inbox.receiveAsFlow()
         override var isActive = true
@@ -93,7 +94,10 @@ class MatrixOperatorConnectionTest {
                         put("id", req.getValue("id"))
                         put("ok", approve)
                         if (!approve) {
-                            put("error", buildJsonObject { put("code", "NOT_PAIRED") })
+                            put("error", buildJsonObject {
+                                put("code", if (invalidCode) "UNAUTHORIZED" else "NOT_PAIRED")
+                                if (invalidCode) put("details", buildJsonObject { put("code", "AUTH_BOOTSTRAP_TOKEN_INVALID") })
+                            })
                         } else if (method == "connect") {
                             put("payload", buildJsonObject {
                             put("type", "hello-ok")
@@ -144,6 +148,15 @@ class MatrixOperatorConnectionTest {
         assertThat(recovery.methods).containsExactly("connect")
         assertThat(credentials.entry?.scopes).containsExactly("operator.approvals", "operator.pairing", "operator.questions", "operator.read")
         connect(Link(), credentials).use(null) { assertThat(it.methods).contains("node.list") }
+    }
+
+    @Test
+    fun `an explicitly invalid bootstrap is distinct from a missing response`() = runTest {
+        val credentials = Credentials()
+        val link = Link(approve = false, invalidCode = true)
+        val result = runCatching { connect(link, credentials).use("expired-fixture") { error("Unexpected session") } }
+        assertThat(result.exceptionOrNull()).isInstanceOf(OperatorBootstrapInvalid::class.java)
+        assertThat(credentials.entry).isNull()
     }
 
     @Test

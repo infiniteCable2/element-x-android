@@ -11,12 +11,16 @@ import io.element.android.features.assistant.api.ApprovalRef
 import io.element.android.features.assistant.api.ApprovalReview
 import io.element.android.features.assistant.api.AssistantOperatorAccess
 import io.element.android.features.assistant.api.AssistantOperatorSession
+import io.element.android.features.assistant.api.OperatorBootstrapInvalid
+import io.element.android.features.assistant.api.OperatorConfirmationRequired
 import io.element.android.features.assistant.api.OperatorPublicIdentity
 import io.element.android.features.assistant.api.OperatorTarget
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.event.ApprovalDecision
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -59,6 +63,92 @@ class AssistantConsoleModelTest {
         model.show()
         runCurrent()
         assertThat(model.content.value).isEqualTo(ConsoleContent.MissingTarget)
+    }
+
+    @Test
+    fun `owner approval resumes with the original code and discards it after success`() = runTest {
+        val (model, access) = startPairing(OperatorConfirmationRequired())
+        assertThat((model.content.value as ConsoleContent.Pair).step).isEqualTo(PairingStep.Waiting)
+        model.show()
+        runCurrent()
+        assertThat((model.content.value as ConsoleContent.Pair).step).isEqualTo(PairingStep.Waiting)
+        model.continuePairing()
+        runCurrent()
+        assertThat(access.calls).containsExactly("test-code", "test-code").inOrder()
+        assertThat(model.content.value).isInstanceOf(ConsoleContent.Devices::class.java)
+        model.continuePairing()
+        runCurrent()
+        assertThat(access.calls).hasSize(2)
+    }
+
+    @Test
+    fun `a transport interruption can be resumed once without entering the code again`() = runTest {
+        val (model, access) = startPairing(IllegalStateException())
+        assertThat((model.content.value as ConsoleContent.Pair).step).isEqualTo(PairingStep.Unconfirmed)
+        model.continuePairing()
+        model.continuePairing()
+        runCurrent()
+        assertThat(access.calls).containsExactly("test-code", "test-code").inOrder()
+        assertThat(model.content.value).isInstanceOf(ConsoleContent.Devices::class.java)
+    }
+
+    @Test
+    fun `cancel after a lost reply forgets the code`() = runTest {
+        val (model, access) = startPairing(IllegalStateException())
+        assertThat((model.content.value as ConsoleContent.Pair).step).isEqualTo(PairingStep.Unconfirmed)
+        model.cancelPairing()
+        model.continuePairing()
+        runCurrent()
+        assertThat((model.content.value as ConsoleContent.Pair).step).isEqualTo(PairingStep.EnterCode)
+        assertThat(access.calls).hasSize(1)
+    }
+
+    @Test
+    fun `retention timeout and server rejection both require a new code`() = runTest {
+        val (waiting, first) = startPairing(OperatorConfirmationRequired())
+        advanceTimeBy(600_001)
+        waiting.continuePairing()
+        runCurrent()
+        assertThat((waiting.content.value as ConsoleContent.Pair).step).isEqualTo(PairingStep.NewCode)
+        assertThat(first.calls).hasSize(1)
+        val (invalid, second) = startPairing(OperatorBootstrapInvalid())
+        invalid.continuePairing()
+        runCurrent()
+        assertThat((invalid.content.value as ConsoleContent.Pair).step).isEqualTo(PairingStep.NewCode)
+        assertThat(second.calls).hasSize(1)
+    }
+
+    @Test
+    fun `a different target cannot use the pending bootstrap`() = runTest {
+        val (model, access) = startPairing(OperatorConfirmationRequired())
+        access.selected = target.copy(device = DeviceId("OTHER"))
+        model.continuePairing()
+        runCurrent()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.MissingTarget)
+        assertThat(access.calls).hasSize(1)
+    }
+
+    private fun TestScope.startPairing(firstResult: Exception): Pair<AssistantConsoleModel, PairAccess> {
+        val access = PairAccess(target, firstResult)
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Devices, this)
+        model.show()
+        runCurrent()
+        model.pair("test-code")
+        runCurrent()
+        return model to access
+    }
+
+    private class PairAccess(var selected: OperatorTarget, val firstResult: Exception) : AssistantOperatorAccess {
+        val calls = mutableListOf<String>()
+        override suspend fun currentTarget() = selected
+        override suspend fun publicIdentity(target: OperatorTarget) = OperatorPublicIdentity("fixture", "public")
+        override suspend fun isPaired(target: OperatorTarget) = calls.size > 1
+        override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) {
+            calls.add(bootstrapToken)
+            if (calls.size == 1) throw firstResult
+        }
+        override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T =
+            Access(selected) { error("Unexpected RPC") }.withSession(target, action)
     }
 
     private class Access(private val target: OperatorTarget, val reply: (String) -> String) : AssistantOperatorAccess {

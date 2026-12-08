@@ -16,6 +16,7 @@ import io.element.android.features.assistant.api.DeviceAdministration
 import io.element.android.features.assistant.api.GatewayDevice
 import io.element.android.features.assistant.api.GatewayDevices
 import io.element.android.features.assistant.api.GatewayReport
+import io.element.android.features.assistant.api.OperatorBootstrapInvalid
 import io.element.android.features.assistant.api.OperatorConfirmationRequired
 import io.element.android.features.assistant.api.OperatorPublicIdentity
 import io.element.android.features.assistant.api.OperatorTarget
@@ -27,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +49,8 @@ internal sealed interface ConsolePage {
     data class Device(val device: GatewayDevice) : ConsolePage
 }
 
+internal enum class PairingStep { EnterCode, Waiting, Unconfirmed, NewCode }
+
 internal sealed interface ConsoleContent {
     data object Loading : ConsoleContent
     data class Report(val data: GatewayReport.Snapshot) : ConsoleContent
@@ -55,7 +59,7 @@ internal sealed interface ConsoleContent {
     data object WaitingForOwner : ConsoleContent
     data object UpgradeRejected : ConsoleContent
     data object UpgradeUnconfirmed : ConsoleContent
-    data class Pair(val identity: OperatorPublicIdentity, val pending: Boolean = false, val recovery: Boolean = false) : ConsoleContent
+    data class Pair(val identity: OperatorPublicIdentity, val step: PairingStep = PairingStep.EnterCode, val recovery: Boolean = false) : ConsoleContent
     data class Inbox(val items: AttentionItems) : ConsoleContent
     data class Approval(val review: ApprovalReview, val canDecide: Boolean) : ConsoleContent
     data class Question(val question: AgentQuestion, val canAnswer: Boolean) : ConsoleContent
@@ -81,12 +85,37 @@ internal class AssistantConsoleModel(
     private var target = initialTarget
     private var job: Job? = null
 
+    private var bootstrap: CharArray? = null
+    private var expiry: Job? = null
+
+    private fun discardBootstrap() {
+        bootstrap?.fill('\u0000')
+        bootstrap = null
+        expiry?.cancel()
+        expiry = null
+    }
+
     fun show(page: ConsolePage = mutablePage.value) {
+        val pairing = content.value as? ConsoleContent.Pair
+        if (page == mutablePage.value && pairing != null && bootstrap != null) {
+            run {
+                val current = access.currentTarget()
+                if (current != null && current == target && access.publicIdentity(current) == pairing.identity) {
+                    pairing
+                } else {
+                    discardBootstrap()
+                    ConsoleContent.MissingTarget
+                }
+            }
+            return
+        }
+        discardBootstrap()
         if (page != mutablePage.value) navigation.addLast(mutablePage.value)
         render(page)
     }
 
     fun back(): Boolean {
+        discardBootstrap()
         val previous = navigation.removeLastOrNull() ?: return false
         render(previous)
         return true
@@ -162,6 +191,7 @@ internal class AssistantConsoleModel(
     }
 
     fun showPairing(recovery: Boolean = false) {
+        discardBootstrap()
         val current = target ?: return
         run {
             check(access.currentTarget() == current)
@@ -171,14 +201,59 @@ internal class AssistantConsoleModel(
 
     fun pair(token: String) {
         val mode = content.value as? ConsoleContent.Pair ?: return
-        if (token.isBlank()) return
+        if (token.isBlank() || bootstrap != null) return
+        val secret = token.toCharArray()
+        bootstrap = secret
+        expiry = scope.launch {
+            try {
+                delay(10 * 60_000L)
+                if (bootstrap === secret) {
+                    job?.cancel()
+                    bootstrap = null
+                    mutableContent.value = mode.copy(step = PairingStep.NewCode)
+                }
+            } finally {
+                secret.fill('\u0000')
+            }
+        }
+        submitBootstrap(mode, secret)
+    }
+
+    fun continuePairing() {
+        val mode = content.value as? ConsoleContent.Pair ?: return
+        val secret = bootstrap ?: return
+        submitBootstrap(mode, secret)
+    }
+
+    fun cancelPairing() {
+        val mode = content.value as? ConsoleContent.Pair ?: return
+        discardBootstrap()
+        mutableContent.value = mode.copy(step = PairingStep.EnterCode)
+    }
+
+    private fun submitBootstrap(mode: ConsoleContent.Pair, secret: CharArray) {
         val current = target ?: return
         run {
-            try {
-                access.pair(current, token, mode.recovery)
-            } catch (_: OperatorConfirmationRequired) {
-                return@run mode.copy(pending = true)
+            if (access.currentTarget() != current || access.publicIdentity(current) != mode.identity) {
+                discardBootstrap()
+                return@run ConsoleContent.MissingTarget
             }
+            try {
+                if (mode.recovery || !access.isPaired(current)) access.pair(current, secret.concatToString(), mode.recovery)
+            } catch (_: OperatorConfirmationRequired) {
+                return@run mode.copy(step = PairingStep.Waiting)
+            } catch (_: OperatorBootstrapInvalid) {
+                discardBootstrap()
+                return@run mode.copy(step = PairingStep.NewCode)
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                return@run mode.copy(step = PairingStep.Unconfirmed)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@run mode.copy(step = PairingStep.Unconfirmed)
+            }
+            discardBootstrap()
             load(current, mutablePage.value)
         }
     }
@@ -285,10 +360,12 @@ internal class AssistantConsoleModel(
                 operation()
             } catch (_: TimeoutCancellationException) {
                 ensureActive()
+                discardBootstrap()
                 ConsoleContent.Unavailable
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                discardBootstrap()
                 ConsoleContent.Unavailable
             }
             ensureActive()

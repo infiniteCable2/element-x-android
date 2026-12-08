@@ -18,6 +18,8 @@ class PairingUpgradeRejected : Exception()
 
 class OperatorConfirmationRequired : Exception()
 
+class OperatorBootstrapInvalid : Exception()
+
 /** Short-lived connections. The caller retains its target across review, confirmation and readback. */
 interface AssistantOperatorAccess {
     suspend fun currentTarget(): OperatorTarget?

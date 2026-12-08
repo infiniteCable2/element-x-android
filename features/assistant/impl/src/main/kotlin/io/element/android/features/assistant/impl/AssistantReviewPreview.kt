@@ -18,6 +18,7 @@ import io.element.android.features.assistant.api.AgentQuestion
 import io.element.android.features.assistant.api.ApprovalKind
 import io.element.android.features.assistant.api.ApprovalRef
 import io.element.android.features.assistant.api.ApprovalReview
+import io.element.android.features.assistant.api.OperatorPublicIdentity
 import io.element.android.features.assistant.api.QuestionField
 import io.element.android.features.assistant.api.QuestionOption
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -61,7 +62,9 @@ internal class ReviewPreviewStates : PreviewParameterProvider<ConsoleContent> {
             ),
             true,
         ),
-    )
+    ) + PairingStep.entries.asSequence().map { step ->
+        ConsoleContent.Pair(OperatorPublicIdentity("Example fingerprint", "Example public key"), step)
+    }
 }
 
 @Composable
@@ -71,6 +74,7 @@ internal fun AssistantReviewPreview(@PreviewParameter(ReviewPreviewStates::class
         when (state) {
             is ConsoleContent.Approval -> ApprovalPanel(state.review, state.canDecide) { _, _ -> }
             is ConsoleContent.Question -> QuestionPanel(state.question, state.canAnswer) { _, _ -> }
+            is ConsoleContent.Pair -> PairOperator(state, {}, {}, {})
             else -> Unit
         }
     }

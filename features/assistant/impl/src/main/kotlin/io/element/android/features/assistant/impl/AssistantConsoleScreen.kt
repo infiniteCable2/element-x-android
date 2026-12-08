@@ -56,7 +56,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = back) { Text(stringResource(R.string.screen_assistant_back)) }
-                if (content !is ConsoleContent.Loading && content !is ConsoleContent.WaitingForOwner) {
+                if (content !is ConsoleContent.Pair && content !is ConsoleContent.Loading && content !is ConsoleContent.WaitingForOwner) {
                     TextButton(onClick = { model.show() }) { Text(stringResource(R.string.screen_assistant_refresh)) }
                 }
             }
@@ -118,7 +118,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                             }
                             if (data.hasMore) Text(stringResource(R.string.screen_assistant_more_dashboard))
                         }
-                        is ConsoleContent.Pair -> PairOperator(content, model::pair)
+                        is ConsoleContent.Pair -> PairOperator(content, model::pair, model::continuePairing, model::cancelPairing)
                         is ConsoleContent.Inbox -> {
                             if (content.items.count == 0) Text(stringResource(R.string.screen_assistant_empty))
                             for (approval in content.items.approvals) {
@@ -183,14 +183,20 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
 }
 
 @Composable
-private fun PairOperator(pair: ConsoleContent.Pair, onPair: (String) -> Unit) {
+internal fun PairOperator(pair: ConsoleContent.Pair, onPair: (String) -> Unit, onContinue: () -> Unit, onCancel: () -> Unit) {
     var code by remember { mutableStateOf("") }
     Text(stringResource(if (pair.recovery) R.string.screen_assistant_recovery_setup else R.string.screen_assistant_setup))
     SectionTitle(R.string.screen_assistant_fingerprint)
     SelectionContainer { Text(pair.identity.fingerprint) }
     SectionTitle(R.string.screen_assistant_public_key)
     SelectionContainer { Text(pair.identity.publicKey) }
-    if (pair.pending) Text(stringResource(R.string.screen_assistant_pair_pending))
+    if (pair.step == PairingStep.Waiting || pair.step == PairingStep.Unconfirmed) {
+        Text(stringResource(if (pair.step == PairingStep.Waiting) R.string.screen_assistant_pair_pending else R.string.screen_assistant_pair_unknown))
+        Button(onClick = onContinue) { Text(stringResource(R.string.screen_assistant_pair_continue)) }
+        TextButton(onClick = onCancel) { Text(stringResource(R.string.screen_assistant_pair_cancel)) }
+        return
+    }
+    if (pair.step == PairingStep.NewCode) Text(stringResource(R.string.screen_assistant_pair_new_code))
     OutlinedTextField(
         value = code,
         onValueChange = { code = it },

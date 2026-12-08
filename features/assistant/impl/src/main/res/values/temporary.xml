@@ -62,7 +62,11 @@
     <string name="screen_assistant_health">Gateway health</string>
     <string name="screen_assistant_services">Services</string>
     <string name="screen_assistant_public_key">Public signing key</string>
-    <string name="screen_assistant_pair_pending">Confirm this device request at your trusted Gateway, then enter the same unexpired code again.</string>
+    <string name="screen_assistant_pair_pending">Waiting for approval at the Gateway. Continue pairing here once the device has been approved.</string>
+    <string name="screen_assistant_pair_unknown">The Gateway did not confirm the outcome. Check the request at the Gateway, then continue pairing here.</string>
+    <string name="screen_assistant_pair_continue">Continue pairing</string>
+    <string name="screen_assistant_pair_cancel">Cancel pairing</string>
+    <string name="screen_assistant_pair_new_code">Request a new setup code at the Gateway.</string>
     <string name="screen_assistant_dashboard">Open Gateway dashboard</string>
     <string name="screen_assistant_upgrade">Request device-management access</string>
     <string name="screen_assistant_answer_question">Answer question</string>
