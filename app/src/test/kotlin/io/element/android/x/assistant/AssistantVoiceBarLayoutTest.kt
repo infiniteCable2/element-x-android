@@ -199,12 +199,23 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         identity.assertIsDisplayed()
         status.assertIsDisplayed()
         assertAvatarAtControlsEdge()
+        val avatarBounds = dot.fetchSemanticsNode().boundsInWindow
+        val nameBounds = identity.fetchSemanticsNode().boundsInWindow
+        val statusBounds = status.fetchSemanticsNode().boundsInWindow
+        assertThat(nameBounds.top).isAtLeast(avatarBounds.bottom)
+        assertThat(statusBounds.top).isAtLeast(nameBounds.bottom)
+        assertThat(nameBounds.center.x).isWithin(1f).of(avatarBounds.center.x)
+        assertThat(statusBounds.center.x).isWithin(1f).of(avatarBounds.center.x)
         runOnIdle {
             assertThat(touchable.keys).containsExactly(DotPart.Controls, DotPart.Transcript)
             val controls = touchable.getValue(DotPart.Controls).bounds
+            assertThat(controls.width).isWithin(1f).of(avatarBounds.width)
             assertThat(controls.right).isEqualTo(anchor.right)
             assertThat(touchable.getValue(DotPart.Transcript).bounds.right).isLessThan(controls.left)
+            frame.value = frame.value.copy(voice = frame.value.voice.copy(assistantName = "Persönliche Reiseassistenz"))
         }
+        onNodeWithText("Persönliche Reiseassistenz").assertIsDisplayed()
+        runOnIdle { assertThat(touchable.getValue(DotPart.Controls).bounds.width).isWithin(1f).of(avatarBounds.width) }
         val hideText = onNodeWithContentDescription(context.getString(R.string.screen_assistant_dot_hide_text))
         val showText = onNodeWithContentDescription(context.getString(R.string.screen_assistant_dot_show_text))
         hideText.assertIsOn().performClick()

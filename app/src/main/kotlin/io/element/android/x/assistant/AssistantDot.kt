@@ -14,7 +14,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -75,7 +76,6 @@ import io.element.android.x.R
 import kotlin.math.roundToInt
 
 internal val assistantDotSize = 52.dp
-private val assistantControlsCornerRadius = assistantDotSize / 2f
 private val assistantConfirmationCornerRadius = 16.dp
 
 internal class AssistantDotPosition {
@@ -205,11 +205,10 @@ internal fun AssistantDotSession(
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val maxControlsWidth = maxWidth.coerceAtMost(400.dp)
-        val nameWidth = if (orientation == Orientation.Vertical) 104.dp else {
-            val horizontalInsets = 16.dp
-            val actionWidth = 48.dp * 4f
-            (maxControlsWidth - assistantDotSize - horizontalInsets - actionWidth).coerceIn(56.dp, 104.dp)
-        }
+        val vertical = orientation == Orientation.Vertical
+        val expandedDotSize = if (vertical) (64.dp * density.fontScale).coerceIn(64.dp, 88.dp) else assistantDotSize
+        val controlsRadius = expandedDotSize / 2f
+        val horizontalNameWidth = (maxControlsWidth - assistantDotSize - 16.dp - 48.dp * 4f).coerceIn(56.dp, 104.dp)
         val dotPx = with(density) { assistantDotSize.roundToPx() }
         val travel = IntOffset((constraints.maxWidth - dotPx).coerceAtLeast(0), (constraints.maxHeight - dotPx).coerceAtLeast(0))
         val maxTextHeight = (maxHeight * 0.48f).coerceAtMost(260.dp)
@@ -237,18 +236,23 @@ internal fun AssistantDotSession(
             Box {
                 if (panels.controlsOpen) {
                     Surface(
-                        modifier = dotTouchBounds(DotPart.Controls, assistantControlsCornerRadius, onBounds),
-                        shape = RoundedCornerShape(assistantControlsCornerRadius),
+                        modifier = dotTouchBounds(DotPart.Controls, controlsRadius, onBounds),
+                        shape = RoundedCornerShape(controlsRadius),
                         color = ElementTheme.colors.bgCanvasDefault,
                         shadowElevation = 6.dp,
                     ) {
                         val identity: @Composable () -> Unit = {
-                            Column(Modifier.widthIn(min = 56.dp, max = nameWidth)) {
+                            Column(
+                                modifier = if (vertical) Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp)
+                                else Modifier.widthIn(min = 56.dp, max = horizontalNameWidth),
+                                horizontalAlignment = if (vertical) Alignment.CenterHorizontally else Alignment.Start,
+                            ) {
                                 Text(
                                     text = state.assistantName ?: stringResource(R.string.screen_assistant_chat_title),
                                     style = ElementTheme.typography.fontBodySmMedium,
                                     color = ElementTheme.colors.textPrimary,
-                                    maxLines = 1,
+                                    textAlign = if (vertical) TextAlign.Center else TextAlign.Start,
+                                    maxLines = if (vertical) 2 else 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -256,6 +260,7 @@ internal fun AssistantDotSession(
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                     style = ElementTheme.typography.fontBodyXsMedium,
                                     color = if (ElementTheme.isLightTheme) ElementTheme.colors.textSecondary else signal.colour(),
+                                    textAlign = if (vertical) TextAlign.Center else TextAlign.Start,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -280,17 +285,16 @@ internal fun AssistantDotSession(
                                 )
                             }
                         }
-                        if (orientation == Orientation.Vertical) {
-                            Column(Modifier.padding(end = 4.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Row(
-                                    modifier = Modifier.align(Alignment.Start),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                        if (vertical) {
+                            Column(Modifier.width(expandedDotSize).padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                dot(Modifier.size(expandedDotSize), false)
+                                Column(
+                                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    dot(Modifier.align(Alignment.Top), false)
                                     identity()
+                                    actions()
                                 }
-                                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { actions() }
                                 hangUp()
                             }
                         } else {
@@ -342,7 +346,6 @@ internal fun AssistantDotSession(
             val collapsedDot = children[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
             val anchor = position.offset(travel)
             val right = position.isRight
-            val vertical = orientation == Orientation.Vertical
             val controls = children[1].measure(constraints.copy(
                 minWidth = 0, minHeight = 0,
                 maxWidth = width.coerceAtMost(400.dp.roundToPx()),
