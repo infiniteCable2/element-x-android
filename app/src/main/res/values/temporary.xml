@@ -264,8 +264,8 @@
     <string name="screen_assistant_dot_activate">Start or return to the assistant</string>
     <string name="screen_assistant_dot_open_controls">Show call controls</string>
     <string name="screen_assistant_dot_close_controls">Hide call controls</string>
-    <string name="screen_assistant_dot_show_text">Show text</string>
-    <string name="screen_assistant_dot_hide_text">Hide text</string>
+    <string name="screen_assistant_dot_show_text">Show conversation transcript</string>
+    <string name="screen_assistant_dot_hide_text">Hide conversation transcript</string>
     <string name="screen_assistant_dot_idle">Always show dot</string>
     <string name="screen_assistant_dot_android_permission">Allow display over other apps</string>
     <string name="screen_assistant_dot_start_controls">Open the controls when starting</string>

@@ -259,8 +259,8 @@
     <string name="screen_assistant_dot_activate">Assistent starten oder wieder öffnen</string>
     <string name="screen_assistant_dot_open_controls">Steuerleiste öffnen</string>
     <string name="screen_assistant_dot_close_controls">Steuerleiste einklappen</string>
-    <string name="screen_assistant_dot_show_text">Text anzeigen</string>
-    <string name="screen_assistant_dot_hide_text">Text ausblenden</string>
+    <string name="screen_assistant_dot_show_text">Gesprächstext anzeigen</string>
+    <string name="screen_assistant_dot_hide_text">Gesprächstext ausblenden</string>
     <string name="screen_assistant_dot_idle">Punkt immer anzeigen</string>
     <string name="screen_assistant_dot_android_permission">Über anderen Apps einblenden</string>
     <string name="screen_assistant_dot_start_controls">Beim Start die Steuerleiste öffnen</string>

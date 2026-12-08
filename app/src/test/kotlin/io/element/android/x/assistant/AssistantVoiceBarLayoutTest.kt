@@ -19,15 +19,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
@@ -124,6 +128,7 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         )))
         val orientation = mutableStateOf(AssistantOverlayOptions.Orientation.Horizontal)
         val position = AssistantDotPosition()
+        var chatOpens = 0
         val pendingCaptions = (1L..20L).map { AssistantVoiceCaption(it, AssistantVoiceCaption.Role.User, "Sentence $it") }
         val frame = mutableStateOf(
             AssistantVoiceOverlayState.Presentation(voice = AssistantVoiceState(AssistantVoicePhase.Connected, assistantName = "Avery")),
@@ -137,6 +142,7 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
                     onToggleControls = { panels.value = panels.value.toggleControls() },
                     onToggleText = { panels.value = panels.value.toggleText() },
                     onMute = {}, onToggleAudio = null, onHangUp = {}, confirmation = null,
+                    onOpenChat = { chatOpens++ },
                     onBounds = { part, panel -> if (panel == null) touchable.remove(part) else touchable[part] = panel },
                     modifier = Modifier.fillMaxSize().padding(8.dp),
                 )
@@ -188,8 +194,16 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
             assertThat(controls.right).isEqualTo(anchor.right)
             assertThat(touchable.getValue(DotPart.Transcript).bounds.right).isLessThan(controls.left)
         }
-        onNodeWithContentDescription(context.getString(R.string.screen_assistant_dot_hide_text)).performClick()
+        val hideText = onNodeWithContentDescription(context.getString(R.string.screen_assistant_dot_hide_text))
+        val showText = onNodeWithContentDescription(context.getString(R.string.screen_assistant_dot_show_text))
+        hideText.assertIsOn().performClick()
         runOnIdle { assertThat(touchable.keys).containsExactly(DotPart.Controls) }
+        showText.assertIsOff().performClick()
+        runOnIdle { assertThat(touchable.keys).containsExactly(DotPart.Controls, DotPart.Transcript) }
+        hideText.assertIsOn().performClick()
+        runOnIdle { assertThat(chatOpens).isEqualTo(0) }
+        dot.performSemanticsAction(SemanticsActions.OnLongClick)
+        runOnIdle { assertThat(chatOpens).isEqualTo(1) }
         dot.performClick()
         runOnIdle {
             assertThat(touchable.keys).containsExactly(DotPart.Dot)

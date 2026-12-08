@@ -51,8 +51,6 @@ import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.handleSecureFlag
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.designsystem.components.list.ListItemContent
-import io.element.android.libraries.designsystem.components.preferences.DropdownOption
-import io.element.android.libraries.designsystem.components.preferences.PreferenceDropdown
 import io.element.android.libraries.designsystem.components.preferences.PreferencePage
 import io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -73,7 +71,6 @@ import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.x.BuildConfig
 import io.element.android.x.R
 import io.element.android.x.di.AppBindings
-import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -291,11 +288,11 @@ class AssistantSettingsActivity : ComponentActivity() {
             stringResource(page.title)
         } else {
             when (val current = toolboxPage) {
-            AssistantToolboxPage.Root -> stringResource(toolboxCategoryTitle(null))
-            is AssistantToolboxPage.Category -> stringResource(toolboxCategoryTitle(current.id))
-            is AssistantToolboxPage.App -> current.label
-            AssistantToolboxPage.MapsHistory -> stringResource(R.string.screen_assistant_settings_maps_history)
-        }
+                AssistantToolboxPage.Root -> stringResource(page.title)
+                is AssistantToolboxPage.Category -> stringResource(toolboxCategoryTitle(current.id))
+                is AssistantToolboxPage.App -> current.label
+                AssistantToolboxPage.MapsHistory -> stringResource(R.string.screen_assistant_settings_maps_history)
+            }
         }
         val pageKey = if (page == AssistantSettingsPage.Tools) toolboxPage else page.name
         saveablePages.SaveableStateProvider(pageKey) {
@@ -544,11 +541,12 @@ class AssistantSettingsActivity : ComponentActivity() {
             isChecked = options.openControlsOnStart,
             onCheckedChange = { checked -> update { it.copy(openControlsOnStart = checked) } },
         )
-        PreferenceDropdown(
-            title = stringResource(R.string.screen_assistant_dot_text_on_start),
-            selectedOption = AssistantTextOnStartOption.entries.first { it.value == options.textOnStart },
-            options = AssistantTextOnStartOption.entries.toImmutableList(),
-            onSelectOption = { option -> update { it.copy(textOnStart = option.value) } },
+        DotChoiceSetting(
+            title = R.string.screen_assistant_dot_text_on_start,
+            value = options.textOnStart,
+            options = AssistantOverlayOptions.TextOnStart.entries,
+            label = { it.label() },
+            onSelect = { value -> update { it.copy(textOnStart = value) } },
         )
         PreferenceSwitch(
             title = stringResource(R.string.screen_assistant_dot_vertical),
@@ -610,19 +608,24 @@ internal fun AssistantOverlayOptions.Action.label() = when (this) {
 
 @Composable
 private fun DotGestureSetting(@StringRes title: Int, action: AssistantOverlayOptions.Action, onSelect: (AssistantOverlayOptions.Action) -> Unit) {
+    DotChoiceSetting(title, action, AssistantOverlayOptions.Action.entries, { it.label() }, onSelect)
+}
+
+@Composable
+private fun <T> DotChoiceSetting(@StringRes title: Int, value: T, options: List<T>, label: (T) -> Int, onSelect: (T) -> Unit) {
     var choosing by rememberSaveable { mutableStateOf(false) }
-    SettingsItem(title, stringResource(action.label())) { choosing = true }
+    SettingsItem(title, stringResource(label(value))) { choosing = true }
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
         title = { Text(stringResource(title)) },
         text = {
             Column {
-                AssistantOverlayOptions.Action.entries.forEach { option ->
+                options.forEach { option ->
                     ListItem(
-                        modifier = Modifier.semantics { selected = option == action },
-                        trailingContent = if (option == action) ListItemContent.Icon(IconSource.Vector(CompoundIcons.Check())) else null,
+                        modifier = Modifier.semantics { selected = option == value },
+                        trailingContent = if (option == value) ListItemContent.Icon(IconSource.Vector(CompoundIcons.Check())) else null,
                         onClick = { choosing = false; onSelect(option) },
-                    ) { Text(stringResource(option.label())) }
+                    ) { Text(stringResource(label(option))) }
                 }
             }
         },
@@ -630,16 +633,11 @@ private fun DotGestureSetting(@StringRes title: Int, action: AssistantOverlayOpt
     )
 }
 
-private enum class AssistantTextOnStartOption(
-    val value: AssistantOverlayOptions.TextOnStart,
-    @StringRes private val title: Int,
-) : DropdownOption {
-    Off(AssistantOverlayOptions.TextOnStart.Off, R.string.screen_assistant_dot_text_off),
-    WithControls(AssistantOverlayOptions.TextOnStart.WithControls, R.string.screen_assistant_dot_text_with_controls),
-    AlongsideDot(AssistantOverlayOptions.TextOnStart.AlongsideDot, R.string.screen_assistant_dot_text_alongside);
-
-    @Composable
-    override fun getText(): String = stringResource(title)
+@StringRes
+private fun AssistantOverlayOptions.TextOnStart.label(): Int = when (this) {
+    AssistantOverlayOptions.TextOnStart.Off -> R.string.screen_assistant_dot_text_off
+    AssistantOverlayOptions.TextOnStart.WithControls -> R.string.screen_assistant_dot_text_with_controls
+    AssistantOverlayOptions.TextOnStart.AlongsideDot -> R.string.screen_assistant_dot_text_alongside
 }
 
 private enum class AssistantSettingsPage(@StringRes val title: Int) {
@@ -647,7 +645,7 @@ private enum class AssistantSettingsPage(@StringRes val title: Int) {
     Dot(R.string.assistant_dot_title),
     Gateway(R.string.assistant_home_gateway),
     Voice(R.string.screen_assistant_settings_voice),
-    Tools(R.string.screen_assistant_settings_tools),
+    Tools(R.string.assistant_home_phone),
     Appearance(R.string.screen_assistant_settings_appearance),
 }
 

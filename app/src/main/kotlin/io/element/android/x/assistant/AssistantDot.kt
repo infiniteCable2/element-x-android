@@ -69,6 +69,7 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.IconButton
+import io.element.android.libraries.designsystem.theme.components.IconToggleButton
 import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions.Orientation
 import io.element.android.x.R
 import kotlin.math.roundToInt
@@ -263,12 +264,9 @@ internal fun AssistantDotSession(
                         val actions: @Composable () -> Unit = {
                             AssistantMicrophoneButton(state, onMute)
                             AssistantAudioOutputButton(state.audioOutput?.available, onToggleAudio)
-                            if (onOpenChat != null) {
-                                IconButton(onClick = onOpenChat) { Icon(CompoundIcons.Chat(), stringResource(R.string.assistant_dot_chat)) }
-                            }
-                            IconButton(onClick = onToggleText) {
+                            IconToggleButton(checked = panels.textOpen, onCheckedChange = { onToggleText() }) {
                                 Icon(
-                                    if (panels.textOpen) CompoundIcons.ChevronDown() else CompoundIcons.ChevronUp(),
+                                    if (panels.textOpen) CompoundIcons.ChatSolid() else CompoundIcons.Chat(),
                                     stringResource(if (panels.textOpen) R.string.screen_assistant_dot_hide_text else R.string.screen_assistant_dot_show_text),
                                 )
                             }
