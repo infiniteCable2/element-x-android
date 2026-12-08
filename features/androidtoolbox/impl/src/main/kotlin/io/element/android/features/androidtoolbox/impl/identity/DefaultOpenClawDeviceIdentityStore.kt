@@ -25,8 +25,14 @@ import java.util.Base64
 
 @ContributesBinding(AppScope::class)
 class DefaultOpenClawDeviceIdentityStore(
+    storage: AndroidNodeCredentialStorage,
+    dispatchers: CoroutineDispatchers,
+) : OpenClawDeviceIdentityStore by StoredDeviceIdentity(storage, dispatchers, IDENTITY_ENTRY)
+
+internal class StoredDeviceIdentity(
     private val storage: AndroidNodeCredentialStorage,
     private val dispatchers: CoroutineDispatchers,
+    private val entry: String,
 ) : OpenClawDeviceIdentityStore {
     override suspend fun loadOrCreate(): Result<OpenClawDeviceIdentity> = withContext(dispatchers.io) {
         runCatchingExceptions { withKeyPair { pair -> pair.publicIdentity() } }
@@ -48,7 +54,7 @@ class DefaultOpenClawDeviceIdentityStore(
     }
 
     private suspend fun <T> withKeyPair(block: (Ed25519Sign.KeyPair) -> T): T {
-        val record = checkNotNull(storage.update(IDENTITY_ENTRY) { existing ->
+        val record = checkNotNull(storage.update(entry) { existing ->
             existing ?: run {
                 val seed = Ed25519Sign.KeyPair.newKeyPair().privateKey
                 try {
