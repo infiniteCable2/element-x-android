@@ -23,6 +23,11 @@ import org.matrix.rustcomponents.sdk.NotificationEvent
 import org.matrix.rustcomponents.sdk.NotificationItem
 import org.matrix.rustcomponents.sdk.use
 
+import io.element.android.libraries.matrix.api.notification.AssistantNoticeKind
+import io.element.android.libraries.matrix.api.timeline.item.event.MatrixAssistantNotice
+import io.element.android.libraries.matrix.api.timeline.item.event.MatrixApprovalRequest
+import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
+
 class NotificationMapper(
     private val clock: SystemClock,
 ) {
@@ -37,6 +42,16 @@ class NotificationMapper(
         return runCatchingExceptions {
             notificationItem.use { item ->
                 val timestamp = item.timestamp() ?: clock.epochMillis()
+                val hint = if (item.roomInfo.isEncrypted == true) MatrixAssistantNotice.fromEventJson(item.rawEvent) else null
+                val timeline = item.event as? NotificationEvent.Timeline
+                val content = if (hint != null && timeline != null) {
+                    val kind = when (hint) {
+                        is MatrixAssistantNotice.Question -> AssistantNoticeKind.Question
+                        is MatrixAssistantNotice.Result -> AssistantNoticeKind.Result
+                        is MatrixApprovalRequest -> AssistantNoticeKind.Approval
+                    }
+                    NotificationContent.MessageLike.RoomMessage(UserId(timeline.event.senderId()), NoticeMessageType("", null), kind)
+                } else notificationContentMapper.map(item.event).getOrThrow()
                 NotificationData(
                     sessionId = sessionId,
                     eventId = eventId,
@@ -53,7 +68,7 @@ class NotificationMapper(
                     isEncrypted = item.roomInfo.isEncrypted.orFalse(),
                     isNoisy = item.isNoisy.orFalse(),
                     timestamp = timestamp,
-                    content = notificationContentMapper.map(item.event).getOrThrow(),
+                    content = content,
                     hasMention = item.hasMention.orFalse(),
                     roomJoinRule = item.roomInfo.joinRule?.map(),
                 )

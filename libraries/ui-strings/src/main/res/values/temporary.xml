@@ -15,4 +15,8 @@
     <string name="screen_preferences_app_update_downloading_progress">Downloading version %1$s… %2$d%%</string>
     <string name="screen_preferences_app_update_ready">Tap to install version %1$s</string>
     <string name="screen_preferences_app_update_failed">Update check failed — tap to retry</string>
+    <string name="screen_assistant_approval_heading">Approval request</string>
+    <string name="screen_assistant_approval_show_original">Show original message</string>
+    <string name="screen_assistant_approval_hide_original">Hide original message</string>
+    <string name="screen_assistant_question_notification">Assistant question</string>
 </resources>

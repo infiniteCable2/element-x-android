@@ -46,6 +46,8 @@ data class NotificationData(
     }
 }
 
+enum class AssistantNoticeKind { Approval, Question, Result }
+
 sealed interface NotificationContent {
     sealed interface MessageLike : NotificationContent {
         data object CallAnswer : MessageLike
@@ -76,7 +78,8 @@ sealed interface NotificationContent {
         data object RoomEncrypted : MessageLike
         data class RoomMessage(
             val senderId: UserId,
-            val messageType: MessageType
+            val messageType: MessageType,
+            val assistantNotice: AssistantNoticeKind? = null,
         ) : MessageLike
 
         data class RoomRedaction(

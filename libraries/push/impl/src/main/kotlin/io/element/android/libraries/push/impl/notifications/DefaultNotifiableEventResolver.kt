@@ -99,6 +99,7 @@ class DefaultNotifiableEventResolver(
     private val featureFlagService: FeatureFlagService,
     private val sessionStore: SessionStore,
     private val assistantNodePushHandlers: Set<AssistantNodePushHandler>,
+    private val attentionObservers: Set<io.element.android.libraries.push.api.push.AssistantAttentionObserver> = emptySet(),
 ) : NotifiableEventResolver {
     override suspend fun resolveEvents(
         sessionId: SessionId,
@@ -171,6 +172,17 @@ class DefaultNotifiableEventResolver(
                         assistantNodePushHandlers.forEach { it.enqueueWake(this) }
                     }
                     throw NotificationResolverException.EventFilteredOut
+                }
+                content.assistantNotice?.let { kind ->
+                    attentionObservers.forEach { it.onHint(userId, roomId, content.senderId) }
+                    if (kind == io.element.android.libraries.matrix.api.notification.AssistantNoticeKind.Result) throw NotificationResolverException.EventFilteredOut
+                    return@runCatchingExceptions ResolvedPushEvent.Event(buildNotifiableMessageEvent(
+                        sessionId = userId, senderId = content.senderId, roomId = roomId, eventId = eventId,
+                        noisy = isNoisy, timestamp = timestamp, senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId),
+                        body = stringProvider.getString(if (kind == io.element.android.libraries.matrix.api.notification.AssistantNoticeKind.Question)
+                            CommonStrings.screen_assistant_question_notification else CommonStrings.screen_assistant_approval_heading),
+                        roomName = roomDisplayName, roomIsDm = isDm, threadId = threadId,
+                    ))
                 }
                 val showMediaPreview = client.mediaPreviewService.getMediaPreviewValue().isPreviewEnabled(roomJoinRule)
                 val senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId)
