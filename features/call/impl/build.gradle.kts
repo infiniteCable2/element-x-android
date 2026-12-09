@@ -19,11 +19,12 @@ plugins {
 
 val viewportWidgetAssets = providers.gradleProperty("elementCallViewportAssets").orNull
 
+if (viewportWidgetAssets != null) {
+    require(file(viewportWidgetAssets).resolve("element-call/index.html").isFile)
+    androidComponents.onVariants { variant -> variant.sources.assets?.addStaticSourceDirectory(viewportWidgetAssets) }
+}
+
 android {
-    if (viewportWidgetAssets != null) {
-        require(file(viewportWidgetAssets).resolve("element-call/index.html").isFile)
-        sourceSets.named("main") { assets.srcDir(viewportWidgetAssets) }
-    }
     namespace = "io.element.android.features.call.impl"
 
     buildFeatures {
