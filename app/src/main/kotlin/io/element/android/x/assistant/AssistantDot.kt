@@ -110,6 +110,7 @@ internal fun AssistantDot(
     repeatSpeech: Boolean = false,
     onHold: (() -> Unit)? = null,
     holdLabel: String? = null,
+    liveAvatar: (@Composable () -> Unit)? = null,
 ) {
     val move by rememberUpdatedState(onDrag)
     val tap by rememberUpdatedState(onTap)
@@ -120,7 +121,7 @@ internal fun AssistantDot(
         modifier = modifier.size(assistantDotSize)
             .clip(CircleShape)
             .background(ElementTheme.colors.bgCanvasDefault)
-            .border(2.dp, colour, CircleShape)
+            .then(if (liveAvatar == null || repeatSpeech) Modifier.border(2.dp, colour, CircleShape) else Modifier)
             .combinedClickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap, onLongClickLabel = holdLabel, onLongClick = onHold)
             .semantics {
                 contentDescription = status ?: actionLabel
@@ -156,7 +157,7 @@ internal fun AssistantDot(
                     } while (true)
                 }
             }
-            .padding(if (avatar == null || repeatSpeech) 4.dp else 0.dp),
+            .padding(if ((avatar == null && liveAvatar == null) || repeatSpeech) 4.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (repeatSpeech) {
@@ -178,6 +179,7 @@ internal fun AssistantDot(
                 contentScale = ContentScale.Crop,
             )
         }
+        if (!repeatSpeech) liveAvatar?.invoke()
     }
 }
 
@@ -197,6 +199,7 @@ internal fun AssistantDotSession(
     onBounds: (DotPart, AssistantTouchablePanel?) -> Unit,
     confirmation: (@Composable () -> Unit)?,
     onOpenChat: (() -> Unit)? = null,
+    liveAvatar: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val state = frame.voice
@@ -227,6 +230,7 @@ internal fun AssistantDotSession(
                 signal = signal,
                 repeatSpeech = compact && talkStatus == AssistantTalkStatus.RepeatSpeech,
                 modifier = dotModifier,
+                liveAvatar = liveAvatar,
             )
         }
         Layout(content = {

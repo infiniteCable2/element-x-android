@@ -39,6 +39,7 @@ class FakeElementCallControllers(
         peerId: UserId,
         peerDeviceId: String?,
         requestOpeningAudio: Boolean,
+        avatarViewport: Boolean,
     ): AssistantVoiceAttempt? = null
 
     override fun withRunningCall(): ElementCallController? =

@@ -316,6 +316,7 @@ class CallScreenPresenterTest {
         }
         val clock = SystemClock { 0 }
         return CallScreenPresenter(
+            avatarViewports = io.element.android.features.call.api.CallAvatarViewports { _, _, _, _ -> null },
             callData = callData,
             navigator = navigator,
             callWidgetProvider = widgetProvider,

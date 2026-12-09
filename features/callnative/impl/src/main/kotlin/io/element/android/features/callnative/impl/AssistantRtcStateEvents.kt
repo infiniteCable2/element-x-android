@@ -69,10 +69,11 @@ internal class AssistantRtcStateEvents(
         peerDeviceId: String? = null,
         requestOpeningAudio: Boolean = false,
         callData: ElementCallData? = null,
+        avatarViewport: Boolean = false,
         sendMedia: suspend (AssistantVoicePeer, String) -> Boolean = { _, _ -> false },
     ): AssistantVoiceAttempt? {
         if (current != null) return null
-        return Attempt(roomId, peerId, peerDeviceId, requestOpeningAudio && !peerDeviceId.isNullOrBlank(), callData, sendMedia).also { current = it }
+        return Attempt(roomId, peerId, peerDeviceId, requestOpeningAudio && !peerDeviceId.isNullOrBlank(), callData, avatarViewport, sendMedia).also { current = it }
     }
 
     @Synchronized
@@ -110,7 +111,11 @@ internal class AssistantRtcStateEvents(
             put("audio_output_control", true)
             if (attempt.requestOpeningAudio) put("opening_audio", true)
         }
-        return JsonObject(content + (NAMESPACE to marker)).toString()
+        return buildJsonObject {
+            content.forEach { (key, value) -> put(key, value) }
+            put(NAMESPACE, marker)
+            if (attempt.avatarViewport) put("io.openclaw.avatar.viewport.v1", true)
+        }.toString()
     }
 
     @Synchronized
@@ -244,6 +249,7 @@ internal class AssistantRtcStateEvents(
         val peerDeviceId: String?,
         val requestOpeningAudio: Boolean,
         val callData: ElementCallData?,
+        val avatarViewport: Boolean,
         private val sendMedia: suspend (AssistantVoicePeer, String) -> Boolean,
     ) : AssistantVoiceAttempt {
         val requestId: String = UUID.randomUUID().toString()

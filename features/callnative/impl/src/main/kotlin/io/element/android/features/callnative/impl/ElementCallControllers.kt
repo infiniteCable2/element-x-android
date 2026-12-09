@@ -91,6 +91,7 @@ interface ElementCallControllers {
         peerId: UserId,
         peerDeviceId: String? = null,
         requestOpeningAudio: Boolean = false,
+        avatarViewport: Boolean = false,
     ): AssistantVoiceAttempt?
 
     /**
@@ -181,6 +182,7 @@ class DefaultElementCallControllers(
         peerId: UserId,
         peerDeviceId: String?,
         requestOpeningAudio: Boolean,
+        avatarViewport: Boolean,
     ): AssistantVoiceAttempt? {
         val session = stacks.value[sessionId] ?: return null
         return session.stateEvents.begin(
@@ -188,6 +190,7 @@ class DefaultElementCallControllers(
             peerId = peerId.value,
             peerDeviceId = peerDeviceId,
             requestOpeningAudio = requestOpeningAudio,
+            avatarViewport = avatarViewport,
             callData = callData,
         ) { peer, content ->
             val delivery = session.backend.sendToDeviceMessage(

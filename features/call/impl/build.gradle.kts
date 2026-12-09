@@ -17,7 +17,13 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val viewportWidgetAssets = providers.gradleProperty("elementCallViewportAssets").orNull
+
 android {
+    if (viewportWidgetAssets != null) {
+        require(file(viewportWidgetAssets).resolve("element-call/index.html").isFile)
+        sourceSets.named("main") { assets.srcDir(viewportWidgetAssets) }
+    }
     namespace = "io.element.android.features.call.impl"
 
     buildFeatures {
@@ -85,7 +91,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.coil.compose)
     implementation(libs.serialization.json)
-    implementation(libs.element.call.embedded)
+    if (viewportWidgetAssets == null) implementation(libs.element.call.embedded)
     implementation(projects.features.callnative.api)
     api(projects.features.call.api)
 

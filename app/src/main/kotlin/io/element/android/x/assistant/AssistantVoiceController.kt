@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import io.element.android.features.call.api.CallAvatarViewport
+import io.element.android.features.call.api.CallAvatarViewports
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.service.voice.VoiceInteractionService
@@ -73,6 +75,7 @@ class AssistantVoiceController(
     private val lockScreen: LockScreenService,
     private val clients: MatrixClientProvider,
     private val controllers: ElementCallControllers,
+    private val avatarViewports: CallAvatarViewports,
     private val currentCall: CurrentCallService,
     internal val toolSurface: AssistantToolSurface,
     private val nodes: AssistantNodeCoordinator,
@@ -98,12 +101,25 @@ class AssistantVoiceController(
     private var callJob: Job? = null
     private var controller: ElementCallController? = null
     private var controllerAttempt: String? = null
+    private var avatarViewport: CallAvatarViewport? = null
+    private var avatarSize: Pair<Int, Int>? = null
+
+    internal fun avatarLayout(attempt: String, width: Int, height: Int) {
+        if (activeAttempt.value != attempt) return
+        avatarSize = width to height
+        if (controllerAttempt == attempt) avatarViewport?.layout(width, height)
+    }
+
+    internal fun avatarFrames(attempt: String, memberId: String) = controller?.takeIf {
+        controllerAttempt == attempt && presentation.value.voice.videoMemberId == memberId
+    }?.videoFrames(memberId)
     private var voiceAttempt: AssistantVoiceAttempt? = null
     private var audioToggleJob: Job? = null
 
     internal fun prepare(expectedChat: AssistantChat?, initiallyCompact: Boolean, fromWakeWord: Boolean = expectedChat != null): String? {
         if (activeAttempt.value != null) return null
         val attemptId = UUID.randomUUID().toString()
+        avatarSize = null
         overlay.begin(attemptId)
         setCompact(initiallyCompact)
         preparedAttempt = PreparedAttempt(attemptId, expectedChat, fromWakeWord)
@@ -285,13 +301,19 @@ class AssistantVoiceController(
         // Keep the established muted-until-verified admission for lock-screen calls.
         val audio = createAssistantCallAudio(roomId, allowOpeningCapture = !restricted)
         val callData = audio.callData
+        val viewport = if (restricted) null else avatarViewports.open(CoroutineScope(kotlin.coroutines.coroutineContext), target.sessionId, target.roomId, dot = true)
         val attempt = controllers.beginAssistantVoice(
             sessionId = target.sessionId,
             callData = callData,
             peerId = peer.userId,
             peerDeviceId = target.confirmedAssistantDeviceId,
             requestOpeningAudio = audio.openingCapture != null,
-        ) ?: return update(attemptId, AssistantVoicePhase.Failed)
+            avatarViewport = viewport != null,
+        ) ?: run {
+            viewport?.close()
+            return update(attemptId, AssistantVoicePhase.Failed)
+        }
+        avatarViewport = viewport
         voiceAttempt = attempt
         val assistantName = (peer.displayName?.takeIf(String::isNotBlank) ?: peer.userId.extractedDisplayName).takeUnless { restricted }
         overlay.update(attemptId) {
@@ -302,6 +324,7 @@ class AssistantVoiceController(
         }
         controller = call
         controllerAttempt = attemptId
+        avatarSize?.let { viewport?.layout(it.first, it.second) }
         controllers.setStartingFromAssistant(target.sessionId)
         if (restricted) controllers.setLockscreenAssistantCall(target.sessionId)
         var nodeJob: Job? = null
@@ -457,6 +480,8 @@ class AssistantVoiceController(
                 lockscreenGuard?.cancel()
             }
         } finally {
+            viewport?.close()
+            avatarViewport = null
             attemptActive = false
             authorizationJob.cancel()
             nodeJob?.cancel()

@@ -1,0 +1,211 @@
+diff --git a/src/room/InCallView.tsx b/src/room/InCallView.tsx
+index 71d32a4..5fdca7b 100644
+--- a/src/room/InCallView.tsx
++++ b/src/room/InCallView.tsx
+@@ -1,3 +1,4 @@
++import { avatarTileId, setAvatarCameraEnabled } from "../tile/AvatarViewport";
+ /*
+ Copyright 2022-2024 New Vector Ltd.
+ 
+@@ -319,6 +320,11 @@ export const InCallView: FC<InCallViewProps> = ({
+   const muteAllAudio = useBehavior(muteAllAudio$);
+   const toggleAudio = useBehavior(muteStates.audio.toggle$);
+   const toggleVideo = useBehavior(muteStates.video.toggle$);
++  const avatarCameraEnabled = useBehavior(muteStates.video.enabled$);
++  useEffect(() => {
++    setAvatarCameraEnabled(avatarCameraEnabled === true);
++    return () => setAvatarCameraEnabled(false);
++  }, [avatarCameraEnabled]);
+   const setAudioEnabled = useBehavior(muteStates.audio.setEnabled$);
+ 
+   useCallViewKeyboardShortcuts(
+@@ -811,9 +817,10 @@ export function rtcParticipationOptions(
+   const session = config.matrix_rtc_session;
+   return {
+     sendNotificationType: urlParams.sendNotificationType,
+-    applicationData: urlParams.callIntent
+-      ? { "m.call.intent": urlParams.callIntent }
+-      : undefined,
++    applicationData: {
++      ...(urlParams.callIntent ? { "m.call.intent": urlParams.callIntent } : {}),
++      ...(avatarTileId ? { "io.openclaw.avatar.viewport.v1": true } : {}),
++    },
+     timings: {
+       syncDisconnectGracePeriodMs: config.sync_disconnect_grace_period_ms,
+       networkErrorRetryMs: session.network_error_retry_ms,
+diff --git a/src/tile/AvatarViewport.ts b/src/tile/AvatarViewport.ts
+new file mode 100644
+index 0000000..325ac4d
+--- /dev/null
++++ b/src/tile/AvatarViewport.ts
+@@ -0,0 +1,69 @@
++// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
++// Only the embedded Android host opts in, after opening its verified Matrix channel.
++type Bridge = { postMessage(message: string): void };
++const host = (window as Window & { elementX?: Bridge }).elementX;
++export const avatarTileId = location.origin === "https://appassets.androidplatform.net" && host
++  ? new URL(location.href).searchParams.get("androidAvatarTile") : null;
++
++const visible = new Map<Element, DOMRectReadOnly>();
++let last = "";
++let cameraVisible: boolean | undefined;
++let measured = false;
++export function setAvatarCameraEnabled(enabled: boolean): void {
++  cameraVisible = enabled;
++  if (avatarTileId) publish();
++}
++function publish(): void {
++  if (cameraVisible === undefined || (cameraVisible && !measured && !document.hidden)) return;
++  let width = 0, height = 0;
++  if (!document.hidden && cameraVisible) {
++    for (const [element, rect] of visible) {
++      if (!element.isConnected || element.closest('[aria-hidden="true"]')) continue;
++      if (rect.width * rect.height > width * height) {
++        width = rect.width;
++        height = rect.height;
++      }
++    }
++  }
++  const scale = window.devicePixelRatio * (window.visualViewport?.scale ?? 1);
++  const data = { width: Math.round(width * scale), height: Math.round(height * scale) };
++  const key = JSON.stringify(data);
++  if (key !== last) {
++    last = key;
++    host?.postMessage(JSON.stringify({ action: "io.openclaw.avatar.layout", data }));
++  }
++}
++
++export function observeAvatar(tile: Element, id?: string): (() => void) | undefined {
++  if (!avatarTileId || id !== avatarTileId) return;
++  let active = true;
++  const observer = new IntersectionObserver(([entry]) => {
++    if (!active || !entry) return;
++    measured = true;
++    if (entry.isIntersecting) visible.set(tile, entry.intersectionRect);
++    else visible.delete(tile);
++    publish();
++  }, { threshold: [0, 0.01, 0.25, 0.5, 0.75, 0.99, 1] });
++  const measure = (): void => {
++    observer.unobserve(tile);
++    observer.observe(tile);
++  };
++  const resize = new ResizeObserver(measure);
++  resize.observe(tile);
++  observer.observe(tile);
++  const mutations = new MutationObserver(measure);
++  for (let ancestor: Element | null = tile; ancestor; ancestor = ancestor.parentElement)
++    mutations.observe(ancestor, { attributes: true, attributeFilter: ["aria-hidden"] });
++  document.addEventListener("visibilitychange", publish);
++  window.visualViewport?.addEventListener("resize", measure);
++  return () => {
++    active = false;
++    observer.disconnect();
++    resize.disconnect();
++    mutations.disconnect();
++    document.removeEventListener("visibilitychange", publish);
++    window.visualViewport?.removeEventListener("resize", measure);
++    visible.delete(tile);
++    publish();
++  };
++}
+diff --git a/src/tile/GridTile.tsx b/src/tile/GridTile.tsx
+index 91e8393..24ab5aa 100644
+--- a/src/tile/GridTile.tsx
++++ b/src/tile/GridTile.tsx
+@@ -178,6 +178,7 @@ const UserMediaTileInner: FC<UserMediaTileProps & { menu: ReactNode }> = ({
+     <MediaView
+       ref={ref}
+       video={video}
++      avatarViewportId={vm.local ? undefined : vm.id}
+       userId={vm.userId}
+       unencryptedWarning={unencryptedWarning}
+       videoEnabled={videoEnabled}
+diff --git a/src/tile/MediaView.test.tsx b/src/tile/MediaView.test.tsx
+index 1c634fc..95364b8 100644
+--- a/src/tile/MediaView.test.tsx
++++ b/src/tile/MediaView.test.tsx
+@@ -31,6 +31,17 @@ describe("MediaView", () => {
+     focusable: true,
+   };
+ 
++  it("detaches a replaced publication and attaches its successor to the same tile", () => {
++    const first = mockVideoTrack({ source: "camera" });
++    const next = mockVideoTrack({ source: "camera" });
++    const { rerender } = render(<MediaView {...baseProps} video={first} />);
++    const video = screen.getByTestId("video");
++    rerender(<MediaView {...baseProps} video={next} />);
++    expect(first.detach).toHaveBeenCalledWith(video);
++    expect(next.attach).toHaveBeenCalledWith(video);
++    expect(screen.getByTestId("video")).toBe(video);
++  });
++
+   test("is accessible", async () => {
+     const { container } = render(<MediaView {...baseProps} />);
+     expect(await axe(container)).toHaveNoViolations();
+diff --git a/src/tile/MediaView.tsx b/src/tile/MediaView.tsx
+index c49e620..69db7c2 100644
+--- a/src/tile/MediaView.tsx
++++ b/src/tile/MediaView.tsx
+@@ -1,3 +1,4 @@
++import { observeAvatar } from "./AvatarViewport";
+ /*
+ Copyright 2024 New Vector Ltd.
+ 
+@@ -49,6 +50,7 @@ interface Props extends ComponentProps<typeof animated.div> {
+   videoFit?: "cover" | "contain";
+   mirror: boolean;
+   soundWaves?: boolean;
++  avatarViewportId?: string;
+   userId: string;
+   videoEnabled: boolean;
+   unencryptedWarning: boolean;
+@@ -89,6 +91,7 @@ export const MediaView: FC<Props> = ({
+   videoFit,
+   mirror,
+   soundWaves,
++  avatarViewportId,
+   userId,
+   videoEnabled,
+   unencryptedWarning,
+@@ -129,6 +132,11 @@ export const MediaView: FC<Props> = ({
+     setOurVideoAspectRatio(ratio);
+     setTheirVideoAspectRatio?.(ratio);
+   };
++  const backgroundRef = useRef<HTMLDivElement | null>(null);
++  useEffect(() => {
++    const tile = backgroundRef.current?.parentElement;
++    if (tile) return observeAvatar(tile, avatarViewportId);
++  }, [avatarViewportId]);
+   const videoElement = useRef<HTMLVideoElement | null>(null);
+   const videoRef = (el: HTMLVideoElement | null) => {
+     videoElement.current = el;
+@@ -179,7 +187,7 @@ export const MediaView: FC<Props> = ({
+       data-background={background}
+       {...props}
+     >
+-      <div className={styles.bg}>
++      <div ref={backgroundRef} className={styles.bg}>
+         {soundWaves !== undefined && (
+           <div className={styles.waves} data-visible={soundWaves}>
+             <div className={styles.wave} />
+diff --git a/src/tile/SpotlightTile.tsx b/src/tile/SpotlightTile.tsx
+index 33b00f6..5a3f7ea 100644
+--- a/src/tile/SpotlightTile.tsx
++++ b/src/tile/SpotlightTile.tsx
+@@ -62,6 +62,7 @@ interface SpotlightItemBaseProps {
+   "data-id": string;
+   targetWidth: number;
+   targetHeight: number;
++  avatarViewportId?: string;
+   userId: string;
+   displayName: string;
+   mxcAvatarUrl: string | undefined;
+@@ -189,7 +190,7 @@ const SpotlightMemberMediaItem: FC<SpotlightMemberMediaItemProps> = ({
+   };
+ 
+   if (vm.type === "user")
+-    return <SpotlightUserMediaItem vm={vm} {...baseProps} />;
++    return <SpotlightUserMediaItem vm={vm} {...baseProps} avatarViewportId={vm.local ? undefined : vm.id} />;
+   return vm.local ? (
+     <SpotlightScreenShareItem vm={vm} videoEnabled {...baseProps} />
+   ) : (

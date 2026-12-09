@@ -273,6 +273,7 @@ private class AssistantVoiceSession(
                                 orientation = voiceOptions.overlay.orientation,
                                 position = controller.dotPosition,
                                 avatar = avatar,
+                                liveAvatar = { AssistantVideoDot(controller, attempt, state.videoMemberId) },
                                 transparency = transparency,
                                 onToggleControls = { controller.updatePanels(attempt, AssistantOverlayPanels::toggleControls) },
                                 onOpenChat = if (chat != null && !lockscreenSurface) ({ openChat(attempt) }) else null,

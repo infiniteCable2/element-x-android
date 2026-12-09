@@ -47,6 +47,7 @@ internal data class AssistantVoiceState(
     val localOpeningMicrophoneReady: Boolean = false,
     val openingAudioPending: Boolean = false,
     val repeatOpeningSpeech: Boolean = false,
+    val videoMemberId: String? = null,
 ) {
     val isReadyForSpeech: Boolean
         get() = !openingAudioPending && phase == AssistantVoicePhase.Connected &&
@@ -154,6 +155,7 @@ internal fun ElementCallSnapshot.toVoiceState(
         phase = phase,
         muted = isMicrophoneMuted,
         level = maxOf(local, remote).coerceIn(0f, 1f),
+        videoMemberId = peer.id.memberId.takeIf { peer.hasVideo },
         activity = activity,
         inputOutcome = talk?.inputOutcome,
         audioOutput = audioOutputs[readyPeer]?.takeIf { phase == AssistantVoicePhase.Connected || phase == AssistantVoicePhase.Muted },

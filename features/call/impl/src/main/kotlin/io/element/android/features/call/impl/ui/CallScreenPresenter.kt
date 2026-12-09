@@ -8,6 +8,13 @@
 
 package io.element.android.features.call.impl.ui
 
+import android.net.Uri
+import io.element.android.features.call.api.CallAvatarViewport
+import io.element.android.features.call.api.CallAvatarViewports
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +72,7 @@ class CallScreenPresenter(
     @AppCoroutineScope
     private val appCoroutineScope: CoroutineScope,
     private val widgetMessageSerializer: WidgetMessageSerializer,
+    private val avatarViewports: CallAvatarViewports,
 ) : Presenter<CallScreenState> {
     @AssistedFactory
     interface Factory {
@@ -78,6 +86,7 @@ class CallScreenPresenter(
         val coroutineScope = rememberCoroutineScope()
         val urlState = remember { mutableStateOf<AsyncData<String>>(AsyncData.Uninitialized) }
         val callWidgetDriver = remember { mutableStateOf<MatrixWidgetDriver?>(null) }
+        val viewport = remember { mutableStateOf<CallAvatarViewport?>(null) }
         val messageInterceptor = remember { mutableStateOf<WidgetMessageInterceptor?>(null) }
         var isWidgetLoaded by rememberSaveable { mutableStateOf(false) }
         var ignoreWebViewError by rememberSaveable { mutableStateOf(false) }
@@ -92,12 +101,15 @@ class CallScreenPresenter(
                 fetchRoomCallUrl(
                     callData = callData,
                     urlState = urlState,
+                    scope = coroutineScope,
+                    viewport = viewport,
                     callWidgetDriver = callWidgetDriver,
                     languageTag = languageTag,
                     theme = theme,
                 )
             }
             onDispose {
+                viewport.value?.close()
                 appCoroutineScope.launch { activeCallManager.hangUpCall(callData) }
             }
         }
@@ -123,6 +135,7 @@ class CallScreenPresenter(
                     .onEach {
                         // We are receiving messages from the WebView, consider that the application is loaded
                         ignoreWebViewError = true
+                        if (it.contains("io.openclaw.avatar.layout") && handleAvatarLayout(it, viewport.value)) return@onEach
                         // Relay message to Widget Driver
                         callWidgetDriver.value?.send(it)
 
@@ -197,6 +210,8 @@ class CallScreenPresenter(
     private suspend fun fetchRoomCallUrl(
         callData: CallData,
         urlState: MutableState<AsyncData<String>>,
+        scope: CoroutineScope,
+        viewport: MutableState<CallAvatarViewport?>,
         callWidgetDriver: MutableState<MatrixWidgetDriver?>,
         languageTag: String?,
         theme: String?,
@@ -212,7 +227,12 @@ class CallScreenPresenter(
             ).getOrThrow()
             callWidgetDriver.value = result.driver
             Timber.d("Call widget driver initialized for sessionId: ${callData.sessionId}, roomId: ${callData.roomId}")
-            result.url
+            if (result.url.substringBefore('?').substringBefore('#') ==
+                "https://appassets.androidplatform.net/element-call/index.html"
+            ) {
+                viewport.value = avatarViewports.open(scope, callData.sessionId, callData.roomId, dot = false)
+            }
+            viewport.value?.let { Uri.parse(result.url).buildUpon().appendQueryParameter("androidAvatarTile", it.tileId).build().toString() } ?: result.url
         }
     }
 
@@ -238,6 +258,16 @@ class CallScreenPresenter(
                 appForegroundStateService.updateIsInCallState(false)
             }
         }
+    }
+
+    private fun handleAvatarLayout(raw: String, viewport: CallAvatarViewport?): Boolean {
+        val message = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return false
+        if (message["action"] != JsonPrimitive("io.openclaw.avatar.layout")) return false
+        val data = message["data"] as? JsonObject ?: return true
+        val width = (data["width"] as? JsonPrimitive)?.intOrNull ?: return true
+        val height = (data["height"] as? JsonPrimitive)?.intOrNull ?: return true
+        viewport?.layout(width, height)
+        return true
     }
 
     private fun parseMessage(message: String): WidgetMessage? {
