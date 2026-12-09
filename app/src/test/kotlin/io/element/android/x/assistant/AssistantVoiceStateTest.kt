@@ -50,6 +50,16 @@ class AssistantVoiceStateTest {
     )
 
     @Test
+    fun `only an authenticated ready camera tile supplies dot frames`() {
+        val video = snapshot.copy(roster = roster(peer.copy(hasVideo = true)))
+        assertThat(video.toVoiceState(ready).videoMemberId).isEqualTo(peer.id.memberId)
+        assertThat(video.toVoiceState(emptySet()).videoMemberId).isNull()
+        assertThat(video.copy(roster = roster(peer.copy(hasVideo = false))).toVoiceState(ready).videoMemberId).isNull()
+        assertThat(video.copy(frameEncryption = persistentMapOf(peer.id.memberId to MatrixRtcFrameEncryptionState.MISSING_KEY))
+            .toVoiceState(ready).videoMemberId).isNull()
+    }
+
+    @Test
     fun `room indicator follows only the active session in the confirmed chat`() {
         val account = SessionId("@caller:example.org")
         val room = ChatRoomId("!assistant:example.org")

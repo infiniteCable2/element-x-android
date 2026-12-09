@@ -110,6 +110,7 @@ internal fun AssistantDot(
     repeatSpeech: Boolean = false,
     onHold: (() -> Unit)? = null,
     holdLabel: String? = null,
+    hasLiveVideo: Boolean = false,
     liveAvatar: (@Composable () -> Unit)? = null,
 ) {
     val move by rememberUpdatedState(onDrag)
@@ -121,7 +122,7 @@ internal fun AssistantDot(
         modifier = modifier.size(assistantDotSize)
             .clip(CircleShape)
             .background(ElementTheme.colors.bgCanvasDefault)
-            .then(if (liveAvatar == null || repeatSpeech) Modifier.border(2.dp, colour, CircleShape) else Modifier)
+            .then(if (!hasLiveVideo || repeatSpeech) Modifier.border(2.dp, colour, CircleShape) else Modifier)
             .combinedClickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap, onLongClickLabel = holdLabel, onLongClick = onHold)
             .semantics {
                 contentDescription = status ?: actionLabel
@@ -231,6 +232,7 @@ internal fun AssistantDotSession(
                 repeatSpeech = compact && talkStatus == AssistantTalkStatus.RepeatSpeech,
                 modifier = dotModifier,
                 liveAvatar = liveAvatar,
+                hasLiveVideo = liveAvatar != null && state.videoMemberId != null,
             )
         }
         Layout(content = {

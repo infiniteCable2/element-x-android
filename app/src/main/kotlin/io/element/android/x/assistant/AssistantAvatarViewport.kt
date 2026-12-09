@@ -30,6 +30,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 private const val MEDIA = "io.openclaw.conversation.media"
@@ -43,11 +44,11 @@ class AssistantAvatarViewports(
 ) : CallAvatarViewports {
     override suspend fun open(scope: CoroutineScope, account: SessionId, room: RoomId, dot: Boolean): CallAvatarViewport? = withTimeoutOrNull(3_000) {
         runCatchingExceptions {
-            val client = clients.getOrRestore(account).getOrThrow()
             val targets = directory.agents(account).first().map { it.chat } + listOfNotNull(preferences.getAndroidAssistantChatFlow().first())
             val devices = targets.filter { it.sessionId == account && it.roomId == room }
                 .mapNotNull { chat -> chat.confirmedAssistantDeviceId?.let { chat.confirmedAssistantUserId to it } }.distinct()
             val (user, device) = devices.singleOrNull() ?: return@runCatchingExceptions null
+            val client = clients.getOrRestore(account).getOrThrow()
             val peer = client.verifiedAssistantPeer(account, room)?.takeIf { it.value == user } ?: return@runCatchingExceptions null
             val channel = channels.create(client, MatrixDevicePeer(peer, DeviceId(device), requireVerified = true), setOf(MEDIA))
             val viewport = AssistantAvatarViewport(scope, channel, room.value, "${peer.value}:$device:0", dot)
@@ -72,8 +73,11 @@ internal class AssistantAvatarViewport(
 ) : CallAvatarViewport {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val session = MutableStateFlow<String?>(null)
-    private val unmeasured = -1 to -1
-    private val size = MutableStateFlow<Pair<Int, Int>?>(unmeasured)
+    private data class Bounds(val width: Int, val height: Int) {
+        val visible get() = width > 0 && height > 0
+    }
+
+    private val size = MutableStateFlow<Bounds?>(null)
     private val ack = MutableStateFlow(0L)
     private var generation = 0L
 
@@ -87,8 +91,8 @@ internal class AssistantAvatarViewport(
         }
         scope.launch {
             combine(session, size) { id, bounds -> id to bounds }.collectLatest { (id, bounds) ->
-                if (id == null || bounds == unmeasured) return@collectLatest
-                if (bounds != null) delay(150)
+                if (id == null || bounds == null) return@collectLatest
+                if (bounds.visible) delay(150)
                 while (channel.isActive) {
                     val seq = ++generation
                     val payload = buildJsonObject {
@@ -101,11 +105,11 @@ internal class AssistantAvatarViewport(
                         put("viewport", buildJsonObject {
                             put("type", "viewport-v1")
                             put("generation", seq)
-                            put("available", bounds != null)
-                            if (bounds != null) {
+                            put("available", bounds.visible)
+                            if (bounds.visible) {
                                 put("presentation", if (dot) "dot" else "full")
-                                put("width", bounds.first)
-                                put("height", bounds.second)
+                                put("width", bounds.width)
+                                put("height", bounds.height)
                             }
                         })
                     }
@@ -125,13 +129,24 @@ internal class AssistantAvatarViewport(
         when (message["type"]) {
             JsonPrimitive("viewport-offer-v1") -> session.compareAndSet(null, id)
             JsonPrimitive("viewport-ack-v1") -> if (id == session.value && generation > 0 &&
-                message["generation"] == JsonPrimitive(generation) && message["available"] == JsonPrimitive(size.value != null)
+                message["generation"] == JsonPrimitive(generation) && validReceipt(message)
             ) ack.value = generation
+            else -> Unit
+        }
+    }
+
+    private fun validReceipt(message: JsonObject): Boolean {
+        val visible = size.value?.visible ?: return false
+        if (message["available"] != JsonPrimitive(visible)) return false
+        if (!visible) return true
+        return listOf("width", "height").all { key ->
+            val n = (message[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+            n != null && n in 1..16384
         }
     }
 
     override fun layout(width: Int, height: Int) {
-        size.value = if (width in 1..16384 && height in 1..16384) width to height else null
+        size.value = if (width in 1..16384 && height in 1..16384) Bounds(width, height) else Bounds(0, 0)
     }
 
     override fun close() = scope.cancel()

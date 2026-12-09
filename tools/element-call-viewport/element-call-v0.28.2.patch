@@ -1,3 +1,50 @@
+diff --git a/scripts/test-avatar-viewport.mjs b/scripts/test-avatar-viewport.mjs
+new file mode 100644
+index 0000000..565690d
+--- /dev/null
++++ b/scripts/test-avatar-viewport.mjs
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
++import { strict as assert } from "node:assert";
++import { readFile } from "node:fs/promises";
++import { chromium } from "@playwright/test";
++import ts from "typescript";
++
++const script = ts.transpileModule(await readFile(new URL("../src/tile/AvatarViewport.ts", import.meta.url), "utf8"), {
++  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
++}).outputText;
++const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
++try {
++  const page = await browser.newPage({ viewport: { width: 900, height: 900 }, deviceScaleFactor: 2 });
++  await page.route("https://appassets.androidplatform.net/**", route => {
++    if (new URL(route.request().url()).pathname === "/avatar.js")
++      return route.fulfill({ contentType: "text/javascript", body: script });
++    return route.fulfill({ contentType: "text/html", body: `
++      <style>*{margin:0} #tile{width:360px;height:640px}</style>
++      <div id="tile"></div><script>window.sizes=[];window.openClawAvatarLayout={postMessage:s=>sizes.push(JSON.parse(s))}</script>
++    ` });
++  });
++  await page.goto("https://appassets.androidplatform.net/element-call/index.html?androidAvatarTile=peer");
++  await page.evaluate(async () => { window.mod = await import("/avatar.js"); mod.setAvatarCameraEnabled(true); });
++  assert.equal(await page.evaluate(() => sizes.length), 0);
++  await page.evaluate(() => { mod.observeAvatar(tile, "foreign"); });
++  assert.equal(await page.evaluate(() => sizes.length), 0);
++  await page.evaluate(() => { window.stop = mod.observeAvatar(tile, "peer"); });
++  const waitSize = (w, h) => page.waitForFunction(([w,h]) => sizes.at(-1)?.width === w && sizes.at(-1)?.height === h, [w,h]);
++  await waitSize(720, 1280);
++  await page.evaluate(() => { tile.style.width="640px"; tile.style.height="360px"; });
++  await waitSize(1280, 720);
++  await page.evaluate(() => { tile.appendChild(document.createElement("video")).remove(); });
++  assert.deepEqual(await page.evaluate(() => sizes.at(-1)), { width:1280, height:720 });
++  await page.evaluate(() => { mod.setAvatarCameraEnabled(false); }); await waitSize(0,0);
++  await page.evaluate(() => { mod.setAvatarCameraEnabled(true); }); await waitSize(1280,720);
++  await page.evaluate(() => { tile.style.display="none"; }); await waitSize(0,0);
++  await page.evaluate(() => { tile.style.display="block"; }); await waitSize(1280,720);
++  await page.evaluate(() => { window.stop(); }); await waitSize(0,0);
++  console.log("Verified real CSS layout at DPR 2, rotation, media replacement, camera gate, hidden tile and teardown.");
++} finally {
++  await browser.close();
++}
 diff --git a/src/room/InCallView.tsx b/src/room/InCallView.tsx
 index 71d32a4..5fdca7b 100644
 --- a/src/room/InCallView.tsx
@@ -35,14 +82,14 @@ index 71d32a4..5fdca7b 100644
        networkErrorRetryMs: session.network_error_retry_ms,
 diff --git a/src/tile/AvatarViewport.ts b/src/tile/AvatarViewport.ts
 new file mode 100644
-index 0000000..325ac4d
+index 0000000..a33e2ea
 --- /dev/null
 +++ b/src/tile/AvatarViewport.ts
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,73 @@
 +// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
 +// Only the embedded Android host opts in, after opening its verified Matrix channel.
 +type Bridge = { postMessage(message: string): void };
-+const host = (window as Window & { elementX?: Bridge }).elementX;
++const host = (window as Window & { openClawAvatarLayout?: Bridge }).openClawAvatarLayout;
 +export const avatarTileId = location.origin === "https://appassets.androidplatform.net" && host
 +  ? new URL(location.href).searchParams.get("androidAvatarTile") : null;
 +
@@ -71,7 +118,7 @@ index 0000000..325ac4d
 +  const key = JSON.stringify(data);
 +  if (key !== last) {
 +    last = key;
-+    host?.postMessage(JSON.stringify({ action: "io.openclaw.avatar.layout", data }));
++    host?.postMessage(key);
 +  }
 +}
 +
@@ -96,6 +143,8 @@ index 0000000..325ac4d
 +  for (let ancestor: Element | null = tile; ancestor; ancestor = ancestor.parentElement)
 +    mutations.observe(ancestor, { attributes: true, attributeFilter: ["aria-hidden"] });
 +  document.addEventListener("visibilitychange", publish);
++  document.addEventListener("scroll", measure, true);
++  tile.addEventListener("transitionend", measure);
 +  window.visualViewport?.addEventListener("resize", measure);
 +  return () => {
 +    active = false;
@@ -103,6 +152,8 @@ index 0000000..325ac4d
 +    resize.disconnect();
 +    mutations.disconnect();
 +    document.removeEventListener("visibilitychange", publish);
++    document.removeEventListener("scroll", measure, true);
++    tile.removeEventListener("transitionend", measure);
 +    window.visualViewport?.removeEventListener("resize", measure);
 +    visible.delete(tile);
 +    publish();

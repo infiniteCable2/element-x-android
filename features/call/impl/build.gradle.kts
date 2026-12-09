@@ -19,9 +19,17 @@ plugins {
 
 val viewportWidgetAssets = providers.gradleProperty("elementCallViewportAssets").orNull
 
-if (viewportWidgetAssets != null) {
-    require(file(viewportWidgetAssets).resolve("element-call/index.html").isFile)
-    androidComponents.onVariants { variant -> variant.sources.assets?.addStaticSourceDirectory(viewportWidgetAssets) }
+val prepareWidget = tasks.register<extension.CallWidgetAssetsTask>("prepareElementCallWidget") {
+    recipe.set(rootProject.layout.projectDirectory.dir("tools/element-call-viewport"))
+    assets.set(layout.buildDirectory.dir("generated/elementCallWidget"))
+}
+androidComponents.onVariants { variant ->
+    if (viewportWidgetAssets == null) {
+        variant.sources.assets?.addGeneratedSourceDirectory(prepareWidget, extension.CallWidgetAssetsTask::assets)
+    } else {
+        require(file(viewportWidgetAssets).resolve("element-call/index.html").isFile)
+        variant.sources.assets?.addStaticSourceDirectory(viewportWidgetAssets)
+    }
 }
 
 android {
@@ -92,7 +100,6 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.coil.compose)
     implementation(libs.serialization.json)
-    if (viewportWidgetAssets == null) implementation(libs.element.call.embedded)
     implementation(projects.features.callnative.api)
     api(projects.features.call.api)
 

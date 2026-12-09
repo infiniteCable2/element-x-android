@@ -11,10 +11,6 @@ package io.element.android.features.call.impl.ui
 import android.net.Uri
 import io.element.android.features.call.api.CallAvatarViewport
 import io.element.android.features.call.api.CallAvatarViewports
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -130,12 +126,15 @@ class CallScreenPresenter(
         }
 
         messageInterceptor.value?.let { interceptor ->
+            LaunchedEffect(interceptor, viewport.value) {
+                val current = viewport.value ?: return@LaunchedEffect
+                interceptor.avatarLayouts.collect { (width, height) -> current.layout(width, height) }
+            }
             LaunchedEffect(Unit) {
                 interceptor.interceptedMessages
                     .onEach {
                         // We are receiving messages from the WebView, consider that the application is loaded
                         ignoreWebViewError = true
-                        if (it.contains("io.openclaw.avatar.layout") && handleAvatarLayout(it, viewport.value)) return@onEach
                         // Relay message to Widget Driver
                         callWidgetDriver.value?.send(it)
 
@@ -258,16 +257,6 @@ class CallScreenPresenter(
                 appForegroundStateService.updateIsInCallState(false)
             }
         }
-    }
-
-    private fun handleAvatarLayout(raw: String, viewport: CallAvatarViewport?): Boolean {
-        val message = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return false
-        if (message["action"] != JsonPrimitive("io.openclaw.avatar.layout")) return false
-        val data = message["data"] as? JsonObject ?: return true
-        val width = (data["width"] as? JsonPrimitive)?.intOrNull ?: return true
-        val height = (data["height"] as? JsonPrimitive)?.intOrNull ?: return true
-        viewport?.layout(width, height)
-        return true
     }
 
     private fun parseMessage(message: String): WidgetMessage? {

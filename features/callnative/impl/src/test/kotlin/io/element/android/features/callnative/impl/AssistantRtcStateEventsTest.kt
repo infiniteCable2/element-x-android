@@ -30,6 +30,18 @@ class AssistantRtcStateEventsTest {
     private val events = AssistantRtcStateEvents(CALLER) { NOW }
 
     @Test
+    fun `viewport marker follows prepared channel on own join but never leave`() {
+        val key = "_" + CALLER + "_" + CALLER_DEVICE + "_m.call"
+        for (capable in listOf(false, true)) {
+            checkNotNull(events.begin(ROOM, PEER, avatarViewport = capable)).use {
+                val join = Json.parseToJsonElement(events.outgoing(ROOM, MEMBER_TYPE, key, CALLER_DEVICE, JOIN)).jsonObject
+                assertThat(join["io.openclaw.avatar.viewport.v1"]?.toString()).isEqualTo(if (capable) "true" else null)
+                assertThat(events.outgoing(ROOM, MEMBER_TYPE, key, CALLER_DEVICE, "{}")).isEqualTo("{}")
+            }
+        }
+    }
+
+    @Test
     fun `a pending assistant request does not mark a different call in the same room`() {
         val assistantCall = ElementCallData(roomId = RoomId(ROOM), isAudioCall = true, isStartingCall = true)
         var activeCall = assistantCall.copy()

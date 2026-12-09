@@ -22,6 +22,12 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.element.android.features.call.impl.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import timber.log.Timber
 
@@ -39,6 +45,9 @@ class WebViewWidgetMessageInterceptor(
 
     // It's important to have extra capacity here to make sure we don't drop any messages
     override val interceptedMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
+
+    private val lastAvatarLayout = MutableStateFlow<Pair<Int, Int>?>(null)
+    override val avatarLayouts = lastAvatarLayout.filterNotNull()
 
     init {
         val assetLoader = WebViewAssetLoader.Builder()
@@ -181,6 +190,16 @@ class WebViewWidgetMessageInterceptor(
 
         if (webViewVersionCode >= 119 &&
             WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "openClawAvatarLayout", setOf("https://appassets.androidplatform.net")) {
+                    _, message, _, mainFrame, _ ->
+                if (mainFrame) {
+                    val raw = message.data?.takeIf { it.length <= 128 } ?: return@addWebMessageListener
+                    val data = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return@addWebMessageListener
+                    val width = (data["width"] as? JsonPrimitive)?.intOrNull ?: return@addWebMessageListener
+                    val height = (data["height"] as? JsonPrimitive)?.intOrNull ?: return@addWebMessageListener
+                    if (width in 0..16384 && height in 0..16384) lastAvatarLayout.value = width to height
+                }
+            }
             WebViewCompat.addWebMessageListener(
                 webView,
                 LISTENER_NAME,
