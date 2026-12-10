@@ -143,15 +143,6 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                         is ConsoleContent.Approval -> ApprovalPanel(content.review, content.canDecide, model::decide)
                         is ConsoleContent.Question -> QuestionPanel(content.question, content.canAnswer, model::answer)
                         is ConsoleContent.Devices -> {
-                            val context = LocalContext.current
-                            NavButton(R.string.screen_assistant_local_tools) {
-                                model.openConversation { target ->
-                                    context.bindings<AssistantConsoleBindings>().conversationOpener().openLocalTools(
-                                    context,
-                                    target
-                                )
-                                }
-                            }
                             content.dashboard?.let { url ->
                                 Text(stringResource(R.string.screen_assistant_dashboard_scope), style = ElementTheme.typography.fontBodySmRegular)
                                 val uriHandler = LocalUriHandler.current

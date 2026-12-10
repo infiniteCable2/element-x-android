@@ -33,6 +33,7 @@ data class HomeState(
     val totalUnreadCount: Long,
     val eventSink: (HomeEvent) -> Unit,
     val assistantVisible: Boolean = true,
+    val mainAssistant: io.element.android.libraries.preferences.api.store.AssistantChat? = null,
     val assistantUnreadCount: Long = 0,
 ) {
     val isBackHandlerEnabled = currentHomeNavigationBarItem != HomeNavigationBarItem.Chats || roomListState.spaceFiltersState is SpaceFiltersState.Selected

@@ -45,7 +45,7 @@ class AssistantDirectoryTest : RobolectricTest() {
         val sessions = FakeSessionObserver()
         val directory = AssistantDirectory(FakePreferenceDataStoreFactory(), sessions, io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore())
         assertThat(directory.register(first)).isTrue()
-        directory.selectOperator(first.chat, replace = false)
+        directory.selectMain(first)
         assertThat(directory.register(second)).isTrue()
         val replacement = second.copy(agentId = first.agentId)
         assertThat(directory.register(replacement)).isFalse()

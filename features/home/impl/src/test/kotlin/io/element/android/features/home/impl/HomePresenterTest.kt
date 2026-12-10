@@ -328,7 +328,7 @@ internal fun TestScope.createHomePresenter(
     client = client,
     assistants = object : io.element.android.libraries.preferences.api.store.AssistantNavigation {
         override fun navigation(account: io.element.android.libraries.matrix.api.core.SessionId) =
-            flowOf(io.element.android.libraries.preferences.api.store.AssistantNavigationState(visible = true))
+            flowOf(io.element.android.libraries.preferences.api.store.AssistantNavigationState())
         override suspend fun setVisible(account: io.element.android.libraries.matrix.api.core.SessionId, visible: Boolean) = Unit
     },
     syncService = syncService,

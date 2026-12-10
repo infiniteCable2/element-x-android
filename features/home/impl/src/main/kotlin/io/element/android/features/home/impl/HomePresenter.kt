@@ -108,8 +108,14 @@ class HomePresenter(
         val content = roomListState.contentState
         val chatList = if (content is RoomListContentState.Rooms && assistantIds.isNotEmpty()) {
             val indices = remember(content.summaries, assistantIds) { content.summaries.indices.filter { content.summaries[it].roomId !in assistantIds } }
+            if (indices.isEmpty() && content.summaries.isNotEmpty()) {
+                LaunchedEffect(content.summaries.size) {
+                    roomListState.eventSink(RoomListEvent.UpdateVisibleRange(0..content.summaries.size))
+                }
+            }
             roomListState.copy(
-                contentState = content.copy(summaries = indices.map { content.summaries[it] }.toImmutableList()),
+                contentState = if (indices.isEmpty()) RoomListContentState.Empty(content.securityBannerState)
+                else content.copy(summaries = indices.map { content.summaries[it] }.toImmutableList()),
                 eventSink = { event ->
                     if (event is RoomListEvent.UpdateVisibleRange && !event.range.isEmpty()) {
                         val first = indices.getOrNull(event.range.first) ?: event.range.first
@@ -142,7 +148,9 @@ class HomePresenter(
         fun handleEvent(event: HomeEvent) {
             when (event) {
                 is HomeEvent.SelectHomeNavigationBarItem -> {
-                    currentHomeNavigationBarItemOrdinal = event.item.ordinal
+                    if (event.item != HomeNavigationBarItem.Assistants || navigation?.visible == true) {
+                        currentHomeNavigationBarItemOrdinal = event.item.ordinal
+                    }
                 }
                 // The user is switching account, which destroys this presenter, so use the app scope to not be cancelled.
                 HomeEvent.DismissSwipeAvatarAnnouncement -> appCoroutineScope.launch {
@@ -167,6 +175,7 @@ class HomePresenter(
             canReportBug = canReportBug,
             showMultiAccountAnnouncement = showMultiAccountAnnouncement,
             assistantVisible = navigation?.visible == true,
+            mainAssistant = navigation?.main,
             assistantUnreadCount = assistantRooms.sumOf { it.info.notificationCount },
             totalUnreadCount = (totalUnreadCount - assistantRooms.sumOf { it.info.notificationCount }).coerceAtLeast(0L),
             eventSink = ::handleEvent,

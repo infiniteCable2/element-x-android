@@ -305,7 +305,7 @@
     <string name="assistant_home_no_agent">The gateway did not confirm an agent for this room.</string>
     <string name="assistant_node_confirm">Connect this phone to %1$s? Switching chats requires new tool and Wi-Fi grants for the new chat.</string>
     <string name="assistant_home_replace_title">Change linked room?</string>
-    <string name="assistant_home_replace_text">Current room: %1$s. New room: %2$s. This only replaces the entry in My agents.</string>
+    <string name="assistant_home_replace_text">Current room: %1$s. New room: %2$s. This replaces the previous chat assignment.</string>
     <string name="assistant_primary">Primary assistant</string>
     <string name="assistant_primary_setup">Set up primary assistant</string>
     <string name="assistant_primary_empty">Set up your assistant</string>
@@ -320,7 +320,7 @@
     <string name="assistant_pair_phone">Pair phone</string>
     <string name="assistant_phone_enabled">Allow access to this phone</string>
     <string name="assistant_apps_devices">Apps and device features</string>
-    <string name="assistant_locked_pair_hint">Pair this phone under Phone and network to start a conversation from the lock screen.</string>
+    <string name="assistant_locked_pair_hint">Pair this phone under Features of this phone to start a conversation from the lock screen.</string>
     <string name="assistant_review_targets">Review previous setup</string>
     <string name="assistant_review_targets_detail">A device or gateway was assigned to another chat. Choose the assistant whose functions you want to use.</string>
     <string name="assistant_for_target">For %1$s</string>

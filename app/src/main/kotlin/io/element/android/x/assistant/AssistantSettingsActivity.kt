@@ -194,7 +194,7 @@ class AssistantSettingsActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SettingsContent(sessionId: SessionId) {
+    internal fun SettingsContent(sessionId: SessionId) {
         val scope = rememberCoroutineScope()
         val prefs = app.preferencesStore()
         val controller = app.assistantVoiceController()

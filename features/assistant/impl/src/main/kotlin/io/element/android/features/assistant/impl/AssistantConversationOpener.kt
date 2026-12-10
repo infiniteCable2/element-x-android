@@ -10,5 +10,4 @@ import io.element.android.features.assistant.api.OperatorTarget
 
 interface AssistantConversationOpener {
     fun open(context: Context, target: OperatorTarget)
-    fun openLocalTools(context: Context, target: OperatorTarget)
 }

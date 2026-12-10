@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,16 +42,24 @@ class AssistantDirectory(
     sessions: SessionObserver,
     private val preferences: AppPreferencesStore,
 ) : AssistantNavigation {
+    private val selectionLock = Mutex()
     private val store = factory.create("assistant_chat_directory")
 
     init {
         sessions.addListener(object : SessionListener {
             override suspend fun onSessionDeleted(userId: String, wasLastSession: Boolean) {
-                store.edit {
-                    it.remove(key(SessionId(userId)))
-                    it.remove(operatorKey(SessionId(userId)))
-                    it.remove(mainKey(SessionId(userId)))
-                    it.remove(visibleKey(SessionId(userId)))
+                selectionLock.withLock {
+                    val account = SessionId(userId)
+                    if (preferences.getAndroidAssistantChatFlow().first()?.sessionId == account) preferences.setAndroidAssistantChat(null)
+                    preferences.getAssistantChatFlow().first()?.takeIf { it.sessionId == account }?.let {
+                        preferences.setAssistantChatEnabled(it, false)
+                    }
+                    store.edit {
+                        it.remove(key(account))
+                        it.remove(operatorKey(account))
+                        it.remove(mainKey(account))
+                        it.remove(visibleKey(account))
+                    }
                 }
             }
         })
@@ -65,7 +75,9 @@ class AssistantDirectory(
     override fun navigation(account: SessionId) = combine(store.data, preferences.getAndroidAssistantChatFlow()) { data, voice ->
         val legacy = voice?.takeIf { it.sessionId == account && it.confirmedAssistantUserId != null && it.confirmedAssistantDeviceId != null }
         val agents = data[key(account)].orEmpty().mapNotNull { decode(account, it)?.chat }
-        val main = data[mainKey(account)]?.let { decode(account, it)?.chat } ?: legacy ?: agents.singleOrNull()
+        val previousOperator = data[operatorKey(account)]?.let { decode(account, it)?.chat }
+        val main = data[mainKey(account)]?.let { decode(account, it)?.chat } ?: legacy
+            ?: previousOperator?.takeIf { previous -> agents.any { it.hasSameConfirmedAssistantAs(previous) } } ?: agents.singleOrNull()
         val known = agents + listOfNotNull(main)
         AssistantNavigationState(data[visibleKey(account)] ?: known.isNotEmpty(), main, known.associateBy { it.roomId })
     }.distinctUntilChanged()
@@ -74,16 +86,20 @@ class AssistantDirectory(
         store.edit { it[visibleKey(account)] = visible }
     }
 
-    internal suspend fun selectMain(agent: ConfirmedAgent) {
+    internal suspend fun selectMain(agent: ConfirmedAgent) = selectionLock.withLock {
         val chat = agent.chat
-        val encoded = JsonArray(listOf(chat.roomId.value, requireNotNull(chat.confirmedAssistantUserId),
-            requireNotNull(chat.confirmedAssistantDeviceId), agent.agentId.orEmpty()).map(::JsonPrimitive)).toString()
+        val encoded = encode(agent)
+        val previousVoice = preferences.getAndroidAssistantChatFlow().first()
         val previous = navigation(chat.sessionId).first().main
         val node = preferences.getAssistantChatFlow().first()
         if (node?.sessionId == chat.sessionId && (!node.hasSameTargetAs(chat) || previous?.hasSameConfirmedAssistantAs(chat) == false)) {
             preferences.setAssistantChatEnabled(node, false)
         }
         store.edit {
+            previousVoice?.takeIf { old -> old.sessionId != chat.sessionId && old.confirmedAssistantUserId != null &&
+                old.confirmedAssistantDeviceId != null && mainKey(old.sessionId) !in it }?.let { old ->
+                it[mainKey(old.sessionId)] = encode(ConfirmedAgent(old, null))
+            }
             it[mainKey(chat.sessionId)] = encoded
             it[operatorKey(chat.sessionId)] = encoded
         }
@@ -92,23 +108,11 @@ class AssistantDirectory(
 
     internal fun operator(account: SessionId) = store.data.map { prefs -> prefs[operatorKey(account)]?.let { decode(account, it)?.chat } }
 
-    internal suspend fun selectOperator(chat: AssistantChat, replace: Boolean) {
-        val peer = chat.confirmedAssistantUserId ?: return
-        val device = chat.confirmedAssistantDeviceId ?: return
-        store.edit { prefs ->
-            val key = operatorKey(chat.sessionId)
-            if (replace || key !in prefs) {
-                prefs[key] = JsonArray(listOf(chat.roomId.value, peer, device, "").map(::JsonPrimitive)).toString()
-            }
-        }
-    }
-
     internal fun agents(account: SessionId) = store.data.map { prefs -> prefs[key(account)].orEmpty().mapNotNull { decode(account, it) } }
 
     internal suspend fun register(agent: ConfirmedAgent, replace: Set<ConfirmedAgent> = emptySet()): Boolean {
         val chat = agent.chat
-        val peer = chat.confirmedAssistantUserId ?: return false
-        val device = chat.confirmedAssistantDeviceId ?: return false
+        if (chat.confirmedAssistantUserId == null || chat.confirmedAssistantDeviceId == null) return false
         val key = key(chat.sessionId)
         var accepted = false
         store.edit { prefs ->
@@ -124,7 +128,7 @@ class AssistantDirectory(
                 }
             }
             val retainedId = agent.agentId ?: existing.firstOrNull { it.chat.hasSameConfirmedAssistantAs(chat) }?.agentId
-            val encoded = JsonArray(listOf(chat.roomId.value, peer, device, retainedId.orEmpty()).map(::JsonPrimitive)).toString()
+            val encoded = encode(agent.copy(agentId = retainedId))
             prefs[key] = rows.filterTo(mutableSetOf()) { row ->
                 val saved = decode(chat.sessionId, row)
                 saved?.chat?.roomId != chat.roomId && saved !in collisions
@@ -132,6 +136,11 @@ class AssistantDirectory(
             accepted = true
         }
         return accepted
+    }
+
+    private fun encode(agent: ConfirmedAgent) = with(agent.chat) {
+        JsonArray(listOf(roomId.value, requireNotNull(confirmedAssistantUserId), requireNotNull(confirmedAssistantDeviceId),
+            agent.agentId.orEmpty()).map(::JsonPrimitive)).toString()
     }
 
     private fun decode(account: SessionId, encoded: String): ConfirmedAgent? = runCatching {

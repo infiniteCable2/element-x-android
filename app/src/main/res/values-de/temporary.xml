@@ -305,7 +305,7 @@
     <string name="assistant_home_no_agent">Der Gateway hat für diesen Raum keinen Agenten bestätigt.</string>
     <string name="assistant_node_confirm">Dieses Telefon mit %1$s verbinden? Beim Wechsel müssen Werkzeuge und WLAN-Zugänge für den neuen Chat neu freigegeben werden.</string>
     <string name="assistant_home_replace_title">Zuordnung ändern?</string>
-    <string name="assistant_home_replace_text">Bisher: %1$s. Neu: %2$s. Nur der Eintrag unter „Meine Agenten“ wird ersetzt.</string>
+    <string name="assistant_home_replace_text">Bisher: %1$s. Neu: %2$s. Die bisherige Chatzuordnung wird ersetzt.</string>
     <string name="assistant_primary">Hauptassistent</string>
     <string name="assistant_primary_setup">Hauptassistent einrichten</string>
     <string name="assistant_primary_empty">Noch kein Hauptassistent eingerichtet</string>
@@ -320,7 +320,7 @@
     <string name="assistant_pair_phone">Telefon koppeln</string>
     <string name="assistant_phone_enabled">Zugriff auf dieses Telefon erlauben</string>
     <string name="assistant_apps_devices">Apps und Gerätefunktionen</string>
-    <string name="assistant_locked_pair_hint">Kopple dieses Telefon unter „Telefon und Netzwerk“, um Gespräche am Sperrbildschirm zu starten.</string>
+    <string name="assistant_locked_pair_hint">Kopple dieses Telefon unter „Funktionen dieses Telefons“, um Gespräche am Sperrbildschirm zu starten.</string>
     <string name="assistant_review_targets">Bisherige Einrichtung prüfen</string>
     <string name="assistant_review_targets_detail">Telefon oder Gateway waren einem anderen Chat zugeordnet. Wähle den Assistenten, dessen Funktionen du verwenden möchtest.</string>
     <string name="assistant_for_target">Für %1$s</string>

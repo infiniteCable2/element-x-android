@@ -41,12 +41,13 @@ import kotlinx.coroutines.flow.onStart
 val LocalAssistantRoomAttention = staticCompositionLocalOf<Pair<RoomId, Int>?> { null }
 
 @Composable
-fun AssistantRoomAttention(client: MatrixClient, content: @Composable () -> Unit) {
+fun AssistantRoomAttention(client: MatrixClient, main: io.element.android.libraries.preferences.api.store.AssistantChat?, content: @Composable () -> Unit) {
     val account = client.sessionId
     val context = LocalContext.current
     val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(account, owner, inbox) {
+    LaunchedEffect(account, owner, inbox, main?.roomId, main?.confirmedAssistantUserId, main?.confirmedAssistantDeviceId) {
+        if (main == null) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val events = client.roomListService.allRooms.summaries.map { rooms ->
                 val target = inbox.state.value.target?.takeIf { it.account == account }
@@ -59,24 +60,29 @@ fun AssistantRoomAttention(client: MatrixClient, content: @Composable () -> Unit
     }
     val state by inbox.state.collectAsState()
     val count = state.items?.count ?: 0
-    val room = state.target?.takeIf { it.account == account && count > 0 }?.room
-    CompositionLocalProvider(LocalAssistantRoomAttention provides room?.let { it to count }, content = content)
-}
-
-@Composable
-fun AssistantInboxShortcut(client: MatrixClient) {
-    val account = client.sessionId
-    val context = LocalContext.current
-    val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
-    val state by inbox.state.collectAsState()
-    val target = state.target?.takeIf { it.account == account } ?: return
-    val items = state.items ?: return
-    if (items.count == 0) return
+    val target = state.target?.takeIf {
+        main != null && it.account == account && it.room == main.roomId && it.peer.value == main.confirmedAssistantUserId && it.device.value == main.confirmedAssistantDeviceId
+    }
+    val items = state.items
     LaunchedEffect(target, items) {
+        if (target == null || items == null) return@LaunchedEffect
         val next = (items.approvals.map { it.expiresAtMillis } + items.questions.map { it.expiresAtMillis }).minOrNull() ?: return@LaunchedEffect
         delay((next - System.currentTimeMillis()).coerceAtLeast(0L))
         inbox.discardExpired(target, System.currentTimeMillis())
     }
+    val room = target?.takeIf { count > 0 }?.room
+    CompositionLocalProvider(LocalAssistantRoomAttention provides room?.let { it to count }, content = content)
+}
+
+@Composable
+fun AssistantInboxShortcut(account: SessionId) {
+    val activeRoom = LocalAssistantRoomAttention.current?.first ?: return
+    val context = LocalContext.current
+    val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
+    val state by inbox.state.collectAsState()
+    val target = state.target?.takeIf { it.account == account && it.room == activeRoom } ?: return
+    val items = state.items ?: return
+    if (items.count == 0) return
     PendingRequestsButton(items.count) {
         val approval = items.approvals.singleOrNull()?.takeIf { items.count == 1 }
         if (approval != null) {

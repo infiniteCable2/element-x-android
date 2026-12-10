@@ -110,7 +110,7 @@ class AssistantHomeScreen(
                 .putExtra("page", page).putExtra(AssistantSettingsActivity.OPEN_TOOLS, page == "tools"))
         }
 
-        val previousNode by preferences.getAssistantChatFlow().collectAsState(initial = null)
+        val previousNode by remember { preferences.getAssistantChatFlow() }.collectAsState(initial = null)
         val previousOperator by remember(account) { directory.operator(account) }.collectAsState(initial = null)
         val needsReview = primary != null && (previousNode?.let { it.sessionId == account && !it.hasSameTargetAs(primary) } == true ||
             previousOperator?.hasSameConfirmedAssistantAs(primary) == false)
@@ -118,7 +118,6 @@ class AssistantHomeScreen(
 
         var picking by rememberSaveable(account.value) { mutableStateOf<AssistantSelection?>(null) }
         var purpose by rememberSaveable(account.value) { mutableStateOf(AssistantSelection.Primary) }
-        
 
         fun choose(room: RoomId, replacement: Pair<ConfirmedAgent, Set<ConfirmedAgent>>? = null) {
             if (pending) return
