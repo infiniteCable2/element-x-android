@@ -14,6 +14,12 @@ import androidx.compose.ui.window.DialogProperties
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.features.assistant.impl.AssistantSetupContent
+import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.libraries.designsystem.components.avatar.Avatar
+import io.element.android.libraries.designsystem.components.avatar.AvatarData
+import io.element.android.libraries.designsystem.components.avatar.AvatarSize
+import io.element.android.libraries.designsystem.components.avatar.AvatarType
+import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.components.button.BackButton
 import io.element.android.libraries.designsystem.theme.components.*
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -36,10 +42,20 @@ class AssistantSetupScreen(
         val nav by remember(account) { directory.navigation(account) }.collectAsState(initial = null)
         val rooms by client.roomListService.allRooms.summaries.collectAsState(initial = emptyList())
         val main = nav?.main
-        val label = rooms.firstOrNull { it.roomId == main?.roomId }?.settingsName() ?: main?.confirmedAssistantUserId
+        val current = rooms.firstOrNull { it.roomId == main?.roomId }
+        val label = current?.settingsName() ?: main?.confirmedAssistantUserId
         var choosing by rememberSaveable(account.value) { mutableStateOf(false) }
-        SettingsItem(R.string.assistant_primary, label ?: stringResource(R.string.assistant_no_main),
-            enabled = nav?.chats?.isNotEmpty() == true) { choosing = true }
+        ListItem(
+            content = { Text(stringResource(R.string.assistant_primary)) },
+            supportingContent = { Text(label ?: stringResource(R.string.assistant_no_main)) },
+            leadingContent = current?.let { room -> ListItemContent.Custom {
+                Avatar(AvatarData(room.roomId.value, label, room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl,
+                    AvatarSize.RoomSelectRoomListItem), AvatarType.User)
+            } },
+            trailingContent = ListItemContent.Custom { Icon(CompoundIcons.ChevronRight(), contentDescription = null) },
+            enabled = nav?.chats?.isNotEmpty() == true,
+            onClick = { choosing = true },
+        )
         if (choosing) Dialog(onDismissRequest = { choosing = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Selection(client, null, primarySelection = true, close = { choosing = false }, done = { choosing = false })
         }
@@ -65,6 +81,7 @@ class AssistantSetupScreen(
         var replacement by remember { mutableStateOf<Pair<ConfirmedAgent, Set<ConfirmedAgent>>?>(null) }
         var proposed by remember { mutableStateOf<Pair<ConfirmedAgent, Set<ConfirmedAgent>>?>(null) }
         val room = selected?.let(::RoomId)
+        val unsupported = rooms.firstOrNull { it.roomId == room }?.info?.let { it.isEncrypted == false || it.joinedMembersCount > 2L } == true
         val ready = room != null && eligible.any { it.roomId == room }
         val finished by rememberUpdatedState(done)
         val title = if (primarySelection) R.string.assistant_primary_change else R.string.assistant_connect_existing
@@ -72,7 +89,7 @@ class AssistantSetupScreen(
             AssistantRoomPicker(title, eligible.filter { candidate ->
                 nav?.let { it.contains(candidate) == primarySelection } == true
             }, primarySelection && nav?.main != null, close, onSelect = { selected = it.roomId.value },
-                hint = if (primarySelection) R.string.assistant_primary_hint else R.string.assistant_connect_hint)
+                hint = if (primarySelection) R.string.assistant_primary_hint else R.string.assistant_connect_hint, selectImmediately = !primarySelection)
             return
         }
         LaunchedEffect(account, room, ready, retry) {
@@ -105,7 +122,11 @@ class AssistantSetupScreen(
         }
         Scaffold(topBar = { TopAppBar(titleStr = stringResource(title), navigationIcon = { BackButton(onClick = close) }) }) { padding ->
             Column(Modifier.padding(padding).padding(16.dp)) {
-                Text(stringResource(error ?: if (ready) R.string.screen_assistant_checking_chat else R.string.assistant_wait_for_join))
+                Text(stringResource(error ?: when {
+                    ready -> R.string.screen_assistant_checking_chat
+                    unsupported -> R.string.assistant_unsupported_dm
+                    else -> R.string.assistant_wait_for_join
+                }))
                 if (error != null) TextButton(text = stringResource(CommonStrings.action_retry), onClick = { replacement = null; retry++ })
             }
         }

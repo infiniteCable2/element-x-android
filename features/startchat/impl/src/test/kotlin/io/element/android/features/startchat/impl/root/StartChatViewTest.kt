@@ -30,10 +30,21 @@ import io.element.android.tests.testutils.ensureCalledOnce
 import io.element.android.tests.testutils.ensureCalledOnceWithParam
 import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.element.android.tests.testutils.setSafeContent
 import org.junit.Test
 import org.robolectric.annotation.Config
 
 class StartChatViewTest : RobolectricTest() {
+    @Test
+    fun `assistant entry offers both paths without starting a normal room`() = runAndroidComposeUiTest {
+        var selected = ""
+        setSafeContent { io.element.android.features.startchat.impl.AssistantAddView({}, { selected = "new" }, { selected = "existing" }) }
+        clickOn(R.string.screen_assistant_start)
+        runOnIdle { org.junit.Assert.assertEquals("new", selected) }
+        clickOn(R.string.screen_assistant_connect)
+        runOnIdle { org.junit.Assert.assertEquals("existing", selected) }
+    }
+
     @Test
     fun `clicking on back invokes the expected callback`() = runAndroidComposeUiTest {
         val eventsRecorder = EventsRecorder<StartChatEvent>(expectEvents = false)

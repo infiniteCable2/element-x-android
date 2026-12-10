@@ -4,7 +4,7 @@ package io.element.android.features.assistant.impl
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import io.element.android.libraries.matrix.api.MatrixClient
-import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 
 fun interface AssistantHomeContent {
     @Composable
@@ -13,6 +13,6 @@ fun interface AssistantHomeContent {
         list: LazyListState,
         add: () -> Unit,
         openSettings: () -> Unit,
-        conversation: @Composable (io.element.android.libraries.matrix.api.roomlist.RoomSummary, Boolean) -> Unit,
+        conversation: @Composable (RoomSummary, Boolean) -> Unit,
     )
 }

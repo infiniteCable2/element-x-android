@@ -65,3 +65,9 @@ internal fun AssistantAddView(close: () -> Unit, search: () -> Unit, connect: ()
         }
     }
 }
+
+@io.element.android.libraries.designsystem.preview.PreviewsDayNight
+@Composable
+private fun AssistantAddPreview() = io.element.android.libraries.designsystem.preview.ElementPreview {
+    AssistantAddView({}, {}, {})
+}

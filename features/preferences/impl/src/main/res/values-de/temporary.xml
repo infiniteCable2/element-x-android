@@ -4,4 +4,5 @@
     <string name="screen_preferences_network">Netzwerkfunktion</string>
     <string name="screen_assistant_tab_visibility">Assistenzbereich anzeigen</string>
     <string name="screen_assistant_tab_visibility_detail">Zeigt den Tab Assistenz auf der Startseite an.</string>
+    <string name="screen_assistant_category">Assistenz</string>
 </resources>

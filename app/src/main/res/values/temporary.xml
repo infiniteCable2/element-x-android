@@ -333,4 +333,7 @@
     <string name="assistant_wait_for_join">Waiting for the encrypted direct chat and the other participant to join.</string>
     <string name="assistant_connect_hint">Choose an encrypted direct chat.</string>
     <string name="assistant_no_main">No assistant selected</string>
+    <string name="assistant_search_chats">Search chats</string>
+    <string name="assistant_encrypted_dm">Encrypted direct chat</string>
+    <string name="assistant_unsupported_dm">Only encrypted chats with two members can be connected.</string>
 </resources>

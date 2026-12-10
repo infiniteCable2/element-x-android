@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -97,7 +96,7 @@ internal fun AssistantHomeList(
         }
         items(rooms, key = { it.roomId.value }) { room -> conversation(room, room.roomId == main?.roomId) }
         if (rooms.any { it.roomId == main?.roomId }) {
-            item { androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = ElementTheme.colors.borderMuted) }
+            item { io.element.android.libraries.designsystem.theme.components.HorizontalDivider(Modifier.padding(horizontal = 16.dp)) }
             item { SettingsItem(R.string.screen_assistant_settings_voice, leading = CompoundIcons.MicOn()) { settings("voice") } }
             item { SettingsItem(R.string.assistant_home_phone, leading = CompoundIcons.Mobile()) { settings("tools") } }
             item { SettingsItem(R.string.assistant_home_gateway, leading = CompoundIcons.Computer()) { settings("gateway") } }

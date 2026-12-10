@@ -136,13 +136,22 @@ fun PreferencesRootView(
             // 'App settings' section
             AppSettingsSection(
                 state = state,
-                mainAssistantPreference = mainAssistantPreference,
-                assistantVisible = assistantVisible,
-                onAssistantVisibleChange = onAssistantVisibleChange,
                 onOpenLockScreenSettings = onOpenLockScreenSettings,
                 onOpenMediaSettings = onOpenMediaSettings,
                 onOpenLocationSettings = onOpenLocationSettings,
             )
+            if (assistantVisible != null && onAssistantVisibleChange != null) {
+                PreferenceCategory(title = stringResource(R.string.screen_assistant_category)) {
+                    io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch(
+                        title = stringResource(R.string.screen_assistant_tab_visibility),
+                        iconResourceId = DesignSystemR.drawable.ic_assistant,
+                        subtitle = stringResource(R.string.screen_assistant_tab_visibility_detail),
+                        isChecked = assistantVisible,
+                        onCheckedChange = onAssistantVisibleChange,
+                    )
+                    if (assistantVisible) mainAssistantPreference()
+                }
+            }
             // General section
             GeneralSection(
                 state = state,
@@ -218,9 +227,6 @@ private fun ColumnScope.MultiAccountSection(
 @Composable
 private fun AppSettingsSection(
     state: PreferencesRootState,
-    mainAssistantPreference: @Composable () -> Unit,
-    assistantVisible: Boolean?,
-    onAssistantVisibleChange: ((Boolean) -> Unit)?,
     onOpenLockScreenSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenMediaSettings: () -> Unit,
@@ -252,16 +258,6 @@ private fun AppSettingsSection(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Image())),
             onClick = onOpenMediaSettings,
         )
-        if (assistantVisible != null && onAssistantVisibleChange != null) {
-            io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch(
-                title = stringResource(R.string.screen_assistant_tab_visibility),
-                iconResourceId = DesignSystemR.drawable.ic_assistant,
-                subtitle = stringResource(R.string.screen_assistant_tab_visibility_detail),
-                isChecked = assistantVisible,
-                onCheckedChange = onAssistantVisibleChange,
-            )
-            if (assistantVisible) mainAssistantPreference()
-        }
         ListItem(
             content = { Text(stringResource(id = CommonStrings.common_screen_lock)) },
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Lock())),

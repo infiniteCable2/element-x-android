@@ -4,4 +4,5 @@
     <string name="screen_preferences_network">Network feature</string>
     <string name="screen_assistant_tab_visibility">Show assistant tab</string>
     <string name="screen_assistant_tab_visibility_detail">Show assistant chats and controls on the home screen.</string>
+    <string name="screen_assistant_category">Assistance</string>
 </resources>

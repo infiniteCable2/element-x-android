@@ -696,6 +696,7 @@ internal fun AssistantRoomPicker(
     onDismiss: () -> Unit,
     onSelect: (RoomSummary) -> Unit,
     hint: Int = R.string.assistant_primary_hint,
+    selectImmediately: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -710,7 +711,7 @@ internal fun AssistantRoomPicker(
             )
         },
         bottomBar = {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+            if (!selectImmediately) Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
                 if (choice != null && replacingMain) {
                     Text(stringResource(R.string.assistant_replace_permissions, choice.settingsName()), Modifier.padding(bottom = 12.dp))
                 }
@@ -724,8 +725,8 @@ internal fun AssistantRoomPicker(
     ) { padding ->
         LazyColumn(Modifier.fillMaxWidth().padding(padding)) {
             item {
-                Text(stringResource(hint), Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                TextField(value = query, onValueChange = { query = it }, label = stringResource(CommonStrings.action_search),
+                if (!selectImmediately) Text(stringResource(hint), Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                TextField(value = query, onValueChange = { query = it }, label = stringResource(if (selectImmediately) R.string.assistant_search_chats else CommonStrings.action_search),
                     singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             }
             if (filtered.isEmpty()) item { Text(stringResource(R.string.screen_assistant_settings_no_matches), Modifier.padding(16.dp)) }
@@ -739,11 +740,12 @@ internal fun AssistantRoomPicker(
                         Avatar(AvatarData(room.roomId.value, room.settingsName(), room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl,
                             AvatarSize.RoomSelectRoomListItem), AvatarType.User)
                     },
-                    trailingContent = ListItemContent.Custom { androidx.compose.material3.RadioButton(
+                    supportingContent = if (selectImmediately) ({ Text(stringResource(R.string.assistant_encrypted_dm)) }) else null,
+                    trailingContent = if (selectImmediately) null else ListItemContent.Custom { androidx.compose.material3.RadioButton(
                         selected = isSelected, onClick = null,
                         colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = ElementTheme.colors.iconAccentPrimary),
                     ) },
-                    onClick = { selectedId = room.roomId.value },
+                    onClick = { if (selectImmediately) onSelect(room) else selectedId = room.roomId.value },
                 ) { Text(room.settingsName()) }
             }
         }
