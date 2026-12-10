@@ -11,7 +11,16 @@ import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.camera.view.video.AudioConfig
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,10 +38,12 @@ internal class FrontVideoCapture(private val context: Context) {
     var camera by mutableStateOf<LifecycleCameraController?>(null)
         private set
     private var recording: Recording? = null
+    private var onStartFailure: (() -> Unit)? = null
     private var onBound: (() -> Unit)? = null
     private var discard = false
-    private var finished = false
-    private var quickSend = false
+    private var completion = VideoCaptureCompletion()
+    var ready by mutableStateOf(false)
+        private set
 
     @SuppressLint("MissingPermission")
     fun start(onClip: (File, Long, Boolean) -> Unit, onFailure: () -> Unit) {
@@ -41,10 +52,11 @@ internal class FrontVideoCapture(private val context: Context) {
         val executor = ContextCompat.getMainExecutor(context)
         controller.cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
         controller.setEnabledUseCases(CameraController.VIDEO_CAPTURE)
-        finished = false
-        quickSend = false
+        completion = VideoCaptureCompletion()
+        ready = false
         discard = false
         camera = controller
+        onStartFailure = onFailure
         onBound = { controller.initializationFuture.addListener({
             if (camera !== controller) return@addListener
             var temp: File? = null
@@ -58,16 +70,21 @@ internal class FrontVideoCapture(private val context: Context) {
                     AudioConfig.create(true),
                     executor,
                 ) { event ->
+                    if (event is VideoRecordEvent.Status && camera === controller && event.recordingStats.numBytesRecorded > 0) {
+                        ready = true
+                    }
                     if (event is VideoRecordEvent.Finalize) {
                         val current = camera === controller
-                        val usable = !event.hasError() || event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
+                        val usable = !event.hasError() || event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED ||
+                            (event.error == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE && event.recordingStats.recordedDurationNanos > 0)
                         val keep = current && !discard && usable && file.length() > 0
                         if (current) {
+                            onStartFailure = null
                             recording = null
                             camera = null
                         }
                         controller.unbind()
-                        if (keep) onClip(file, event.recordingStats.recordedDurationNanos / 1_000_000L, quickSend)
+                        if (keep) onClip(file, event.recordingStats.recordedDurationNanos / 1_000_000L, completion.send)
                         else {
                             file.delete()
                             if (current && !discard) onFailure()
@@ -76,11 +93,16 @@ internal class FrontVideoCapture(private val context: Context) {
                 }
             } catch (_: Exception) {
                 temp?.delete()
+                onStartFailure = null
                 camera = null
                 controller.unbind()
                 onFailure()
             }
         }, executor) }
+    }
+
+    fun detach(controller: LifecycleCameraController) {
+        if (camera === controller && !completion.requested) stop(cancel = true)
     }
 
     fun bind(owner: androidx.lifecycle.LifecycleOwner) {
@@ -92,15 +114,30 @@ internal class FrontVideoCapture(private val context: Context) {
     fun stop(cancel: Boolean = false, send: Boolean = false) {
         val controller = camera ?: return
         discard = discard || cancel
-        if (finished) return
-        finished = true
-        quickSend = send && !cancel
+        if (!completion.request(send && !cancel)) return
         val clip = recording
         if (clip == null) {
             onBound = null
             camera = null
             controller.unbind()
+            if (!cancel) onStartFailure?.invoke()
+            onStartFailure = null
         } else clip.stop()
+    }
+}
+
+// A send pressed while CameraX is finalizing upgrades the pending pause without stopping twice.
+internal class VideoCaptureCompletion {
+    var requested = false
+        private set
+    var send = false
+        private set
+
+    fun request(sendAfterSave: Boolean): Boolean {
+        send = send || sendAfterSave
+        if (requested) return false
+        requested = true
+        return true
     }
 }
 
@@ -108,13 +145,24 @@ internal class FrontVideoCapture(private val context: Context) {
 internal fun FrontVideoPreview(state: FrontVideoCapture) {
     val camera = state.camera ?: return
     val owner = LocalLifecycleOwner.current
-    AndroidView(
-        factory = { context -> PreviewView(context).also { it.controller = camera } },
-        update = { it.controller = camera },
-        modifier = Modifier.fillMaxWidth().height(144.dp),
-    )
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { context ->
+                PreviewView(context).apply {
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    scaleType = PreviewView.ScaleType.FIT_CENTER
+                    controller = camera
+                }
+            },
+            update = { it.controller = camera },
+            modifier = Modifier.height(if (landscape) 124.dp else 208.dp)
+                .aspectRatio(if (landscape) 16f / 9f else 9f / 16f)
+                .clip(RoundedCornerShape(12.dp)).background(Color.Black),
+        )
+    }
     DisposableEffect(camera, owner) {
         state.bind(owner)
-        onDispose { state.stop(cancel = true) }
+        onDispose { state.detach(camera) }
     }
 }

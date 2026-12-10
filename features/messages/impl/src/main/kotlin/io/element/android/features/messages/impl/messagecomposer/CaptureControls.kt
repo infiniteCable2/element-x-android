@@ -99,7 +99,7 @@ internal fun CaptureControls(
                 file.delete()
                 if (quick) send()
             })
-        }, onFailure = ::error)
+        }, onFailure = { Toast.makeText(context, R.string.error_capture_video, Toast.LENGTH_SHORT).show() })
     }
     val videoPermissions = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     val grantVideo = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -174,7 +174,7 @@ internal fun CaptureControls(
             val canChoose by rememberUpdatedState(idle && !state.captureBusy && !dictation.finishing)
             IconButton(
                 onClick = ::tap,
-                enabled = !state.captureBusy && voice !is VoiceMessageState.Preview && !dictation.finishing,
+                enabled = !state.captureBusy && voice !is VoiceMessageState.Preview && !dictation.finishing && (video.camera == null || video.ready),
                 modifier = Modifier.size(40.dp)
                     .semantics {
                         if (canChoose) customActions = listOf(CustomAccessibilityAction(label) { menu = true; true })
@@ -264,7 +264,7 @@ internal fun CaptureControls(
                 } else if (voice is VoiceMessageState.Preview) sendVoice()
                 else send()
             },
-            enabled = !state.captureBusy && (canSend || dictation.active || video.camera != null) && voice !is VoiceMessageState.Recording && !dictation.finishing,
+            enabled = !state.captureBusy && (canSend || dictation.active || video.camera != null) && voice !is VoiceMessageState.Recording && !dictation.finishing && (video.camera == null || video.ready),
         ) {
             Icon(imageVector = CompoundIcons.SendSolid(), contentDescription = stringResource(CommonStrings.action_send_message))
         }

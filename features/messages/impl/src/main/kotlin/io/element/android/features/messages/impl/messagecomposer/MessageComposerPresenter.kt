@@ -107,6 +107,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -319,9 +320,12 @@ class MessageComposerPresenter(
                 }
                 is MessageComposerEvent.AddCapture -> {
                     val draft = captureDraft
-                    if (!draft.busy.compareAndSet(false, true)) return
+                    val claimed = draft.busy.compareAndSet(false, true)
                     val text = textEditorState.messageMarkdown(permalinkBuilder)
                     sessionCoroutineScope.launch {
+                        if (!claimed) {
+                            while (!draft.busy.compareAndSet(false, true)) draft.busy.first { !it }
+                        }
                         try {
                             draft.append(text, event.mime, event.durationMs, event.waveform) { event.file.copyTo(it) }
                             if (text.isNotEmpty() && textEditorState.messageMarkdown(permalinkBuilder) == text) textEditorState.reset()

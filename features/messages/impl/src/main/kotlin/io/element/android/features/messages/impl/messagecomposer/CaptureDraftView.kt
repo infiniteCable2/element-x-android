@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.features.messages.impl.messagecomposer
 
+import android.graphics.Bitmap
+import android.media.ThumbnailUtils
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -47,6 +64,11 @@ internal fun CaptureDraftView(state: MessageComposerState) {
                     part.mime?.startsWith("video/") != true -> part.mime.orEmpty()
                     else -> stringResource(R.string.common_capture_video)
                 }
+                if (part.mime?.startsWith("video/") == true) {
+                    DraftVideoThumbnail(state.captureUri(part), onClick = {
+                        if (!state.captureBusy) state.eventSink(MessageComposerEvent.OpenDraftMedia(part.id))
+                    })
+                }
                 Text(
                     text = buildString {
                         append(label)
@@ -64,6 +86,26 @@ internal fun CaptureDraftView(state: MessageComposerState) {
                 }
             }
         }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun DraftVideoThumbnail(uri: Uri?, onClick: () -> Unit) {
+    val frame by produceState<Bitmap?>(null, uri) {
+        val path = uri?.path ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+        }
+    }
+    Box(
+        modifier = Modifier.padding(end = 8.dp).size(width = 64.dp, height = 48.dp)
+            .clip(RoundedCornerShape(6.dp)).background(Color.Black).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        frame?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Fit) }
+        Icon(imageVector = CompoundIcons.PlaySolid(), contentDescription = stringResource(CommonStrings.a11y_play),
+            tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

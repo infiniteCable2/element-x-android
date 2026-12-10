@@ -13,4 +13,5 @@
     <string name="capture_check_delivery">Prüfe, ob die unterbrochene Nachricht im Chat angekommen ist.</string>
     <string name="capture_already_sent">Bereits im Chat</string>
     <string name="capture_still_unsent">Als Entwurf behalten</string>
+    <string name="error_capture_video">Das Video konnte nicht aufgenommen werden. Bitte versuche es erneut.</string>
 </resources>

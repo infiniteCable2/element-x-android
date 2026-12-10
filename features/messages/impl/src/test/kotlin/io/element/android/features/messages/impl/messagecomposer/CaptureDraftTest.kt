@@ -51,6 +51,23 @@ class CaptureDraftTest : RobolectricTest() {
     }
 
     @Test
+    fun `pause then send during finalize stops once and keeps the finished clip`() = runTest {
+        val completion = VideoCaptureCompletion()
+        assertThat(completion.request(false)).isTrue()
+        assertThat(completion.send).isFalse()
+        assertThat(completion.request(true)).isFalse()
+        assertThat(completion.send).isTrue()
+        val draft = open()
+        val finalized = folder.newFile("short-video.mp4").apply { writeText("finalized clip fixture") }
+        draft.append("", "video/mp4", 8_000, null) { finalized.copyTo(it) }
+        finalized.delete()
+        val restored = open().apply { load() }
+        val clip = restored.parts.value.single()
+        assertThat(clip.durationMs).isEqualTo(8_000)
+        assertThat(restored.file(clip).readText()).isEqualTo("finalized clip fixture")
+    }
+
+    @Test
     fun `interrupted sends require reconciliation across process restarts`() = runTest {
         val draft = open()
         draft.append("Question", "video/mp4", 800, null) { it.writeText("clip") }
