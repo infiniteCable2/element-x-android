@@ -13,7 +13,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -166,48 +169,78 @@ internal fun CaptureControls(
                 }
             }
         }
-        IconButton(
-            onClick = ::tap,
-            enabled = !state.captureBusy && voice !is VoiceMessageState.Preview && !dictation.finishing,
-            modifier = Modifier.size(40.dp).pointerInput(key) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                    val single = empty
-                    if (!holdStart()) return@awaitEachGesture
-                    var cancelled = false
-                    try {
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!cancelled && change.position.x < held.position.x - 72.dp.toPx()) {
-                                cancelled = true
-                                holdEnd(true, single)
-                            }
-                            change.consume()
-                            if (!change.pressed) {
-                                if (!cancelled) holdEnd(false, single)
-                                cancelled = true
-                                break
-                            }
-                        } while (true)
-                    } finally {
-                        if (!cancelled) holdEnd(true, single)
-                    }
-                }
-            },
-        ) {
-            val icon = when {
-                !idle -> CompoundIcons.PauseSolid()
-                mode == CaptureMode.Dictation -> CompoundIcons.TextFormatting()
-                mode == CaptureMode.Video -> CompoundIcons.VideoCall()
-                else -> CompoundIcons.MicOnSolid()
-            }
-            Icon(imageVector = icon, contentDescription = stringResource(if (idle) mode.label else CommonStrings.a11y_pause))
-        }
         Box {
-            IconButton(onClick = { menu = true }, enabled = idle, modifier = Modifier.size(24.dp)) {
-                Icon(imageVector = CompoundIcons.ChevronDown(), contentDescription = stringResource(R.string.action_capture_mode))
+            val label = stringResource(R.string.action_capture_mode)
+            val canChoose by rememberUpdatedState(idle && !state.captureBusy && !dictation.finishing)
+            IconButton(
+                onClick = ::tap,
+                enabled = !state.captureBusy && voice !is VoiceMessageState.Preview && !dictation.finishing,
+                modifier = Modifier.size(40.dp)
+                    .semantics {
+                        if (canChoose) customActions = listOf(CustomAccessibilityAction(label) { menu = true; true })
+                    }
+                    .pointerInput(key) {
+                        val swipeDistance = maxOf(18.dp.toPx(), viewConfiguration.touchSlop)
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (!canChoose) return@awaitEachGesture
+                            val single = empty
+                            val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.singleOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                                    val delta = change.position - down.position
+                                    if (event.changes.size > 1 || change.isConsumed) {
+                                        change.consume()
+                                        return@withTimeoutOrNull true
+                                    }
+                                    if (-delta.y >= swipeDistance && -delta.y > abs(delta.x)) {
+                                        change.consume()
+                                        menu = true
+                                        return@withTimeoutOrNull true
+                                    }
+                                    if (abs(delta.x) >= swipeDistance || delta.y >= swipeDistance) {
+                                        change.consume()
+                                        return@withTimeoutOrNull true
+                                    }
+                                    if (!change.pressed) return@withTimeoutOrNull false
+                                }
+                                @Suppress("UNREACHABLE_CODE")
+                                false
+                            }
+                            // The IconButton handles a regular tap. Only swipe or hold takes ownership.
+                            if (early == false) return@awaitEachGesture
+                            val held = early == null && canChoose && holdStart()
+                            var ended = !held
+                            try {
+                                if (currentEvent.changes.none { it.pressed }) return@awaitEachGesture
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ended && (event.changes.size > 1 || change.position.x < down.position.x - 72.dp.toPx())) {
+                                        ended = true
+                                        holdEnd(true, single)
+                                    }
+                                    change.consume()
+                                    if (!change.pressed) {
+                                        if (!ended) holdEnd(false, single)
+                                        ended = true
+                                        break
+                                    }
+                                } while (true)
+                            } finally {
+                                if (!ended) holdEnd(true, single)
+                            }
+                        }
+                    },
+            ) {
+                val icon = when {
+                    !idle -> CompoundIcons.PauseSolid()
+                    mode == CaptureMode.Dictation -> CompoundIcons.TextFormatting()
+                    mode == CaptureMode.Video -> CompoundIcons.VideoCall()
+                    else -> CompoundIcons.MicOnSolid()
+                }
+                Icon(imageVector = icon, contentDescription = stringResource(if (idle) mode.label else CommonStrings.a11y_pause))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 CaptureMode.entries.forEach { item ->
