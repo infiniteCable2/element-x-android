@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.messages.impl.speech.TranscriptBubble
 import io.element.android.features.messages.impl.timeline.LocalTimelineEventRendererConfig
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
@@ -211,11 +212,13 @@ fun TimelineItemEventContentView(
                     )
                 }
                 is TimelineItemAudioContent -> {
-                    TimelineItemAudioView(
-                        content = content,
-                        onContentLayoutChange = calculatedOnContentLayoutChange,
-                        contentValidationValue = overallValidationState,
-                    )
+                    TranscriptBubble(content, overallValidationState.isValid(), calculatedOnContentLayoutChange) {
+                        TimelineItemAudioView(
+                            content = content,
+                            onContentLayoutChange = calculatedOnContentLayoutChange,
+                            contentValidationValue = overallValidationState,
+                        )
+                    }
                 }
                 is TimelineItemLegacyCallInviteContent -> TimelineItemLegacyCallInviteView()
                 is TimelineItemStateContent -> TimelineItemStateView(
@@ -227,12 +230,14 @@ fun TimelineItemEventContentView(
                 )
                 is TimelineItemVoiceContent -> {
                     val presenter: Presenter<VoiceMessageState> = presenterFactories.rememberPresenter(content)
-                    TimelineItemVoiceView(
-                        state = presenter.present(),
-                        content = content,
-                        onContentLayoutChange = calculatedOnContentLayoutChange,
-                        contentValidationValue = overallValidationState,
-                    )
+                    TranscriptBubble(content, overallValidationState.isValid(), calculatedOnContentLayoutChange) {
+                        TimelineItemVoiceView(
+                            state = presenter.present(),
+                            content = content,
+                            onContentLayoutChange = calculatedOnContentLayoutChange,
+                            contentValidationValue = overallValidationState,
+                        )
+                    }
                 }
                 is TimelineItemRtcNotificationContent -> error("This shouldn't be rendered as the content of a bubble")
             }

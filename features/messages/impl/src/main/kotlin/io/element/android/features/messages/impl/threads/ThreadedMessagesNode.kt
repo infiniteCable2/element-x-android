@@ -43,6 +43,8 @@ import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelinePresenter
 import io.element.android.features.messages.impl.timeline.TimelineSelectionOwner
 import io.element.android.features.messages.impl.timeline.components.customreaction.CustomReactionBottomSheet
+import io.element.android.features.messages.impl.speech.AudioTranscriptService
+import io.element.android.features.messages.impl.speech.LocalAudioTranscriptService
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.di.TimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
@@ -92,6 +94,7 @@ class ThreadedMessagesNode(
     private val timelinePresenterFactory: TimelinePresenter.Factory,
     private val presenterFactory: MessagesPresenter.Factory,
     private val actionListPresenterFactory: ActionListPresenter.Factory,
+    private val audioTranscriptService: AudioTranscriptService,
     private val timelineItemPresenterFactories: TimelineItemPresenterFactories,
     private val permalinkParser: PermalinkParser,
     private val appNavigationStateService: AppNavigationStateService,
@@ -287,6 +290,7 @@ class ThreadedMessagesNode(
         val isDark = ElementTheme.isLightTheme.not()
         val canUseOverlay = !isTalkbackActive() && !hasExternalKeyboard()
         CompositionLocalProvider(
+            LocalAudioTranscriptService provides audioTranscriptService,
             LocalTimelineItemPresenterFactories provides timelineItemPresenterFactories,
         ) {
             // Only display the actual UI and lifecycle logic if the presenter is loaded

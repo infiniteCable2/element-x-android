@@ -1,0 +1,17 @@
+<resources>
+    <string name="action_show_transcript">Transkript anzeigen</string>
+    <string name="action_collapse_transcript">Transkript einklappen</string>
+    <string name="common_transcribing">Wird transkribiert …</string>
+    <string name="error_local_transcript">Lokale Transkription nicht verfügbar.</string>
+    <string name="common_capture_voice">Sprachnachricht</string>
+    <string name="common_capture_video">Videonachricht</string>
+    <string name="common_capture_dictation">Diktat</string>
+    <string name="action_capture_mode">Aufnahmemodus wählen</string>
+    <string name="error_capture_draft">Entwurf konnte nicht verarbeitet werden. Prüfe vor erneutem Senden den Verlauf.</string>
+    <string name="error_capture_gateway">Der Assistent hat den Empfang einer gemeinsamen Nachricht noch nicht bestätigt. Dein Entwurf ist gespeichert.</string>
+    <string name="common_capture_draft">Entwurf</string>
+    <string name="action_attach_to_draft">Dateien zum Entwurf hinzufügen</string>
+    <string name="capture_check_delivery">Prüfe, ob die unterbrochene Nachricht im Chat angekommen ist.</string>
+    <string name="capture_already_sent">Bereits im Chat</string>
+    <string name="capture_still_unsent">Als Entwurf behalten</string>
+</resources>

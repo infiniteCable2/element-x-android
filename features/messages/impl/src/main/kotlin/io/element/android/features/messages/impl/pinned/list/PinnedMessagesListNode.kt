@@ -22,6 +22,8 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.features.messages.impl.actionlist.ActionListPresenter
+import io.element.android.features.messages.impl.speech.AudioTranscriptService
+import io.element.android.features.messages.impl.speech.LocalAudioTranscriptService
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.di.TimelineItemPresenterFactories
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
@@ -49,6 +51,7 @@ class PinnedMessagesListNode(
     @Assisted plugins: List<Plugin>,
     presenterFactory: PinnedMessagesListPresenter.Factory,
     actionListPresenterFactory: ActionListPresenter.Factory,
+    private val audioTranscriptService: AudioTranscriptService,
     private val timelineItemPresenterFactories: TimelineItemPresenterFactories,
     private val permalinkParser: PermalinkParser,
     private val emojiPickerRenderer: EmojiPickerRenderer,
@@ -112,6 +115,7 @@ class PinnedMessagesListNode(
     override fun View(modifier: Modifier) {
         val canUseOverlay = !isTalkbackActive() && !hasExternalKeyboard()
         CompositionLocalProvider(
+            LocalAudioTranscriptService provides audioTranscriptService,
             LocalTimelineItemPresenterFactories provides timelineItemPresenterFactories,
         ) {
             val context = LocalContext.current
