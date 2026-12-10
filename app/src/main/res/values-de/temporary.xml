@@ -321,4 +321,7 @@
     <string name="assistant_phone_enabled">Zugriff auf dieses Telefon erlauben</string>
     <string name="assistant_apps_devices">Apps und Gerätefunktionen</string>
     <string name="assistant_locked_pair_hint">Kopple dieses Telefon unter „Telefon und Netzwerk“, um Gespräche am Sperrbildschirm zu starten.</string>
+    <string name="assistant_review_targets">Bisherige Einrichtung prüfen</string>
+    <string name="assistant_review_targets_detail">Telefon oder Gateway waren einem anderen Chat zugeordnet. Wähle den Assistenten, dessen Funktionen du verwenden möchtest.</string>
+    <string name="assistant_for_target">Für %1$s</string>
 </resources>

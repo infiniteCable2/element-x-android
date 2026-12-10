@@ -62,6 +62,44 @@ class AssistantDirectoryTest : RobolectricTest() {
     }
 
     @Test
+    fun `adding another chat preserves the migrated primary and hiding the tab preserves both chats`() = runTest {
+        val prefs = io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore()
+        val directory = AssistantDirectory(FakePreferenceDataStoreFactory(), FakeSessionObserver(), prefs)
+        val account = chat.sessionId
+        assertThat(directory.navigation(account).first().visible).isFalse()
+        directory.register(first)
+        directory.register(second)
+        directory.setVisible(account, false)
+        val hidden = directory.navigation(account).first()
+        assertThat(hidden.visible).isFalse()
+        assertThat(hidden.main).isEqualTo(first.chat)
+        assertThat(hidden.chats.keys).containsExactly(first.chat.roomId, second.chat.roomId)
+        directory.setVisible(account, true)
+        val dm = io.element.android.libraries.matrix.test.room.aRoomSummary(
+            roomId = chat.roomId, isDirect = true, isEncrypted = true, joinedMembersCount = 2L,
+        )
+        assertThat(hidden.contains(dm)).isFalse()
+        assertThat(directory.navigation(account).first().contains(dm)).isTrue()
+        assertThat(directory.navigation(account).first().contains(dm.copy(info = dm.info.copy(isDirect = false)))).isFalse()
+    }
+
+    @Test
+    fun `switch moves the personal target and drops the former phone and speech grants`() = runTest {
+        val prefs = io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore()
+        val directory = AssistantDirectory(FakePreferenceDataStoreFactory(), FakeSessionObserver(), prefs)
+        directory.register(first)
+        directory.selectMain(first)
+        prefs.setAssistantChatEnabled(first.chat, true)
+        prefs.setAndroidAssistantDirectVoice(first.chat, true)
+        directory.register(second)
+        directory.selectMain(second)
+        assertThat(directory.navigation(chat.sessionId).first().main).isEqualTo(second.chat)
+        assertThat(directory.operator(chat.sessionId).first()).isEqualTo(second.chat)
+        assertThat(prefs.getAssistantChatFlow().first()).isNull()
+        assertThat(prefs.getAndroidAssistantChatFlow().first()?.voiceEnabled).isFalse()
+    }
+
+    @Test
     fun `discovery hints do not authorize a different room or nonce`() {
         val response = """{"v":1,"kind":"response","room_id":"!dm:example.org","request_id":"n","assistant":true,"agent_id":"first"}"""
         assertThat(AssistantCapabilityEvent.isResponse(response, chat.roomId, "n")).isTrue()

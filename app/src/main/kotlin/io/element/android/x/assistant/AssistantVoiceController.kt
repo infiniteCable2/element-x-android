@@ -189,12 +189,9 @@ class AssistantVoiceController(
     internal suspend fun loadDotAvatar(chat: AssistantChat): Bitmap? = withTimeoutOrNull(8.seconds) {
         if (!canShowDot(chat)) return@withTimeoutOrNull null
         val client = clients.getOrRestore(chat.sessionId).getOrNull() ?: return@withTimeoutOrNull null
-        val peer = client.verifiedAssistantPeer(chat.sessionId, chat.roomId)
-            ?.takeIf { it.value == chat.confirmedAssistantUserId } ?: return@withTimeoutOrNull null
-        val room = client.getJoinedRoom(chat.roomId) ?: return@withTimeoutOrNull null
-        val url = room.use {
-            it.getDirectRoomMember()?.takeIf { member -> member.userId == peer && member.membership == RoomMembershipState.JOIN }?.avatarUrl
-        }?.takeIf { it.startsWith("mxc://") } ?: return@withTimeoutOrNull null
+        val peer = client.verifiedAssistantMember(chat.sessionId, chat.roomId)
+            ?.takeIf { it.userId.value == chat.confirmedAssistantUserId } ?: return@withTimeoutOrNull null
+        val url = peer.avatarUrl?.takeIf { it.startsWith("mxc://") } ?: return@withTimeoutOrNull null
         val bytes = client.matrixMediaLoader.loadMediaThumbnail(MediaSource(url), 128, 128).getOrNull()
             ?.takeIf { it.size <= 512_000 } ?: return@withTimeoutOrNull null
         withContext(Dispatchers.Default) {
@@ -268,14 +265,8 @@ class AssistantVoiceController(
 
         val peer = withTimeoutOrNull(20.seconds) {
             val client = clients.getOrRestore(target.sessionId).getOrNull() ?: return@withTimeoutOrNull null
-            val verified = client.verifiedAssistantPeer(target.sessionId, target.roomId)
-                ?.takeIf { it.value == target.confirmedAssistantUserId } ?: return@withTimeoutOrNull null
-            val room = client.getJoinedRoom(target.roomId) ?: return@withTimeoutOrNull null
-            room.use {
-                val info = it.info()
-                if (!info.isDirect || info.isEncrypted != true || info.joinedMembersCount != 2L) return@use null
-                it.getDirectRoomMember()?.takeIf { member -> member.membership == RoomMembershipState.JOIN && member.userId == verified }
-            }
+            client.verifiedAssistantMember(target.sessionId, target.roomId)
+                ?.takeIf { it.userId.value == target.confirmedAssistantUserId }
         } ?: return update(attemptId, AssistantVoicePhase.DirectChatRequired)
         val call = withTimeoutOrNull(15.seconds) { controllers.getOrBuild(target.sessionId) } ?: return update(attemptId, AssistantVoicePhase.Failed)
         val rechecked = resolver.resolve()

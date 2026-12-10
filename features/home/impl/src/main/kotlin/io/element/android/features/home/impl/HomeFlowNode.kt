@@ -220,7 +220,7 @@ class HomeFlowNode(
                 loadingJoinedRoomJob.value = AsyncData.Loading(job)
             }
 
-            AssistantRoomAttention(matrixClient.sessionId) {
+            AssistantRoomAttention(matrixClient) {
             HomeView(
                 homeState = state,
                 attentionBanner = { AssistantInboxShortcut(matrixClient) },

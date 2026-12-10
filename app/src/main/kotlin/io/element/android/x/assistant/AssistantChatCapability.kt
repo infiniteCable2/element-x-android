@@ -19,6 +19,10 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFactory
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
+import io.element.android.libraries.matrix.api.exception.isNetworkError
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
+import io.element.android.libraries.matrix.api.room.RoomInfo
+import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.sessionstorage.api.SessionStore
@@ -113,17 +117,29 @@ class AssistantChatCapability(
     }
 }
 
-internal suspend fun MatrixClient.verifiedAssistantPeer(session: SessionId, roomId: RoomId): UserId? {
+internal suspend fun MatrixClient.verifiedAssistantPeer(session: SessionId, roomId: RoomId): UserId? =
+    verifiedAssistantMember(session, roomId)?.userId
+
+internal suspend fun MatrixClient.verifiedAssistantMember(
+    session: SessionId,
+    roomId: RoomId,
+    propagateNetworkFailure: Boolean = false,
+): RoomMember? {
     val room = getRoom(roomId) ?: return null
     return room.use {
-        fun isAllowed(info: io.element.android.libraries.matrix.api.room.RoomInfo) =
-            info.currentUserMembership == io.element.android.libraries.matrix.api.room.CurrentUserMembership.JOINED && info.isDirect && info.isEncrypted == true && info.joinedMembersCount == 2L
+        fun isAllowed(info: RoomInfo) =
+            info.currentUserMembership == CurrentUserMembership.JOINED && info.isDirect &&
+                info.isEncrypted == true && info.joinedMembersCount == 2L
         if (!isAllowed(it.info())) return@use null
         val peer = it.getDirectRoomMember()?.takeIf { member -> member.userId != session && member.membership == RoomMembershipState.JOIN }
             ?: return@use null
-        if (encryptionService.getUserIdentity(peer.userId, fallbackToServer = true).getOrNull() != IdentityState.Verified) return@use null
+        val identity = encryptionService.getUserIdentity(peer.userId, fallbackToServer = true).getOrElse { error ->
+            if (propagateNetworkFailure && (error is java.io.IOException || error.isNetworkError())) throw error
+            return@use null
+        }
+        if (identity != IdentityState.Verified) return@use null
         val latest = it.getDirectRoomMember()
-        peer.userId.takeIf { id -> latest?.userId == id && latest.membership == RoomMembershipState.JOIN && isAllowed(it.info()) }
+        latest?.takeIf { member -> member.userId == peer.userId && member.membership == RoomMembershipState.JOIN && isAllowed(it.info()) }
     }
 }
 

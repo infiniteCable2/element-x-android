@@ -251,6 +251,7 @@ private fun AppSettingsSection(
         if (assistantVisible != null && onAssistantVisibleChange != null) {
             io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch(
                 title = stringResource(R.string.screen_assistant_tab_visibility),
+                iconResourceId = io.element.android.libraries.designsystem.R.drawable.ic_assistant,
                 subtitle = stringResource(R.string.screen_assistant_tab_visibility_detail),
                 isChecked = assistantVisible,
                 onCheckedChange = onAssistantVisibleChange,

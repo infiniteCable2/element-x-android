@@ -47,26 +47,10 @@ class AssistantNodePeerResolver(
             if (propagateNetworkFailure && (it is IOException || it.isNetworkError())) throw it
             return null
         }
-        val room = client.getJoinedRoom(target.roomId) ?: return null
-        return room.use {
-            val info = it.info()
-            if (!info.isDirect || info.isEncrypted != true || info.joinedMembersCount != 2L) return@use null
-            val peer = it.getDirectRoomMember()?.takeIf { member -> member.userId != target.sessionId && member.membership == RoomMembershipState.JOIN }
-                ?: return@use null
-            if (peer.userId.value != primary.confirmedAssistantUserId) return@use null
-            val identity = client.encryptionService.getUserIdentity(peer.userId, fallbackToServer = true).getOrElse {
-                if (propagateNetworkFailure && (it is IOException || it.isNetworkError())) throw it
-                return@use null
-            }
-            if (identity != IdentityState.Verified) return@use null
-            val latestPeer = it.getDirectRoomMember() ?: return@use null
-            if (latestPeer.userId != peer.userId || latestPeer.membership != RoomMembershipState.JOIN) return@use null
-            val selected = (resolver.resolveNode() as? AssistantChatState.Ready)?.chat ?: return@use null
-            val latest = it.info()
-            if (!latest.isDirect || latest.isEncrypted != true || latest.joinedMembersCount != 2L) return@use null
-            if (directory.navigation(target.sessionId).first().main?.hasSameConfirmedAssistantAs(primary) != true) return@use null
-            if (!selected.hasSameTargetAs(target)) return@use null
-            selected to OpenClawNodeBinding(sessionId, roomId, peer.userId.value, deviceId)
-        }
+        val peer = client.verifiedAssistantMember(target.sessionId, target.roomId, propagateNetworkFailure) ?: return null
+        if (peer.userId.value != primary.confirmedAssistantUserId) return null
+        val selected = (resolver.resolveNode() as? AssistantChatState.Ready)?.chat ?: return null
+        if (!selected.hasSameTargetAs(target) || directory.navigation(target.sessionId).first().main?.hasSameConfirmedAssistantAs(primary) != true) return null
+        return selected to OpenClawNodeBinding(sessionId, roomId, peer.userId.value, deviceId)
     }
 }

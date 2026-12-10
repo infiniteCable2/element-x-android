@@ -116,6 +116,13 @@ class AssistantDirectory(
             val existing = rows.mapNotNull { decode(chat.sessionId, it) }
             val collisions = existing.filter { conflicts(it, agent) }.toSet()
             if (collisions != replace) return@edit
+            // Freeze an unambiguous pre-upgrade selection before adding a second conversation.
+            if (mainKey(chat.sessionId) !in prefs && existing.size == 1 && existing.single() !in collisions) {
+                val legacyVoice = preferences.getAndroidAssistantChatFlow().first()
+                if (legacyVoice?.sessionId != chat.sessionId || legacyVoice.hasSameConfirmedAssistantAs(existing.single().chat)) {
+                    prefs[mainKey(chat.sessionId)] = rows.single { decode(chat.sessionId, it) == existing.single() }
+                }
+            }
             val retainedId = agent.agentId ?: existing.firstOrNull { it.chat.hasSameConfirmedAssistantAs(chat) }?.agentId
             val encoded = JsonArray(listOf(chat.roomId.value, peer, device, retainedId.orEmpty()).map(::JsonPrimitive)).toString()
             prefs[key] = rows.filterTo(mutableSetOf()) { row ->

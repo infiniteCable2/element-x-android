@@ -31,7 +31,7 @@ enum class HomeNavigationBarItem(
         isSelected: Boolean,
     ) = when (this) {
         Chats -> if (isSelected) CompoundIcons.ChatSolid() else CompoundIcons.Chat()
-        Assistants -> ImageVector.vectorResource(if (isSelected) R.drawable.ic_assistant_selected else R.drawable.ic_assistant)
+        Assistants -> ImageVector.vectorResource(if (isSelected) io.element.android.libraries.designsystem.R.drawable.ic_assistant_selected else io.element.android.libraries.designsystem.R.drawable.ic_assistant)
         Spaces -> if (isSelected) CompoundIcons.SpaceSolid() else CompoundIcons.Space()
     }
 

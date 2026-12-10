@@ -68,10 +68,11 @@ class AssistantNodePeerResolverTest {
     )
 
     init {
-        coEvery { client.getJoinedRoom(chat.roomId) } returns room
+        coEvery { client.getRoom(chat.roomId) } returns room
         every { client.encryptionService } returns encryption
         every { room.info() } answers {
             mockk {
+                every { currentUserMembership } returns io.element.android.libraries.matrix.api.room.CurrentUserMembership.JOINED
                 every { isDirect } returns direct
                 every { isEncrypted } returns encrypted
                 every { joinedMembersCount } returns count

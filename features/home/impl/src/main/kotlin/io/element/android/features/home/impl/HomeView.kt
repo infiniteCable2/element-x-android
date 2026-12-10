@@ -275,7 +275,7 @@ private fun HomeScaffold(
                         state.eventSink(HomeEvent.SelectHomeNavigationBarItem(item))
                     }
                 },
-                floatingActionButton = if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants) null else {
+                floatingActionButton = {
                     when (state.currentHomeNavigationBarItem) {
                         HomeNavigationBarItem.Assistants -> Unit
                         HomeNavigationBarItem.Chats -> {
@@ -383,7 +383,7 @@ private fun HomeBottomBar(
     floatingActionButton: (@Composable () -> Unit)?,
 ) {
     HorizontalFloatingToolbar(
-        floatingActionButton = floatingActionButton,
+        floatingActionButton = floatingActionButton.takeUnless { currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants },
         modifier = modifier
             .zIndex(1f),
     ) {

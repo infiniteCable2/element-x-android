@@ -41,17 +41,7 @@ import kotlinx.coroutines.flow.onStart
 val LocalAssistantRoomAttention = staticCompositionLocalOf<Pair<RoomId, Int>?> { null }
 
 @Composable
-fun AssistantRoomAttention(account: SessionId, content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
-    val state by inbox.state.collectAsState()
-    val count = state.items?.count ?: 0
-    val room = state.target?.takeIf { it.account == account && count > 0 }?.room
-    CompositionLocalProvider(LocalAssistantRoomAttention provides room?.let { it to count }, content = content)
-}
-
-@Composable
-fun AssistantInboxShortcut(client: MatrixClient) {
+fun AssistantRoomAttention(client: MatrixClient, content: @Composable () -> Unit) {
     val account = client.sessionId
     val context = LocalContext.current
     val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
@@ -68,6 +58,17 @@ fun AssistantInboxShortcut(client: MatrixClient) {
         }
     }
     val state by inbox.state.collectAsState()
+    val count = state.items?.count ?: 0
+    val room = state.target?.takeIf { it.account == account && count > 0 }?.room
+    CompositionLocalProvider(LocalAssistantRoomAttention provides room?.let { it to count }, content = content)
+}
+
+@Composable
+fun AssistantInboxShortcut(client: MatrixClient) {
+    val account = client.sessionId
+    val context = LocalContext.current
+    val inbox = remember(context) { context.bindings<AssistantConsoleBindings>().assistantInbox() }
+    val state by inbox.state.collectAsState()
     val target = state.target?.takeIf { it.account == account } ?: return
     val items = state.items ?: return
     if (items.count == 0) return
@@ -76,34 +77,39 @@ fun AssistantInboxShortcut(client: MatrixClient) {
         delay((next - System.currentTimeMillis()).coerceAtLeast(0L))
         inbox.discardExpired(target, System.currentTimeMillis())
     }
+    PendingRequestsButton(items.count) {
+        val approval = items.approvals.singleOrNull()?.takeIf { items.count == 1 }
+        if (approval != null) {
+            AssistantConsoleNavigation.review(context, target, approval.ref)
+        } else if (items.count == 1 && items.questions.isNotEmpty()) {
+            AssistantConsoleNavigation.question(context, target, items.questions.single().id)
+        } else {
+            AssistantConsoleNavigation.open(context, account, devices = items.count == 1 && items.pairings.isNotEmpty())
+        }
+    }
+}
+
+@Composable
+fun PendingRequestsButton(count: Int, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = ElementTheme.colors.bgSubtleSecondary,
-        onClick = {
-            val approval = items.approvals.singleOrNull()?.takeIf { items.count == 1 }
-            if (approval != null) {
-                AssistantConsoleNavigation.review(context, target, approval.ref)
-            } else if (items.count == 1 && items.questions.isNotEmpty()) {
-                AssistantConsoleNavigation.question(context, target, items.questions.single().id)
-            } else {
-                AssistantConsoleNavigation.open(context, account, devices = items.count == 1 && items.pairings.isNotEmpty())
-            }
-        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        color = ElementTheme.colors.iconAccentPrimary.copy(alpha = 0.1f),
+        onClick = onClick,
     ) {
-        Text(
-            text = if (items.count == 1) {
-                val approval = items.approvals.singleOrNull()
-                val question = items.questions.singleOrNull()
-                listOfNotNull(approval?.agentId ?: question?.agentId, approval?.title ?: question?.message ?: items.pairings.singleOrNull()?.name)
-                    .joinToString(" · ").ifBlank { stringResource(R.string.screen_assistant_pending_one) }
-            } else {
-                stringResource(R.string.screen_assistant_pending_many, items.count)
-            },
-            modifier = Modifier.padding(16.dp),
-            color = ElementTheme.colors.textPrimary,
-            style = ElementTheme.typography.fontBodyLgMedium,
-            maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(
+                io.element.android.compound.tokens.generated.CompoundIcons.Check(),
+                contentDescription = null, tint = ElementTheme.colors.iconAccentPrimary,
+            )
+            Text(
+                text = stringResource(if (count == 1) R.string.screen_assistant_pending_one else R.string.screen_assistant_pending_many, count),
+                modifier = Modifier.padding(start = 12.dp), color = ElementTheme.colors.textPrimary,
+                style = ElementTheme.typography.fontBodyLgMedium,
+            )
+        }
     }
 }

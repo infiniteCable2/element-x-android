@@ -2,6 +2,12 @@
 package io.element.android.x.assistant
 
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
@@ -81,7 +87,7 @@ class AssistantHomeScreen(
         val primary = navigation?.main
         val visibleAgents = remember(agents, candidates, navigation) {
             val roomsById = candidates.filter { navigation?.contains(it) == true }.associateBy { it.roomId }
-            (agents + listOfNotNull(primary?.let { ConfirmedAgent(it, null) })).distinctBy { it.chat.roomId }.mapNotNull { agent ->
+            (listOfNotNull(primary?.let { ConfirmedAgent(it, null) }) + agents).distinctBy { it.chat.roomId }.mapNotNull { agent ->
                 roomsById[agent.chat.roomId]?.let { room ->
                     AgentRow(agent, room.settingsName(), room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl)
                 }
@@ -104,6 +110,10 @@ class AssistantHomeScreen(
                 .putExtra("page", page).putExtra(AssistantSettingsActivity.OPEN_TOOLS, page == "tools"))
         }
 
+        val previousNode by preferences.getAssistantChatFlow().collectAsState(initial = null)
+        val previousOperator by remember(account) { directory.operator(account) }.collectAsState(initial = null)
+        val needsReview = primary != null && (previousNode?.let { it.sessionId == account && !it.hasSameTargetAs(primary) } == true ||
+            previousOperator?.hasSameConfirmedAssistantAs(primary) == false)
         var conflict by remember(account) { mutableStateOf<Pair<ConfirmedAgent, Set<ConfirmedAgent>>?>(null) }
 
         var picking by rememberSaveable(account.value) { mutableStateOf<AssistantSelection?>(null) }
@@ -149,26 +159,12 @@ class AssistantHomeScreen(
             agents = visibleAgents,
             pending = pending,
             feedback = feedback,
-            open = { agent ->
-                pending = true
-                feedback = null
-                scope.launch {
-                    try {
-                        val peer = runCatchingExceptions { client.verifiedAssistantPeer(account, agent.chat.roomId) }.getOrNull()
-                        if (peer != null && peer.value == agent.chat.confirmedAssistantUserId) {
-                            openChat(agent.chat.roomId)
-                        } else {
-                            feedback = R.string.screen_assistant_chat_unconfirmed
-                        }
-                    } finally {
-                        pending = false
-                    }
-                }
-            },
+            open = { agent -> openChat(agent.chat.roomId) },
             settings = ::settings,
             main = primary,
             select = { mode -> picking = mode },
             ready = navigation != null,
+            review = if (needsReview) ({ picking = AssistantSelection.Primary }) else null,
         )
         conflict?.let { proposed ->
             val oldRooms = proposed.second.joinToString { old ->
@@ -219,6 +215,7 @@ internal fun AssistantHomeList(
     main: AssistantChat?,
     select: (AssistantSelection) -> Unit,
     ready: Boolean = true,
+    review: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val primary = agents.firstOrNull { main != null && it.agent.chat.hasSameConfirmedAssistantAs(main) }
@@ -226,10 +223,23 @@ internal fun AssistantHomeList(
     LazyColumn(state = list, contentPadding = PaddingValues(bottom = 104.dp)) {
         if (main == null && ready) {
             item {
-                SectionTitle(R.string.assistant_primary_empty)
-                Text(stringResource(R.string.assistant_primary_hint), Modifier.padding(horizontal = 16.dp))
-                Button(text = stringResource(R.string.assistant_primary_setup),
-                    modifier = Modifier.fillMaxWidth().padding(16.dp), enabled = !pending, onClick = { select(AssistantSelection.Primary) })
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(76.dp).background(ElementTheme.colors.iconAccentPrimary.copy(alpha = 0.1f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.ui.res.painterResource(io.element.android.libraries.designsystem.R.drawable.ic_assistant_selected),
+                            contentDescription = null, modifier = Modifier.size(36.dp), tint = ElementTheme.colors.iconAccentPrimary,
+                        )
+                    }
+                    Text(stringResource(R.string.assistant_primary_empty), Modifier.padding(top = 20.dp),
+                        style = ElementTheme.typography.fontHeadingSmMedium, textAlign = TextAlign.Center)
+                    Text(stringResource(R.string.assistant_primary_hint), Modifier.padding(vertical = 12.dp), textAlign = TextAlign.Center)
+                    Button(text = stringResource(R.string.assistant_primary_setup), modifier = Modifier.fillMaxWidth(),
+                        enabled = !pending, onClick = { select(AssistantSelection.Primary) })
+                }
             }
         }
         if (main != null) {
@@ -259,6 +269,9 @@ internal fun AssistantHomeList(
         }
         if (pending || feedback != null) item {
             Text(stringResource(feedback ?: R.string.screen_assistant_checking_chat), Modifier.padding(16.dp))
+        }
+        if (review != null) item {
+            SettingsItem(R.string.assistant_review_targets, stringResource(R.string.assistant_review_targets_detail), onClick = review)
         }
         if (primary != null) {
             item { SettingsItem(R.string.screen_assistant_settings_voice, leading = CompoundIcons.MicOn()) { settings("voice") } }
