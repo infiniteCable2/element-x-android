@@ -9,7 +9,12 @@
 package io.element.android.features.preferences.impl.root
 
 import android.app.Activity
-import android.content.Intent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import io.element.android.libraries.preferences.api.store.AssistantNavigation
+import kotlinx.coroutines.launch
 import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
@@ -34,6 +39,7 @@ class PreferencesRootNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val presenter: PreferencesRootPresenter,
+    private val assistants: AssistantNavigation,
     private val emojiPickerRenderer: EmojiPickerRenderer,
 ) : Node(buildContext, plugins = plugins) {
     interface Callback : PreferencesAccountCallback, Plugin {
@@ -69,13 +75,9 @@ class PreferencesRootNode(
         val state = presenter.present()
         val activity = requireNotNull(LocalActivity.current)
         val isDark = ElementTheme.isLightTheme.not()
-        fun openAssistantSettings(network: Boolean) {
-            activity.startActivity(
-                Intent().setClassName(activity.packageName, "io.element.android.x.assistant.AssistantSettingsActivity")
-                    .putExtra("sessionId", state.myUser.userId.value)
-                    .putExtra("networkSettings", network)
-            )
-        }
+        val account = state.myUser.userId
+        val navigation by remember(account) { assistants.navigation(account) }.collectAsState(initial = null)
+        val scope = rememberCoroutineScope()
 
         PreferencesRootView(
             state = state,
@@ -88,12 +90,8 @@ class PreferencesRootNode(
             onOpenAbout = callback::navigateToAbout,
             onOpenDeveloperSettings = callback::navigateToDeveloperSettings,
             onOpenMediaSettings = callback::navigateToMediaSettings,
-            onOpenAssistantSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                { openAssistantSettings(network = false) }
-            } else null,
-            onOpenNetworkSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                { openAssistantSettings(network = true) }
-            } else null,
+            assistantVisible = navigation?.visible,
+            onAssistantVisibleChange = { show -> scope.launch { assistants.setVisible(account, show) } },
             onOpenLocationSettings = callback::navigateToLocationSettings,
             onOpenLabs = callback::navigateToLabs,
             onOpenLockScreenSettings = callback::navigateToLockScreenSettings,

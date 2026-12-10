@@ -2,12 +2,16 @@
 package io.element.android.x.assistant
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,7 +32,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
-import io.element.android.features.assistant.impl.AssistantConsoleNavigation
+import io.element.android.libraries.designsystem.theme.components.Button
 import io.element.android.features.assistant.impl.AssistantHomeContent
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.designsystem.components.avatar.Avatar
@@ -72,9 +77,11 @@ class AssistantHomeScreen(
                     it.info.isEncrypted == true && it.info.joinedMembersCount == 2L
             }
         }
-        val visibleAgents = remember(agents, candidates) {
-            val roomsById = candidates.associateBy { it.roomId }
-            agents.mapNotNull { agent ->
+        val navigation by remember(account) { directory.navigation(account) }.collectAsState(initial = null)
+        val primary = navigation?.main
+        val visibleAgents = remember(agents, candidates, navigation) {
+            val roomsById = candidates.filter { navigation?.contains(it) == true }.associateBy { it.roomId }
+            (agents + listOfNotNull(primary?.let { ConfirmedAgent(it, null) })).distinctBy { it.chat.roomId }.mapNotNull { agent ->
                 roomsById[agent.chat.roomId]?.let { room ->
                     AgentRow(agent, room.settingsName(), room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl)
                 }
@@ -89,11 +96,19 @@ class AssistantHomeScreen(
         }
 
         fun settings(page: String) {
+            if (page == "gateway") {
+                io.element.android.features.assistant.impl.AssistantConsoleNavigation.open(context, account, devices = true)
+                return
+            }
             context.startActivity(Intent(context, AssistantSettingsActivity::class.java).putExtra("sessionId", account.value)
                 .putExtra("page", page).putExtra(AssistantSettingsActivity.OPEN_TOOLS, page == "tools"))
         }
 
         var conflict by remember(account) { mutableStateOf<Pair<ConfirmedAgent, Set<ConfirmedAgent>>?>(null) }
+
+        var picking by rememberSaveable(account.value) { mutableStateOf<AssistantSelection?>(null) }
+        var purpose by rememberSaveable(account.value) { mutableStateOf(AssistantSelection.Primary) }
+        var selected by remember(account) { mutableStateOf<io.element.android.libraries.matrix.api.roomlist.RoomSummary?>(null) }
 
         fun choose(room: RoomId, replacement: Pair<ConfirmedAgent, Set<ConfirmedAgent>>? = null) {
             if (pending) return
@@ -104,8 +119,11 @@ class AssistantHomeScreen(
                     val agent = capabilities.identify(AssistantChat(account, room))
                     when {
                         agent == null -> feedback = R.string.screen_assistant_chat_unconfirmed
-                        agent.agentId == null && agents.none { it.chat.hasSameConfirmedAssistantAs(agent.chat) } -> feedback = R.string.assistant_home_no_agent
+                        purpose == AssistantSelection.Additional && agent.agentId == null && agents.none { it.chat.hasSameConfirmedAssistantAs(agent.chat) } -> feedback = R.string.assistant_home_no_agent
                         replacement != null && replacement.first != agent -> feedback = R.string.assistant_home_conflict
+                        purpose == AssistantSelection.Additional && primary != null && agents.any {
+                            it.chat.hasSameConfirmedAssistantAs(primary) && AssistantDirectory.conflicts(it, agent)
+                        } -> feedback = R.string.assistant_home_conflict
                         !directory.register(agent, replacement?.second.orEmpty()) -> {
                             val collisions = agents.filter { AssistantDirectory.conflicts(it, agent) }.toSet()
                             if (collisions.isEmpty() || replacement != null) {
@@ -114,7 +132,10 @@ class AssistantHomeScreen(
                                 conflict = agent to collisions
                             }
                         }
-                        else -> openChat(room)
+                        else -> {
+                            if (purpose == AssistantSelection.Primary) directory.selectMain(agent)
+                            else openChat(room)
+                        }
                     }
                 } catch (_: IOException) {
                     feedback = R.string.screen_assistant_chat_unconfirmed
@@ -145,7 +166,9 @@ class AssistantHomeScreen(
                 }
             },
             settings = ::settings,
-            inbox = { AssistantConsoleNavigation.open(context, account) },
+            main = primary,
+            select = { mode -> picking = mode },
+            ready = navigation != null,
         )
         conflict?.let { proposed ->
             val oldRooms = proposed.second.joinToString { old ->
@@ -165,63 +188,108 @@ class AssistantHomeScreen(
                 dismissButton = { TextButton(text = stringResource(CommonStrings.action_cancel), onClick = { conflict = null }) },
             )
         }
-        if (connect) {
-            AssistantRoomPicker(R.string.assistant_home_connect, candidates, null, dismiss) { room ->
-            dismiss()
-            choose(room.roomId)
+        if (picking != null || connect) {
+            val mode = picking ?: AssistantSelection.Additional
+            val close = { picking = null; dismiss() }
+            AssistantRoomPicker(
+                if (mode == AssistantSelection.Primary) R.string.assistant_primary_setup else R.string.assistant_add_chat,
+                candidates,
+                null,
+                close,
+            ) { room ->
+                purpose = mode
+                selected = room
+                close()
+            }
         }
+        selected?.let { room ->
+            AlertDialog(
+                onDismissRequest = { selected = null },
+                title = { Text(stringResource(if (purpose == AssistantSelection.Primary) R.string.assistant_primary_setup else R.string.assistant_add_chat)) },
+                text = { Text(stringResource(
+                    if (primary != null && purpose == AssistantSelection.Primary) R.string.assistant_replace_permissions else R.string.assistant_confirm_room,
+                    room.settingsName(),
+                )) },
+                confirmButton = { TextButton(text = stringResource(R.string.assistant_check_apply), onClick = {
+                    selected = null
+                    choose(room.roomId)
+                }) },
+                dismissButton = { TextButton(text = stringResource(CommonStrings.action_cancel), onClick = { selected = null }) },
+            )
         }
     }
 }
 
-private data class AgentRow(val agent: ConfirmedAgent, val name: String, val avatarUrl: String? = null)
+internal enum class AssistantSelection { Primary, Additional }
+
+internal data class AgentRow(val agent: ConfirmedAgent, val name: String, val avatarUrl: String? = null)
 
 @Composable
-private fun AssistantHomeList(
+internal fun AssistantHomeList(
     list: LazyListState,
     agents: List<AgentRow>,
     pending: Boolean,
     feedback: Int?,
     open: (ConfirmedAgent) -> Unit,
     settings: (String) -> Unit,
-    inbox: () -> Unit,
+    main: AssistantChat?,
+    select: (AssistantSelection) -> Unit,
+    ready: Boolean = true,
 ) {
+    var menu by remember { mutableStateOf(false) }
+    val primary = agents.firstOrNull { main != null && it.agent.chat.hasSameConfirmedAssistantAs(main) }
+    val others = agents.filter { it.agent.chat.roomId != main?.roomId }
     LazyColumn(state = list, contentPadding = PaddingValues(bottom = 104.dp)) {
-        item { SectionTitle(R.string.assistant_home_agents) }
-        items(agents, key = { it.agent.chat.roomId.value }) { (agent, name, url) ->
-            ListItem(
-                leadingContent = ListItemContent.Custom {
-                    Avatar(AvatarData(agent.chat.roomId.value, name, url, AvatarSize.RoomSelectRoomListItem), AvatarType.User)
-                },
-                trailingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.ChevronRight())),
-                supportingContent = agent.agentId?.let { id -> { Text(id) } },
-                enabled = !pending,
-                onClick = { open(agent) },
-            ) { Text(name) }
-        }
-        if (agents.isEmpty()) {
+        if (main == null && ready) {
             item {
-            Text(stringResource(R.string.assistant_home_empty), Modifier.padding(horizontal = 16.dp))
+                SectionTitle(R.string.assistant_primary_empty)
+                Text(stringResource(R.string.assistant_primary_hint), Modifier.padding(horizontal = 16.dp))
+                Button(text = stringResource(R.string.assistant_primary_setup),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp), enabled = !pending, onClick = { select(AssistantSelection.Primary) })
+            }
         }
-        }
-        if (pending || feedback != null) {
+        if (main != null) {
             item {
+                Box {
+                    ListItem(
+                        leadingContent = primary?.let { ListItemContent.Custom {
+                            Avatar(AvatarData(it.agent.chat.roomId.value, it.name, it.avatarUrl, AvatarSize.RoomSelectRoomListItem), AvatarType.User)
+                        } },
+                        supportingContent = { Text(stringResource(R.string.assistant_primary)) },
+                        trailingContent = ListItemContent.Custom {
+                            androidx.compose.material3.IconButton(enabled = !pending, onClick = { menu = true }) {
+                                androidx.compose.material3.Icon(CompoundIcons.OverflowVertical(), stringResource(R.string.assistant_manage))
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    for (mode in AssistantSelection.entries) {
+                                        DropdownMenuItem(text = { Text(stringResource(
+                                            if (mode == AssistantSelection.Primary) R.string.assistant_primary_change else R.string.assistant_add_chat
+                                        )) }, onClick = { menu = false; select(mode) })
+                                    }
+                                }
+                            }
+                        },
+                        onClick = { primary?.let { if (!pending) open(it.agent) } },
+                    ) { Text(primary?.name ?: stringResource(R.string.screen_assistant_chat_unconfirmed)) }
+                }
+            }
+        }
+        if (pending || feedback != null) item {
             Text(stringResource(feedback ?: R.string.screen_assistant_checking_chat), Modifier.padding(16.dp))
         }
+        if (primary != null) {
+            item { SettingsItem(R.string.screen_assistant_settings_voice, leading = CompoundIcons.MicOn()) { settings("voice") } }
+            item { SettingsItem(R.string.assistant_home_phone, leading = CompoundIcons.Mobile()) { settings("tools") } }
+            item { SettingsItem(R.string.assistant_home_gateway, leading = CompoundIcons.Computer()) { settings("gateway") } }
         }
-        item { SectionTitle(R.string.assistant_home_manage) }
-        item { SettingsItem(R.string.screen_assistant_settings_voice, leading = CompoundIcons.MicOn()) { settings("voice") } }
-        item {
-            SettingsItem(R.string.assistant_home_phone, stringResource(R.string.assistant_home_phone_detail), leading = CompoundIcons.Mobile()) {
-                settings("tools")
-            }
+        if (others.isNotEmpty()) item { SectionTitle(R.string.assistant_other_chats) }
+        items(others, key = { it.agent.chat.roomId.value }) { row ->
+            ListItem(
+                leadingContent = ListItemContent.Custom {
+                    Avatar(AvatarData(row.agent.chat.roomId.value, row.name, row.avatarUrl, AvatarSize.RoomSelectRoomListItem), AvatarType.User)
+                },
+                enabled = !pending, onClick = { open(row.agent) },
+            ) { Text(row.name) }
         }
-        item {
-            SettingsItem(R.string.assistant_home_gateway, stringResource(R.string.assistant_home_gateway_detail), leading = CompoundIcons.Computer()) {
-                settings("gateway")
-            }
-        }
-        item { SettingsItem(R.string.assistant_home_inbox, leading = CompoundIcons.Notifications(), onClick = inbox) }
     }
 }
 
@@ -241,5 +309,5 @@ private class AssistantHomePreviewStates : PreviewParameterProvider<List<AgentRo
 @PreviewsDayNight
 @Composable
 private fun AssistantHomePreview(@PreviewParameter(AssistantHomePreviewStates::class) agents: List<AgentRow>) = ElementPreview {
-    AssistantHomeList(rememberLazyListState(), agents, pending = false, feedback = null, open = {}, settings = {}, inbox = {})
+    AssistantHomeList(rememberLazyListState(), agents, pending = false, feedback = null, open = {}, settings = {}, main = agents.firstOrNull()?.agent?.chat, select = {})
 }

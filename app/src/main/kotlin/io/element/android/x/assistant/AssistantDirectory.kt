@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.x.assistant
 
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.preferences.api.store.AppPreferencesStore
+import io.element.android.libraries.preferences.api.store.AssistantNavigation
+import io.element.android.libraries.preferences.api.store.AssistantNavigationState
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.PreferenceDataStoreFactory
 import io.element.android.libraries.sessionstorage.api.observer.SessionListener
 import io.element.android.libraries.sessionstorage.api.observer.SessionObserver
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -26,9 +33,13 @@ internal data class ConfirmedAgent(val chat: AssistantChat, val agentId: String?
 }
 
 /** A local chat directory, independent of voice selection and device authorization. */
-@Inject
+@ContributesBinding(AppScope::class)
 @SingleIn(AppScope::class)
-class AssistantDirectory(factory: PreferenceDataStoreFactory, sessions: SessionObserver) {
+class AssistantDirectory(
+    factory: PreferenceDataStoreFactory,
+    sessions: SessionObserver,
+    private val preferences: AppPreferencesStore,
+) : AssistantNavigation {
     private val store = factory.create("assistant_chat_directory")
 
     init {
@@ -37,6 +48,8 @@ class AssistantDirectory(factory: PreferenceDataStoreFactory, sessions: SessionO
                 store.edit {
                     it.remove(key(SessionId(userId)))
                     it.remove(operatorKey(SessionId(userId)))
+                    it.remove(mainKey(SessionId(userId)))
+                    it.remove(visibleKey(SessionId(userId)))
                 }
             }
         })
@@ -45,6 +58,37 @@ class AssistantDirectory(factory: PreferenceDataStoreFactory, sessions: SessionO
     private fun key(account: SessionId) = stringSetPreferencesKey(account.value)
 
     private fun operatorKey(account: SessionId) = stringPreferencesKey("operator:" + account.value)
+
+    private fun mainKey(account: SessionId) = stringPreferencesKey("primary:" + account.value)
+    private fun visibleKey(account: SessionId) = booleanPreferencesKey("visible:" + account.value)
+
+    override fun navigation(account: SessionId) = combine(store.data, preferences.getAndroidAssistantChatFlow()) { data, voice ->
+        val legacy = voice?.takeIf { it.sessionId == account && it.confirmedAssistantUserId != null && it.confirmedAssistantDeviceId != null }
+        val agents = data[key(account)].orEmpty().mapNotNull { decode(account, it)?.chat }
+        val main = data[mainKey(account)]?.let { decode(account, it)?.chat } ?: legacy ?: agents.singleOrNull()
+        val known = agents + listOfNotNull(main)
+        AssistantNavigationState(data[visibleKey(account)] ?: known.isNotEmpty(), main, known.associateBy { it.roomId })
+    }.distinctUntilChanged()
+
+    override suspend fun setVisible(account: SessionId, visible: Boolean) {
+        store.edit { it[visibleKey(account)] = visible }
+    }
+
+    internal suspend fun selectMain(agent: ConfirmedAgent) {
+        val chat = agent.chat
+        val encoded = JsonArray(listOf(chat.roomId.value, requireNotNull(chat.confirmedAssistantUserId),
+            requireNotNull(chat.confirmedAssistantDeviceId), agent.agentId.orEmpty()).map(::JsonPrimitive)).toString()
+        val previous = navigation(chat.sessionId).first().main
+        val node = preferences.getAssistantChatFlow().first()
+        if (node?.sessionId == chat.sessionId && (!node.hasSameTargetAs(chat) || previous?.hasSameConfirmedAssistantAs(chat) == false)) {
+            preferences.setAssistantChatEnabled(node, false)
+        }
+        store.edit {
+            it[mainKey(chat.sessionId)] = encoded
+            it[operatorKey(chat.sessionId)] = encoded
+        }
+        preferences.setAndroidAssistantChat(chat)
+    }
 
     internal fun operator(account: SessionId) = store.data.map { prefs -> prefs[operatorKey(account)]?.let { decode(account, it)?.chat } }
 

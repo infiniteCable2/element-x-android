@@ -58,7 +58,7 @@
     <string name="screen_assistant_voice_disable_audio">Sprachausgabe des Assistenten stummschalten</string>
     <string name="screen_assistant_voice_enable_audio">Sprachausgabe des Assistenten einschalten</string>
     <string name="screen_assistant_voice_audio_unavailable">Die Sprachausgabe lässt sich derzeit nicht umschalten</string>
-    <string name="screen_network_settings_title">Netzwerkfunktion</string>
+    <string name="screen_network_settings_title">Ger�te im Netzwerk</string>
     <string name="screen_network_settings_node">Netzwerk-Node</string>
     <string name="screen_network_settings_switch">Netzwerk-Node aktivieren</string>
     <string name="screen_network_settings_switch_description">Verbindet die gekoppelte Node, solange Element geöffnet ist. Bei Anfragen im Hintergrund weckt ein Push die Node.</string>
@@ -118,7 +118,7 @@
     <string name="screen_assistant_voice_hang_up">Auflegen</string>
     <string name="screen_assistant_voice_hide">Minimieren</string>
     <string name="screen_assistant_voice_you">Du</string>
-    <string name="screen_room_details_node_title">Android Toolbox koppeln</string>
+    <string name="screen_room_details_node_title">Telefon koppeln</string>
     <string name="screen_assistant_toolbox_pairing_loading">Gespeicherte Kopplung wird geprüft …</string>
     <string name="screen_assistant_toolbox_pairing_missing">Für diesen Chat ist keine Kopplung mit der Android Toolbox gespeichert</string>
     <string name="screen_assistant_toolbox_pairing_saved">Kopplung mit der Android Toolbox gespeichert</string>
@@ -141,7 +141,7 @@
     <string name="screen_room_details_node_unverified">Wähle einen verschlüsselten Einzelchat mit einem persönlich verifizierten Assistenten, aktiviere Sprachgespräche und prüfe die Gerätekennung.</string>
     <string name="screen_room_details_node_failed">Die Kopplung konnte nicht abgeschlossen werden. Prüfe das Assistentengerät, die Serverfreigabe und den Einrichtungscode und versuche es erneut.</string>
     <string name="screen_assistant_settings_title">Assistenten-Funktion</string>
-    <string name="screen_assistant_settings_voice">Sprache &amp; Assistenz</string>
+    <string name="screen_assistant_settings_voice">Sprache und Assistenzpunkt</string>
     <string name="screen_assistant_settings_tools">Android Toolbox</string>
     <string name="screen_assistant_settings_appearance">Darstellung im Gespräch</string>
     <string name="screen_assistant_settings_choose_chat">Assistenten-Chat auswählen</string>
@@ -152,7 +152,7 @@
     <string name="screen_assistant_settings_clear">Chat-Auswahl entfernen</string>
     <string name="screen_assistant_settings_system">Element als Standardassistent auswählen</string>
     <string name="screen_assistant_settings_direct_voice">Sprachgespräch direkt starten</string>
-    <string name="screen_assistant_settings_tools_require_chat">Wähle in den Netzwerkeinstellungen den Node-Chat für dieses Konto.</string>
+    <string name="screen_assistant_settings_tools_require_chat">Kopple dieses Telefon, um Apps und Ger�te freizugeben.</string>
     <string name="screen_assistant_settings_maps_status">Google-Maps-Navigationsstatus freigeben</string>
     <string name="screen_assistant_settings_maps_status_android">Android-Benachrichtigungszugriff öffnen</string>
     <string name="screen_assistant_settings_maps_status_android_on">Der Benachrichtigungszugriff für Element ist erlaubt.</string>
@@ -261,7 +261,7 @@
     <string name="screen_assistant_dot_close_controls">Steuerleiste einklappen</string>
     <string name="screen_assistant_dot_show_text">Gesprächstext anzeigen</string>
     <string name="screen_assistant_dot_hide_text">Gesprächstext ausblenden</string>
-    <string name="screen_assistant_dot_idle">Punkt immer anzeigen</string>
+    <string name="screen_assistant_dot_idle">Assistenzpunkt immer anzeigen</string>
     <string name="screen_assistant_dot_android_permission">Über anderen Apps einblenden</string>
     <string name="screen_assistant_dot_start_controls">Beim Start die Steuerleiste öffnen</string>
     <string name="screen_assistant_dot_text_on_start">Text beim Start anzeigen</string>
@@ -286,8 +286,8 @@
     <string name="assistant_home_agents">Meine Agenten</string>
     <string name="assistant_home_connect">Agent verbinden</string>
     <string name="assistant_home_inbox">Alle Anfragen</string>
-    <string name="assistant_home_phone">Dieses Telefon</string>
-    <string name="assistant_home_gateway">Gateway</string>
+    <string name="assistant_home_phone">Funktionen dieses Telefons</string>
+    <string name="assistant_home_gateway">Gateway verwalten</string>
     <string name="assistant_home_manage">Verwalten</string>
     <string name="assistant_home_conflict">Zu diesem Agenten ist ein anderer Raum oder eine andere Identität gespeichert. Prüfe die Zuordnung.</string>
     <string name="assistant_home_empty">Verbinde deinen Assistenzchat über das Plus.</string>
@@ -306,4 +306,18 @@
     <string name="assistant_node_confirm">Dieses Telefon mit %1$s verbinden? Beim Wechsel müssen Werkzeuge und WLAN-Zugänge für den neuen Chat neu freigegeben werden.</string>
     <string name="assistant_home_replace_title">Zuordnung ändern?</string>
     <string name="assistant_home_replace_text">Bisher: %1$s. Neu: %2$s. Nur der Eintrag unter „Meine Agenten“ wird ersetzt.</string>
+    <string name="assistant_primary">Hauptassistent</string>
+    <string name="assistant_primary_setup">Hauptassistent einrichten</string>
+    <string name="assistant_primary_empty">Noch kein Hauptassistent eingerichtet</string>
+    <string name="assistant_primary_hint">Wähle den Direktchat für deine Assistenzfunktionen.</string>
+    <string name="assistant_primary_change">Hauptassistent wechseln</string>
+    <string name="assistant_manage">Assistenz-Chats verwalten</string>
+    <string name="assistant_add_chat">Assistenz-Chat hinzufügen</string>
+    <string name="assistant_other_chats">Weitere Chats</string>
+    <string name="assistant_check_apply">Prüfen und übernehmen</string>
+    <string name="assistant_confirm_room">%1$s als Assistenz-Chat prüfen?</string>
+    <string name="assistant_replace_permissions">%1$s als Hauptassistenten verwenden? Sprache und Gerätefreigaben sind an den Assistenten gebunden. Prüfe nach dem Wechsel Kopplung und Freigaben.</string>
+    <string name="assistant_pair_phone">Telefon koppeln</string>
+    <string name="assistant_phone_enabled">Zugriff auf dieses Telefon erlauben</string>
+    <string name="assistant_apps_devices">Apps und Gerätefunktionen</string>
 </resources>

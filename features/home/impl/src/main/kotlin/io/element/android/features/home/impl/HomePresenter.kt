@@ -31,7 +31,11 @@ import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.indicator.api.IndicatorService
+import io.element.android.features.home.impl.roomlist.RoomListContentState
+import io.element.android.features.home.impl.roomlist.RoomListEvent
+import io.element.android.libraries.preferences.api.store.AssistantNavigation
 import io.element.android.libraries.matrix.api.MatrixClient
+import kotlinx.collections.immutable.toImmutableList
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import kotlinx.collections.immutable.persistentListOf
@@ -43,6 +47,7 @@ import kotlinx.coroutines.launch
 @Inject
 class HomePresenter(
     private val client: MatrixClient,
+    private val assistants: AssistantNavigation,
     private val syncService: SyncService,
     private val snackbarDispatcher: SnackbarDispatcher,
     private val indicatorService: IndicatorService,
@@ -95,12 +100,35 @@ class HomePresenter(
                     announcementService.onAnnouncementDismissed(Announcement.MultiAccount)
                 }
         }
+        val navigation by remember(client.sessionId) { assistants.navigation(client.sessionId) }.collectAsState(initial = null)
+        val rooms by client.roomListService.allRooms.summaries.collectAsState(initial = emptyList())
+        val assistantRooms = remember(navigation, rooms) { rooms.filter { navigation?.contains(it) == true } }
+        val assistantIds = remember(assistantRooms) { assistantRooms.mapTo(mutableSetOf()) { it.roomId } }
         val roomListState = roomListPresenter.present()
+        val content = roomListState.contentState
+        val chatList = if (content is RoomListContentState.Rooms && assistantIds.isNotEmpty()) {
+            val indices = remember(content.summaries, assistantIds) { content.summaries.indices.filter { content.summaries[it].roomId !in assistantIds } }
+            roomListState.copy(
+                contentState = content.copy(summaries = indices.map { content.summaries[it] }.toImmutableList()),
+                eventSink = { event ->
+                    if (event is RoomListEvent.UpdateVisibleRange && !event.range.isEmpty()) {
+                        val first = indices.getOrNull(event.range.first) ?: event.range.first
+                        val last = indices.getOrNull(event.range.last) ?: (event.range.last + content.summaries.size - indices.size)
+                        roomListState.eventSink(RoomListEvent.UpdateVisibleRange(first..last))
+                    } else roomListState.eventSink(event)
+                },
+            )
+        } else roomListState
         val homeSpacesState = homeSpacesPresenter.present()
         var currentHomeNavigationBarItemOrdinal by rememberSaveable { mutableIntStateOf(HomeNavigationBarItem.Chats.ordinal) }
         val currentHomeNavigationBarItem by remember {
             derivedStateOf {
                 HomeNavigationBarItem.from(currentHomeNavigationBarItemOrdinal)
+            }
+        }
+        LaunchedEffect(navigation?.visible) {
+            if (navigation?.visible == false && currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants) {
+                currentHomeNavigationBarItemOrdinal = HomeNavigationBarItem.Chats.ordinal
             }
         }
         LaunchedEffect(Unit) {
@@ -133,12 +161,14 @@ class HomePresenter(
             showAppUpdateIndicator = showAppUpdateIndicator,
             hasNetworkConnection = isOnline,
             currentHomeNavigationBarItem = currentHomeNavigationBarItem,
-            roomListState = roomListState,
+            roomListState = chatList,
             homeSpacesState = homeSpacesState,
             snackbarMessage = snackbarMessage,
             canReportBug = canReportBug,
             showMultiAccountAnnouncement = showMultiAccountAnnouncement,
-            totalUnreadCount = totalUnreadCount,
+            assistantVisible = navigation?.visible == true,
+            assistantUnreadCount = assistantRooms.sumOf { it.info.notificationCount },
+            totalUnreadCount = (totalUnreadCount - assistantRooms.sumOf { it.info.notificationCount }).coerceAtLeast(0L),
             eventSink = ::handleEvent,
         )
     }

@@ -43,7 +43,7 @@ class AssistantDirectoryTest : RobolectricTest() {
     @Test
     fun `account directory and operator stay independent across replacement and logout`() = runTest {
         val sessions = FakeSessionObserver()
-        val directory = AssistantDirectory(FakePreferenceDataStoreFactory(), sessions)
+        val directory = AssistantDirectory(FakePreferenceDataStoreFactory(), sessions, io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore())
         assertThat(directory.register(first)).isTrue()
         directory.selectOperator(first.chat, replace = false)
         assertThat(directory.register(second)).isTrue()

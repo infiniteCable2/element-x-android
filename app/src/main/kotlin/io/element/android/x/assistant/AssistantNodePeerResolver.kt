@@ -17,6 +17,7 @@ import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.sessionstorage.api.SessionStore
+import kotlinx.coroutines.flow.first
 import java.io.IOException
 
 /** Personal user verification and a two-member encrypted DM are required independently of native node pairing. */
@@ -27,6 +28,7 @@ class AssistantNodePeerResolver(
     sessions: SessionStore,
     lockScreen: LockScreenService,
     private val clients: MatrixClientProvider,
+    private val directory: AssistantDirectory,
 ) {
     private val resolver = AssistantChatResolver(preferences, sessions, lockScreen)
 
@@ -39,6 +41,8 @@ class AssistantNodePeerResolver(
         if (deviceId.isBlank() || deviceId == "*" || deviceId.length > 255 || deviceId.any { it.isWhitespace() || it.isISOControl() }) return null
         val target = (resolver.resolveNode() as? AssistantChatState.Ready)?.chat ?: return null
         if (target.sessionId.value != sessionId || target.roomId.value != roomId) return null
+        val primary = directory.navigation(target.sessionId).first().main ?: return null
+        if (!primary.hasSameTargetAs(target) || primary.confirmedAssistantDeviceId != deviceId) return null
         val client = clients.getOrRestore(target.sessionId).getOrElse {
             if (propagateNetworkFailure && (it is IOException || it.isNetworkError())) throw it
             return null
@@ -49,6 +53,7 @@ class AssistantNodePeerResolver(
             if (!info.isDirect || info.isEncrypted != true || info.joinedMembersCount != 2L) return@use null
             val peer = it.getDirectRoomMember()?.takeIf { member -> member.userId != target.sessionId && member.membership == RoomMembershipState.JOIN }
                 ?: return@use null
+            if (peer.userId.value != primary.confirmedAssistantUserId) return@use null
             val identity = client.encryptionService.getUserIdentity(peer.userId, fallbackToServer = true).getOrElse {
                 if (propagateNetworkFailure && (it is IOException || it.isNetworkError())) throw it
                 return@use null
@@ -59,6 +64,7 @@ class AssistantNodePeerResolver(
             val selected = (resolver.resolveNode() as? AssistantChatState.Ready)?.chat ?: return@use null
             val latest = it.info()
             if (!latest.isDirect || latest.isEncrypted != true || latest.joinedMembersCount != 2L) return@use null
+            if (directory.navigation(target.sessionId).first().main?.hasSameConfirmedAssistantAs(primary) != true) return@use null
             if (!selected.hasSameTargetAs(target)) return@use null
             selected to OpenClawNodeBinding(sessionId, roomId, peer.userId.value, deviceId)
         }

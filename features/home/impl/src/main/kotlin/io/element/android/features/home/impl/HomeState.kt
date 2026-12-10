@@ -32,6 +32,8 @@ data class HomeState(
     val showMultiAccountAnnouncement: Boolean,
     val totalUnreadCount: Long,
     val eventSink: (HomeEvent) -> Unit,
+    val assistantVisible: Boolean = true,
+    val assistantUnreadCount: Long = 0,
 ) {
     val isBackHandlerEnabled = currentHomeNavigationBarItem != HomeNavigationBarItem.Chats || roomListState.spaceFiltersState is SpaceFiltersState.Selected
     val displayRoomListFilters = currentHomeNavigationBarItem == HomeNavigationBarItem.Chats && roomListState.displayFilters

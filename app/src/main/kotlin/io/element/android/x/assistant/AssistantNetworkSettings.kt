@@ -46,12 +46,10 @@ import kotlinx.coroutines.launch
 internal fun AssistantNetworkSettings(
     app: AppBindings,
     chat: AssistantChat?,
-    chatLabel: String,
     refresh: Int,
     openAndroidAppPermissions: () -> Unit,
     openAndroidLocationSettings: () -> Unit,
     onBack: () -> Unit,
-    selectNodeRoom: () -> Unit,
 ) {
     val prefs = app.preferencesStore()
     val network = app.toolboxGoECharger()
@@ -142,20 +140,11 @@ internal fun AssistantNetworkSettings(
                 openAndroidLocationSettings = openAndroidLocationSettings,
             )
         } else {
-            ListItem(supportingContent = { Text(chatLabel) }, onClick = selectNodeRoom) {
-                Text(stringResource(R.string.screen_network_settings_choose_node_chat))
-            }
-            if (chat != null) NodeConnection(app, chat)
             NetworkSettingsMenu(
-                canConfigure = chat != null,
                 canConfigurePlugin = supported && chat != null,
-                enabled = chat?.networkNodeEnabled == true,
                 status = status,
                 pluginEnabled = pluginEnabled,
                 chargerCount = chargerCount,
-                onEnabledChange = { enabled ->
-                    if (chat != null) scope.launch { prefs.setAssistantNetworkNodeEnabled(chat, enabled) }
-                },
                 onPluginEnabledChange = { enabled ->
                     if (chat != null) scope.launch { prefs.setAssistantToolEnabled(chat, AndroidToolCapabilities.NETWORK, enabled) }
                 },
@@ -282,26 +271,13 @@ internal fun NodeConnection(app: AppBindings, chat: AssistantChat) = key(chat.se
 
 @Composable
 private fun NetworkSettingsMenu(
-    canConfigure: Boolean,
     canConfigurePlugin: Boolean,
-    enabled: Boolean,
     @StringRes status: Int,
     pluginEnabled: Boolean,
     chargerCount: Int,
-    onEnabledChange: (Boolean) -> Unit,
     onPluginEnabledChange: (Boolean) -> Unit,
     openCharger: () -> Unit,
 ) {
-    PreferenceSwitch(
-        title = stringResource(R.string.screen_network_settings_switch),
-        subtitle = stringResource(
-            if (canConfigure) R.string.screen_network_settings_switch_description
-            else R.string.screen_assistant_settings_tools_require_chat,
-        ),
-        isChecked = enabled,
-        enabled = canConfigure,
-        onCheckedChange = onEnabledChange,
-    )
     ListItem(
         enabled = canConfigurePlugin,
         onClick = openCharger,
@@ -356,7 +332,7 @@ private fun GoEChargerSettings(saved: Set<String>, onSave: (String, Boolean) -> 
 @Composable
 private fun NetworkSettingsPreview() = ElementPreview {
     Column {
-        NetworkSettingsMenu(true, true, true, R.string.screen_network_settings_waiting_for_wifi, true, 1, {}, {}, {})
+        NetworkSettingsMenu(true, R.string.screen_network_settings_waiting_for_wifi, true, 1, {}, {})
     }
 }
 

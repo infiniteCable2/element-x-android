@@ -114,10 +114,10 @@ class AssistantChatCapability(
 }
 
 internal suspend fun MatrixClient.verifiedAssistantPeer(session: SessionId, roomId: RoomId): UserId? {
-    val room = getJoinedRoom(roomId) ?: return null
+    val room = getRoom(roomId) ?: return null
     return room.use {
         fun isAllowed(info: io.element.android.libraries.matrix.api.room.RoomInfo) =
-            info.isDirect && info.isEncrypted == true && info.joinedMembersCount == 2L
+            info.currentUserMembership == io.element.android.libraries.matrix.api.room.CurrentUserMembership.JOINED && info.isDirect && info.isEncrypted == true && info.joinedMembersCount == 2L
         if (!isAllowed(it.info())) return@use null
         val peer = it.getDirectRoomMember()?.takeIf { member -> member.userId != session && member.membership == RoomMembershipState.JOIN }
             ?: return@use null

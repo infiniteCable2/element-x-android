@@ -58,7 +58,7 @@
     <string name="screen_assistant_voice_disable_audio">Mute assistant audio</string>
     <string name="screen_assistant_voice_enable_audio">Unmute assistant audio</string>
     <string name="screen_assistant_voice_audio_unavailable">Assistant audio control is currently unavailable</string>
-    <string name="screen_network_settings_title">Network feature</string>
+    <string name="screen_network_settings_title">Network devices</string>
     <string name="screen_network_settings_node">Network Node</string>
     <string name="screen_network_settings_switch">Enable Network Node</string>
     <string name="screen_network_settings_switch_description">Connects the paired Node while Element is open and wakes it by push for background requests.</string>
@@ -123,7 +123,7 @@
     <string name="screen_assistant_voice_hang_up">Hang up</string>
     <string name="screen_assistant_voice_hide">Minimise</string>
     <string name="screen_assistant_voice_you">You</string>
-    <string name="screen_room_details_node_title">Pair Android Toolbox</string>
+    <string name="screen_room_details_node_title">Pair phone</string>
     <string name="screen_assistant_toolbox_pairing_loading">Checking saved pairing…</string>
     <string name="screen_assistant_toolbox_pairing_missing">No saved Android Toolbox pairing for this chat</string>
     <string name="screen_assistant_toolbox_pairing_saved">Android Toolbox pairing saved</string>
@@ -146,7 +146,7 @@
     <string name="screen_room_details_node_unverified">Select an encrypted direct chat with one personally verified assistant, enable voice calls and check the device ID.</string>
     <string name="screen_room_details_node_failed">Pairing could not be completed. Check the assistant device, server approval and setup code, then try again.</string>
     <string name="screen_assistant_settings_title">Assistant features</string>
-    <string name="screen_assistant_settings_voice">Voice &amp; assistant</string>
+    <string name="screen_assistant_settings_voice">Voice and assistant point</string>
     <string name="screen_assistant_settings_tools">Android Toolbox</string>
     <string name="screen_assistant_settings_appearance">In-call appearance</string>
     <string name="screen_assistant_settings_choose_chat">Choose the assistant chat</string>
@@ -157,7 +157,7 @@
     <string name="screen_assistant_settings_clear">Remove chat selection</string>
     <string name="screen_assistant_settings_system">Choose Element as the default assistant</string>
     <string name="screen_assistant_settings_direct_voice">Start a voice call directly</string>
-    <string name="screen_assistant_settings_tools_require_chat">Choose the Node chat under Network settings on this account.</string>
+    <string name="screen_assistant_settings_tools_require_chat">Pair this phone to allow access to apps and devices.</string>
     <string name="screen_assistant_settings_maps_status">Share Google Maps navigation status</string>
     <string name="screen_assistant_settings_maps_status_android">Open Android notification access</string>
     <string name="screen_assistant_settings_maps_status_android_on">Notification access is enabled for Element.</string>
@@ -266,7 +266,7 @@
     <string name="screen_assistant_dot_close_controls">Hide call controls</string>
     <string name="screen_assistant_dot_show_text">Show conversation transcript</string>
     <string name="screen_assistant_dot_hide_text">Hide conversation transcript</string>
-    <string name="screen_assistant_dot_idle">Always show dot</string>
+    <string name="screen_assistant_dot_idle">Always show assistant point</string>
     <string name="screen_assistant_dot_android_permission">Allow display over other apps</string>
     <string name="screen_assistant_dot_start_controls">Open the controls when starting</string>
     <string name="screen_assistant_dot_text_on_start">Show text when starting</string>
@@ -286,8 +286,8 @@
     <string name="assistant_home_agents">My agents</string>
     <string name="assistant_home_connect">Connect an agent</string>
     <string name="assistant_home_inbox">All requests</string>
-    <string name="assistant_home_phone">This phone</string>
-    <string name="assistant_home_gateway">Gateway</string>
+    <string name="assistant_home_phone">Features of this phone</string>
+    <string name="assistant_home_gateway">Manage gateway</string>
     <string name="assistant_home_manage">Manage</string>
     <string name="assistant_home_conflict">This agent already has a different room or identity. Check the pairing.</string>
     <string name="assistant_home_empty">Use + to connect your assistant chat.</string>
@@ -306,4 +306,18 @@
     <string name="assistant_node_confirm">Connect this phone to %1$s? Switching chats requires new tool and Wi-Fi grants for the new chat.</string>
     <string name="assistant_home_replace_title">Change linked room?</string>
     <string name="assistant_home_replace_text">Current room: %1$s. New room: %2$s. This only replaces the entry in My agents.</string>
+    <string name="assistant_primary">Primary assistant</string>
+    <string name="assistant_primary_setup">Set up primary assistant</string>
+    <string name="assistant_primary_empty">Set up your assistant</string>
+    <string name="assistant_primary_hint">Choose the direct chat for your assistant features.</string>
+    <string name="assistant_primary_change">Change primary assistant</string>
+    <string name="assistant_manage">Manage assistant chats</string>
+    <string name="assistant_add_chat">Add assistant chat</string>
+    <string name="assistant_other_chats">Other chats</string>
+    <string name="assistant_check_apply">Verify and use</string>
+    <string name="assistant_confirm_room">Verify %1$s as an assistant chat?</string>
+    <string name="assistant_replace_permissions">Use %1$s as primary assistant? Voice and device permissions are tied to the selected assistant. Review pairing and permissions after switching.</string>
+    <string name="assistant_pair_phone">Pair phone</string>
+    <string name="assistant_phone_enabled">Allow access to this phone</string>
+    <string name="assistant_apps_devices">Apps and device features</string>
 </resources>

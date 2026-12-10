@@ -46,16 +46,22 @@ import kotlinx.coroutines.launch
 private enum class AssistantNodePairingState { Idle, Working, Paired, InvalidSetup, UnverifiedChat, Failed }
 
 @Composable
-internal fun AssistantNodePairingDialog(chat: AssistantChat, pairing: AssistantNodePairing, onDismiss: () -> Unit) {
+internal fun AssistantNodePairingDialog(chat: AssistantChat, pairing: AssistantNodePairing, onDismiss: () -> Unit,
+    prepare: suspend () -> Boolean = { true }, onPaired: suspend () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(AssistantNodePairingState.Idle) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-        PairingContent(state, onSubmit = { device, code ->
+        PairingContent(state, knownDevice = chat.confirmedAssistantDeviceId, onSubmit = { device, code ->
             if (state != AssistantNodePairingState.Working) {
                 state = AssistantNodePairingState.Working
                 scope.launch {
+                    if (!prepare()) {
+                        state = AssistantNodePairingState.UnverifiedChat
+                        return@launch
+                    }
                     state = when (pairing.pair(chat.sessionId.value, chat.roomId.value, device, code)) {
-                        AssistantNodePairing.Outcome.Paired -> AssistantNodePairingState.Paired
+                        AssistantNodePairing.Outcome.Paired -> { onPaired(); AssistantNodePairingState.Paired }
                         AssistantNodePairing.Outcome.InvalidSetup -> AssistantNodePairingState.InvalidSetup
                         AssistantNodePairing.Outcome.UnverifiedChat -> AssistantNodePairingState.UnverifiedChat
                         AssistantNodePairing.Outcome.Failed -> AssistantNodePairingState.Failed
@@ -67,9 +73,9 @@ internal fun AssistantNodePairingDialog(chat: AssistantChat, pairing: AssistantN
 }
 
 @Composable
-private fun PairingContent(state: AssistantNodePairingState, onSubmit: (String, String) -> Unit, onDismiss: () -> Unit) {
+private fun PairingContent(state: AssistantNodePairingState, knownDevice: String? = null, onSubmit: (String, String) -> Unit, onDismiss: () -> Unit) {
     // Deliberately not rememberSaveable: bootstrap credentials must never enter a saved instance or a screenshot.
-    var device by remember { mutableStateOf("") }
+    var device by remember(knownDevice) { mutableStateOf(knownDevice.orEmpty()) }
     var code by remember { mutableStateOf("") }
     val working = state == AssistantNodePairingState.Working
     val paired = state == AssistantNodePairingState.Paired
@@ -81,7 +87,7 @@ private fun PairingContent(state: AssistantNodePairingState, onSubmit: (String, 
             Text(stringResource(R.string.screen_room_details_node_title), style = ElementTheme.typography.fontHeadingSmMedium)
             Text(stringResource(R.string.screen_room_details_node_description))
             if (!paired) {
-                TextField(
+                if (knownDevice == null) TextField(
                     value = device,
                     onValueChange = { if (it.length <= 255) device = it },
                     label = stringResource(R.string.screen_room_details_node_device),
@@ -141,5 +147,5 @@ private class PairingPreviewStates : PreviewParameterProvider<AssistantNodePairi
 @PreviewsDayNight
 @Composable
 private fun PairingPreview(@PreviewParameter(PairingPreviewStates::class) state: AssistantNodePairingState) = ElementPreview {
-    PairingContent(state, onSubmit = { _, _ -> }, onDismiss = {})
+    PairingContent(state, knownDevice = chat.confirmedAssistantDeviceId, onSubmit = { _, _ -> }, onDismiss = {})
 }

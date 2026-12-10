@@ -82,8 +82,8 @@ fun PreferencesRootView(
     onSignOutClick: () -> Unit,
     onDeactivateClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenAssistantSettings: (() -> Unit)? = null,
-    onOpenNetworkSettings: (() -> Unit)? = null,
+    assistantVisible: Boolean? = null,
+    onAssistantVisibleChange: ((Boolean) -> Unit)? = null,
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
 
@@ -134,8 +134,8 @@ fun PreferencesRootView(
             // 'App settings' section
             AppSettingsSection(
                 state = state,
-                onOpenAssistantSettings = onOpenAssistantSettings,
-                onOpenNetworkSettings = onOpenNetworkSettings,
+                assistantVisible = assistantVisible,
+                onAssistantVisibleChange = onAssistantVisibleChange,
                 onOpenLockScreenSettings = onOpenLockScreenSettings,
                 onOpenMediaSettings = onOpenMediaSettings,
                 onOpenLocationSettings = onOpenLocationSettings,
@@ -215,8 +215,8 @@ private fun ColumnScope.MultiAccountSection(
 @Composable
 private fun AppSettingsSection(
     state: PreferencesRootState,
-    onOpenAssistantSettings: (() -> Unit)?,
-    onOpenNetworkSettings: (() -> Unit)?,
+    assistantVisible: Boolean?,
+    onAssistantVisibleChange: ((Boolean) -> Unit)?,
     onOpenLockScreenSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenMediaSettings: () -> Unit,
@@ -248,18 +248,12 @@ private fun AppSettingsSection(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Image())),
             onClick = onOpenMediaSettings,
         )
-        if (onOpenAssistantSettings != null) {
-            ListItem(
-                content = { Text(stringResource(R.string.screen_preferences_assistant)) },
-                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Chat())),
-                onClick = onOpenAssistantSettings,
-            )
-        }
-        if (onOpenNetworkSettings != null) {
-            ListItem(
-                content = { Text(stringResource(R.string.screen_preferences_network)) },
-                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Devices())),
-                onClick = onOpenNetworkSettings,
+        if (assistantVisible != null && onAssistantVisibleChange != null) {
+            io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch(
+                title = stringResource(R.string.screen_assistant_tab_visibility),
+                subtitle = stringResource(R.string.screen_assistant_tab_visibility_detail),
+                isChecked = assistantVisible,
+                onCheckedChange = onAssistantVisibleChange,
             )
         }
         ListItem(

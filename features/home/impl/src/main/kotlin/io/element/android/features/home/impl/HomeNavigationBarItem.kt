@@ -10,6 +10,8 @@ package io.element.android.features.home.impl
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import io.element.android.compound.tokens.generated.CompoundIcons
 
 enum class HomeNavigationBarItem(
@@ -29,7 +31,7 @@ enum class HomeNavigationBarItem(
         isSelected: Boolean,
     ) = when (this) {
         Chats -> if (isSelected) CompoundIcons.ChatSolid() else CompoundIcons.Chat()
-        Assistants -> CompoundIcons.MicOn()
+        Assistants -> ImageVector.vectorResource(if (isSelected) R.drawable.ic_assistant_selected else R.drawable.ic_assistant)
         Spaces -> if (isSelected) CompoundIcons.SpaceSolid() else CompoundIcons.Space()
     }
 

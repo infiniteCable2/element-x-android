@@ -58,6 +58,13 @@ class AssistantNodePeerResolverTest {
             override fun isSetupRequired() = mandatorySetup
         },
         mockk<MatrixClientProvider> { coEvery { getOrRestore(chat.sessionId) } returns Result.success(client) },
+        mockk<AssistantDirectory> {
+            every { navigation(chat.sessionId) } returns kotlinx.coroutines.flow.flowOf(
+                io.element.android.libraries.preferences.api.store.AssistantNavigationState(
+                    main = chat.copy(confirmedAssistantUserId = peerId.value, confirmedAssistantDeviceId = "SAMPLEDEVICE"),
+                )
+            )
+        },
     )
 
     init {

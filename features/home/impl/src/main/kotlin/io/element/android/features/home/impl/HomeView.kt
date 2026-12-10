@@ -246,7 +246,7 @@ private fun HomeScaffold(
                 spaceFiltersState = roomListState.spaceFiltersState,
                 canReportBug = state.canReportBug,
             )
-            if (state.currentHomeNavigationBarItem != HomeNavigationBarItem.Spaces) attentionBanner()
+            if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants && state.assistantVisible) attentionBanner()
             }
         },
         floatingActionButton = {
@@ -278,7 +278,7 @@ private fun HomeScaffold(
                 },
                 floatingActionButton = {
                     when (state.currentHomeNavigationBarItem) {
-                        HomeNavigationBarItem.Assistants -> HomeFloatingActionButton({ connectAssistant = true }, R.string.screen_home_connect_assistant)
+                        HomeNavigationBarItem.Assistants -> Unit
                         HomeNavigationBarItem.Chats -> {
                             HomeFloatingActionButton(onStartChatClick, CommonStrings.action_create_room)
                         }
@@ -287,6 +287,8 @@ private fun HomeScaffold(
                         }
                     }
                 },
+                assistantVisible = state.assistantVisible,
+                assistantUnreadCount = state.assistantUnreadCount,
                 totalUnreadCount = state.totalUnreadCount.toInt(),
             )
         },
@@ -373,6 +375,8 @@ private fun HomeFloatingActionButton(
 
 @Composable
 private fun HomeBottomBar(
+    assistantVisible: Boolean,
+    assistantUnreadCount: Long,
     totalUnreadCount: Int,
     currentHomeNavigationBarItem: HomeNavigationBarItem,
     onItemClick: (HomeNavigationBarItem) -> Unit,
@@ -384,7 +388,7 @@ private fun HomeBottomBar(
         modifier = modifier
             .zIndex(1f),
     ) {
-        HomeNavigationBarItem.navigationOrder.forEachIndexed { index, item ->
+        HomeNavigationBarItem.navigationOrder.filter { assistantVisible || it != HomeNavigationBarItem.Assistants }.forEachIndexed { index, item ->
             if (index > 0) {
                 HorizontalFloatingToolbarSeparator()
             }
@@ -396,7 +400,7 @@ private fun HomeBottomBar(
                 onClick = { onItemClick(item) },
                 counter = when (item) {
                     HomeNavigationBarItem.Chats -> totalUnreadCount.takeIf { it > 0 }
-                    HomeNavigationBarItem.Assistants -> LocalAssistantRoomAttention.current?.second
+                    HomeNavigationBarItem.Assistants -> LocalAssistantRoomAttention.current?.second ?: assistantUnreadCount.toInt().takeIf { it > 0 }
                     HomeNavigationBarItem.Spaces -> null
                 }
             )
