@@ -89,6 +89,7 @@ import io.element.android.libraries.designsystem.theme.floatingDateBadgeBackgrou
 import io.element.android.libraries.mediaviewer.api.local.LocalMediaRenderer
 import io.element.android.libraries.preferences.api.store.VideoCompressionPreset
 import io.element.android.libraries.textcomposer.TextComposer
+import io.element.android.libraries.textcomposer.components.SendButtonIcon
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.textcomposer.model.VoiceMessageState
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -185,11 +186,6 @@ fun AttachmentsPreviewView(
                         )
                     },
                     actions = {
-                        if (state.isDraft) {
-                            androidx.compose.material3.TextButton(onClick = ::postSendAttachment, enabled = !state.isApplyingImageEdits) {
-                                Text(stringResource(CommonStrings.action_done))
-                            }
-                        }
                         if (state.canEditImage && canShowEditAction) {
                             IconButton(
                                 onClick = ::postOpenImageEditor,
@@ -566,7 +562,19 @@ private fun AttachmentsPreviewBottomActions(
         state = state.textEditorState,
         voiceMessageState = VoiceMessageState.Idle,
         composerMode = MessageComposerMode.Attachment,
-        captureControls = if (state.isDraft) { { } } else null,
+        captureControls = if (state.isDraft) {
+            {
+                val label = stringResource(CommonStrings.action_done)
+                IconButton(
+                    onClick = onSendClick,
+                    enabled = !state.isApplyingImageEdits,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp).size(48.dp)
+                        .semantics { contentDescription = label },
+                ) {
+                    SendButtonIcon(canSendMessage = !state.isApplyingImageEdits, isEditing = true)
+                }
+            }
+        } else null,
         onRequestFocus = {},
         onSendMessage = onSendClick,
         showTextFormatting = false,

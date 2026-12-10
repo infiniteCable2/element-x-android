@@ -33,6 +33,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.nanoseconds
 
 internal class FrontVideoCapture(private val context: Context) {
     var camera by mutableStateOf<LifecycleCameraController?>(null)
@@ -44,6 +46,10 @@ internal class FrontVideoCapture(private val context: Context) {
     private var completion = VideoCaptureCompletion()
     var ready by mutableStateOf(false)
         private set
+    var duration by mutableStateOf(Duration.ZERO)
+        private set
+    var levels by mutableStateOf(emptyList<Float>())
+        private set
 
     @SuppressLint("MissingPermission")
     fun start(onClip: (File, Long, Boolean) -> Unit, onFailure: () -> Unit) {
@@ -54,6 +60,8 @@ internal class FrontVideoCapture(private val context: Context) {
         controller.setEnabledUseCases(CameraController.VIDEO_CAPTURE)
         completion = VideoCaptureCompletion()
         ready = false
+        duration = Duration.ZERO
+        levels = emptyList()
         discard = false
         camera = controller
         onStartFailure = onFailure
@@ -70,8 +78,12 @@ internal class FrontVideoCapture(private val context: Context) {
                     AudioConfig.create(true),
                     executor,
                 ) { event ->
-                    if (event is VideoRecordEvent.Status && camera === controller && event.recordingStats.numBytesRecorded > 0) {
-                        ready = true
+                    if (event is VideoRecordEvent.Status && camera === controller) {
+                        val stats = event.recordingStats
+                        duration = stats.recordedDurationNanos.nanoseconds
+                        val amplitude = stats.audioStats.audioAmplitude.toFloat()
+                        if (amplitude.isFinite() && amplitude >= 0f) levels = (levels + amplitude.coerceAtMost(1f)).takeLast(48)
+                        if (stats.numBytesRecorded > 0) ready = true
                     }
                     if (event is VideoRecordEvent.Finalize) {
                         val current = camera === controller

@@ -113,6 +113,23 @@ class TextComposerEndButtonTest : RobolectricTest() {
     }
 
     @Test
+    fun `the recording toolbar keeps an existing draft and offers cancel instead of adding a file`() = runAndroidComposeUiTest {
+        var cancellations = 0
+        setTextComposer("Existing draft", MessageComposerMode.Normal, draftContent = {}, onCancelToolbarRecording = { cancellations++ })
+        onNodeWithTag("text_editor", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithContentDescription(getString(R.string.rich_text_editor_a11y_add_attachment)).assertDoesNotExist()
+        onNodeWithContentDescription(getString(CommonStrings.a11y_delete)).performClick()
+        assertThat(cancellations).isEqualTo(1)
+    }
+
+    @Test
+    fun `recording without a draft leaves the space above the toolbar empty`() = runAndroidComposeUiTest {
+        setTextComposer("", MessageComposerMode.Normal, draftContent = {}, onCancelToolbarRecording = {})
+        onNodeWithTag("text_editor", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithContentDescription(getString(CommonStrings.a11y_delete)).assertIsDisplayed()
+    }
+
+    @Test
     fun `empty room editor shares the toolbar until focused and collapses again on blur`() = runAndroidComposeUiTest {
         val state = aTextEditorStateMarkdown() as TextEditorState.Markdown
         setTextComposer("", MessageComposerMode.Normal, draftContent = {}, state = state)
@@ -140,6 +157,7 @@ class TextComposerEndButtonTest : RobolectricTest() {
         onVoiceRecorderEvent: (VoiceMessageRecorderEvent) -> Unit = {},
         draftContent: (@Composable () -> Unit)? = null,
         state: TextEditorState = aTextEditorStateMarkdown(initialText = text, initialFocus = true),
+        onCancelToolbarRecording: (() -> Unit)? = null,
     ) {
         setContent {
             TextComposer(
@@ -148,6 +166,7 @@ class TextComposerEndButtonTest : RobolectricTest() {
                 voiceMessageState = VoiceMessageState.Idle,
                 composerMode = composerMode,
                 draftContent = draftContent,
+                onCancelToolbarRecording = onCancelToolbarRecording,
                 onRequestFocus = {},
                 onSendMessage = {},
                 onResetComposerMode = {},

@@ -29,6 +29,7 @@ import io.element.android.libraries.textcomposer.TextComposer
 import io.element.android.libraries.textcomposer.model.Suggestion
 import io.element.android.libraries.textcomposer.model.VoiceMessagePlayerEvent
 import io.element.android.libraries.textcomposer.model.VoiceMessageRecorderEvent
+import io.element.android.libraries.textcomposer.model.VoiceMessageState
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
@@ -98,6 +99,7 @@ internal fun MessageComposerView(
         voiceMessageState.eventSink(VoiceMessageComposerEvent.PlayerEvent(event))
     }
 
+    val hasCaptureControls = state.capturePreferenceKey.isNotEmpty() && state.mode == MessageComposerMode.Normal
     Column(modifier = modifier) {
         if (state.showTextFormatting) CaptureDraftView(state)
         FrontVideoPreview(video)
@@ -105,7 +107,13 @@ internal fun MessageComposerView(
             modifier = Modifier,
             state = state.textEditorState,
             draftContent = { CaptureDraftView(state) },
-            captureControls = if (state.capturePreferenceKey.isNotEmpty() && state.mode == MessageComposerMode.Normal) {
+            onCancelToolbarRecording = when {
+                !hasCaptureControls -> null
+                video.camera != null -> { { video.stop(cancel = true) } }
+                voiceMessageState.voiceMessageState is VoiceMessageState.Recording -> { { onVoiceRecorderEvent(VoiceMessageRecorderEvent.Cancel) } }
+                else -> null
+            },
+            captureControls = if (hasCaptureControls) {
                 { hasText ->
                     CaptureControls(state, hasText, voiceMessageState.voiceMessageState, voiceMessageState.recording, video, onDeleteVoiceMessage,
                         onVoiceRecorderEvent, onSendVoiceMessage, ::sendMessage)

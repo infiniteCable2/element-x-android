@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
+import io.element.android.libraries.ui.utils.time.formatShort
+import kotlin.time.Duration
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -166,8 +168,10 @@ internal fun CaptureControls(
     }
     val empty by rememberUpdatedState(!hasText && state.captureParts.isEmpty())
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        if (dictation.active) {
-            DictationWaveform { dictation.levels }
+        when {
+            dictation.active -> RecordingIndicator { dictation.levels }
+            voice is VoiceMessageState.Recording -> RecordingIndicator(voice.duration) { voice.levels }
+            video.camera != null -> RecordingIndicator(video.duration) { video.levels }
         }
         Box {
             val label = stringResource(R.string.action_capture_mode)
@@ -282,10 +286,18 @@ internal fun CaptureControls(
 }
 
 @Composable
-internal fun RowScope.DictationWaveform(levels: () -> List<Float>) {
+internal fun RowScope.RecordingIndicator(duration: Duration? = null, levels: () -> List<Float>) {
+    if (duration != null) {
+        Text(
+            text = duration.formatShort(),
+            style = ElementTheme.typography.fontBodySmMedium,
+            color = ElementTheme.colors.textSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
     val color = ElementTheme.colors.iconSecondary
     Canvas(Modifier.weight(1f).height(22.dp)) {
-        val samples = levels()
+        val samples = levels().takeLast((size.width / 4.dp.toPx()).toInt().coerceAtLeast(1))
         samples.forEachIndexed { index, sample ->
             val x = size.width * (index + 0.5f) / samples.size
             val amplitude = size.height * (0.06f + sample * 0.44f)

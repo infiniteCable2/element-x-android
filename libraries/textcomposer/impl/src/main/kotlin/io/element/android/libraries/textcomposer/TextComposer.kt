@@ -150,6 +150,7 @@ fun TextComposer(
     isInThreadTimeline: Boolean = false,
     captureControls: (@Composable (Boolean) -> Unit)? = null,
     draftContent: (@Composable () -> Unit)? = null,
+    onCancelToolbarRecording: (() -> Unit)? = null,
 ) {
     val markdown = when (state) {
         is TextEditorState.Markdown -> state.state.text.value()
@@ -436,6 +437,8 @@ fun TextComposer(
         )
     } else {
         val endButtonParams = rememberEndButtonParams()
+        val recordingInToolbar = onCancelToolbarRecording != null
+        val recordingEditor: @Composable () -> Unit = { if (markdown.isNotEmpty()) textInput() }
         StandardLayout(
             onOpenEditor = {
                 scope.launch {
@@ -443,17 +446,19 @@ fun TextComposer(
                     (view.findFocus() ?: view).showKeyboard()
                 }
             },
-            compactEditor = markdown.isEmpty() && !state.hasFocus() && composerMode == MessageComposerMode.Normal && voiceMessageState == VoiceMessageState.Idle,
+            compactEditor = !recordingInToolbar && markdown.isEmpty() && !state.hasFocus() &&
+                composerMode == MessageComposerMode.Normal && voiceMessageState == VoiceMessageState.Idle,
             draftContent = draftContent,
             captureControls = captureControls?.let { controls -> { controls(canSendTextMessage) } },
             composerMode = composerMode,
             voiceMessageState = voiceMessageState,
             isRoomEncrypted = state.isRoomEncrypted,
             modifier = layoutModifier,
-            textInput = textInput,
+            textInput = if (recordingInToolbar) recordingEditor else textInput,
             endButtonParams = endButtonParams,
-            voiceRecording = voiceRecording,
+            voiceRecording = if (recordingInToolbar) recordingEditor else voiceRecording,
             onAddAttachment = onAddAttachment,
+            onCancelToolbarRecording = onCancelToolbarRecording,
             onDeleteVoiceMessage = onDeleteVoiceMessage,
             onVoiceRecorderEvent = onVoiceRecorderEvent,
             canStartQuickRecording = !canSendTextMessage && !composerMode.isEditing,
@@ -514,6 +519,7 @@ private fun StandardLayout(
     onDeleteVoiceMessage: () -> Unit,
     onVoiceRecorderEvent: (VoiceMessageRecorderEvent) -> Unit,
     canStartQuickRecording: Boolean,
+    onCancelToolbarRecording: (() -> Unit)?,
     onQuickRecordingGestureActiveChange: (Boolean) -> Unit,
     onQuickRecordingHapticFeedback: () -> Unit,
     onResetComposerMode: () -> Unit,
@@ -546,7 +552,9 @@ private fun StandardLayout(
                             .padding(top = 5.dp, bottom = 5.dp, start = 3.dp, end = endPadding)
                             .size(48.dp),
                         onClick = {
-                            if (voiceMessageState is VoiceMessageState.Idle) {
+                            if (onCancelToolbarRecording != null) {
+                                onCancelToolbarRecording()
+                            } else if (voiceMessageState is VoiceMessageState.Idle) {
                                 onAddAttachment()
                             } else {
                                 when (voiceMessageState) {
@@ -559,7 +567,9 @@ private fun StandardLayout(
                             }
                         },
                     ) {
-                        if (voiceMessageState is VoiceMessageState.Idle) {
+                        if (onCancelToolbarRecording != null) {
+                            VoiceMessageDeleteButtonIcon(enabled = true)
+                        } else if (voiceMessageState is VoiceMessageState.Idle) {
                             Icon(
                                 modifier = Modifier
                                     .clip(CircleShape)

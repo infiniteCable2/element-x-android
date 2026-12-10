@@ -32,7 +32,7 @@ import io.element.android.libraries.designsystem.theme.components.IconButton
  * Figma: https://www.figma.com/design/G1xy0HDZKJf5TCRFmKb5d5/Compound-Android-Components?node-id=1956-37575&node-type=frame&m=dev
  */
 @Composable
-internal fun SendButtonIcon(
+fun SendButtonIcon(
     canSendMessage: Boolean,
     isEditing: Boolean,
     modifier: Modifier = Modifier,
