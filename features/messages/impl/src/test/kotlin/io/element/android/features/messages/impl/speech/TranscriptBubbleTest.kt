@@ -48,6 +48,7 @@ class TranscriptBubbleTest : RobolectricTest() {
         val player = onNodeWithText("Player").fetchSemanticsNode().boundsInRoot
         val icon = toggle.fetchSemanticsNode().boundsInRoot
         assertThat(icon.left).isGreaterThan(player.right)
+        assertThat(icon.top - player.top).isWithin(0.5f).of(with(density) { 2.dp.roundToPx().toFloat() })
         assertThat(icon.right).isWithin(1f).of(time.right)
         assertThat(icon.bottom).isLessThan(time.top)
         toggle.performClick()

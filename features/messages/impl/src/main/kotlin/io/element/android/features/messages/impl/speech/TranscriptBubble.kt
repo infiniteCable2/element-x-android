@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -119,6 +120,7 @@ internal fun TimestampedTranscriptLayout(itemKey: Any, content: @Composable () -
 private fun TranscriptToggle(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
+            .offset(y = 2.dp)
             .size(24.dp)
             .clip(CircleShape)
             .background(ElementTheme.colors.bgCanvasDefault)
