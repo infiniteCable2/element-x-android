@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.size
@@ -161,6 +163,18 @@ fun TextComposer(
     }
 
     val sharedSurface = draftContent != null && !showTextFormatting
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    if (sharedSurface && composerMode == MessageComposerMode.Normal) {
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        var wasVisible by remember { mutableStateOf(imeVisible) }
+        LaunchedEffect(imeVisible) {
+            if (wasVisible && !imeVisible && markdown.isEmpty() && state.hasFocus()) {
+                (view.findFocus() as? android.widget.EditText)?.clearFocus()
+            }
+            wasVisible = imeVisible
+        }
+    }
     val layoutModifier = if (sharedSurface) modifier.fillMaxWidth() else modifier
         .fillMaxSize()
         .height(IntrinsicSize.Min)
@@ -177,7 +191,6 @@ fun TextComposer(
     val textInput: @Composable () -> Unit = when (state) {
         is TextEditorState.Rich -> {
             val coroutineScope = rememberCoroutineScope()
-            val view = LocalView.current
             remember(state.richTextEditorState, composerMode, onResetComposerMode, onError, sharedSurface) {
                 @Composable {
                     TextInputBox(
@@ -418,6 +431,12 @@ fun TextComposer(
     } else {
         val endButtonParams = rememberEndButtonParams()
         StandardLayout(
+            onOpenEditor = {
+                scope.launch {
+                    state.requestFocus()
+                    (view.findFocus() ?: view).showKeyboard()
+                }
+            },
             compactEditor = markdown.isEmpty() && !state.hasFocus() && composerMode == MessageComposerMode.Normal && voiceMessageState == VoiceMessageState.Idle,
             draftContent = draftContent,
             captureControls = captureControls?.let { controls -> { controls(canSendTextMessage) } },
@@ -475,6 +494,7 @@ private data class EndButtonParams(
 
 @Composable
 private fun StandardLayout(
+    onOpenEditor: () -> Unit,
     compactEditor: Boolean,
     draftContent: (@Composable () -> Unit)?,
     captureControls: (@Composable () -> Unit)?,
@@ -633,7 +653,7 @@ private fun StandardLayout(
                 Column(Modifier.weight(1f, fill = false)) {
                     draftContent()
                 }
-                ComposerToolbar(compactEditor, editor, leadingAction, trailingAction)
+                ComposerToolbar(compactEditor, onOpenEditor, editor, leadingAction, trailingAction)
             }
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -648,6 +668,7 @@ private fun StandardLayout(
 @Composable
 private fun ComposerToolbar(
     compact: Boolean,
+    onOpenEditor: () -> Unit,
     editor: @Composable () -> Unit,
     leadingAction: @Composable () -> Unit,
     trailingAction: @Composable () -> Unit,
@@ -657,7 +678,13 @@ private fun ComposerToolbar(
         modifier = Modifier.fillMaxWidth(),
         content = {
             Box { leadingAction() }
-            Box(Modifier.heightIn(max = 160.dp)) { editor() }
+            Box(Modifier.heightIn(min = if (compact) 48.dp else 0.dp, max = 160.dp), contentAlignment = Alignment.CenterStart) {
+                editor()
+                if (compact) {
+                    // The whole gap responds, including the space above and below the one-line hint.
+                    Spacer(Modifier.matchParentSize().clickable(onClick = onOpenEditor).semantics { hideFromAccessibility() })
+                }
+            }
             Box { trailingAction() }
         },
     ) { children, constraints ->
