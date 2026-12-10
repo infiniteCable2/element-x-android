@@ -5,6 +5,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import com.google.common.truth.Truth.assertThat
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -45,9 +46,12 @@ class ComposerDictationTest : RobolectricTest() {
                 putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text))
             }
             listener.captured.onPartialResults(result("zum"))
+            // An open keyboard can finish the shared composing span between recognizer callbacks.
+            editor.onCreateInputConnection(EditorInfo())!!.finishComposingText()
             listener.captured.onSegmentResults(result("zum See"))
             assertThat(dictation.active).isTrue()
             listener.captured.onPartialResults(result("bitte"))
+            editor.onCreateInputConnection(EditorInfo())!!.finishComposingText()
             assertThat(editor.text.toString()).isEqualTo("Route zum See bitte")
             listener.captured.onSegmentResults(result("bitte"))
             assertThat(sends).isEqualTo(0)
@@ -60,6 +64,7 @@ class ComposerDictationTest : RobolectricTest() {
             assertThat(sends).isEqualTo(1)
             dictation.start(activity, editor) { error("Recognition failed") }
             listener.captured.onResults(result("noch ein Abschnitt"))
+            editor.onCreateInputConnection(EditorInfo())!!.finishComposingText()
             assertThat(dictation.active).isTrue()
             dictation.close(discard = true)
             assertThat(editor.text.toString()).isEqualTo("Route zum See bitte")
