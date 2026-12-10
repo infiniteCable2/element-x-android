@@ -51,6 +51,7 @@ internal class ComposerDictation {
         var provisional = false
         fun stillComposing() = !provisional || BaseInputConnection.getComposingSpanStart(editor.text) >= 0
         active = true
+        reportTimeout = onError
         var accumulated = ""
         var partial = ""
         var sessionSegments = ""
@@ -156,7 +157,7 @@ internal class ComposerDictation {
                 service.startListening(intent)
                 if (Build.VERSION.SDK_INT >= 33) source?.start(
                     onLevel = { if (recognizer === service) addLevel(it) },
-                    onFailure = ::fail,
+                    onFailure = { if (recognizer === service) endSession(null) },
                 )
             } catch (_: RuntimeException) {
                 fail()
@@ -165,6 +166,7 @@ internal class ComposerDictation {
         listen(withAudioSource = true)
     }
 
+    private var reportTimeout: (() -> Unit)? = null
     private var releaseSource: (() -> Unit)? = null
 
     fun pause(then: (() -> Unit)? = null) {
@@ -174,7 +176,11 @@ internal class ComposerDictation {
             finishing = true
             finishListening?.invoke()
             if (finishing) callbacks.postDelayed({
-                if (finishing) close(discard = false)
+                if (finishing) {
+                    val notify = reportTimeout
+                    close(discard = false)
+                    notify?.invoke()
+                }
             }, 5000)
         }
     }
@@ -186,6 +192,7 @@ internal class ComposerDictation {
         releaseSource?.invoke()
         releaseSource = null
         finishListening = null
+        reportTimeout = null
         finishEdit?.invoke(discard)
         finishEdit = null
         afterFinal = null

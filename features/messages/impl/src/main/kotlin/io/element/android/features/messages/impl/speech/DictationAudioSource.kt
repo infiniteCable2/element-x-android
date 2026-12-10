@@ -8,6 +8,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.speech.RecognizerIntent
 import android.system.ErrnoException
@@ -65,11 +66,14 @@ internal class DictationAudioSource : Closeable {
                         main.post { if (recording) onLevel(rms) }
                     }
                     var offset = 0
+                    var lastWrite = SystemClock.elapsedRealtime()
                     while (recording && offset < count) {
                         try {
                             offset += Os.write(fd, buffer, offset, count - offset)
+                            lastWrite = SystemClock.elapsedRealtime()
                         } catch (e: ErrnoException) {
                             if (e.errno != OsConstants.EAGAIN) throw e
+                            check(SystemClock.elapsedRealtime() - lastWrite < 4000) { "Recognizer stopped reading its audio source" }
                             Thread.sleep(10)
                         }
                     }
