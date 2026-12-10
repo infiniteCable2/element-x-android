@@ -18,13 +18,14 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.timeline.model.event.TranscriptMedia
 import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 
@@ -33,10 +34,10 @@ internal val LocalAudioTranscriptService = staticCompositionLocalOf<AudioTranscr
 @SingleIn(RoomScope::class)
 @Inject
 class AudioTranscriptService(private val loader: MatrixMediaLoader) {
-    private val cache = LruCache<Pair<io.element.android.libraries.matrix.api.media.MediaSource, String>, String>(64)
+    private val cache = LruCache<Pair<io.element.android.libraries.matrix.api.media.MediaSource, String>, FileTranscript>(64)
 
     @RequiresApi(33)
-    internal suspend fun transcribe(context: Context, content: TranscriptMedia): String {
+    internal suspend fun transcribe(context: Context, content: TranscriptMedia): FileTranscript {
         val locale = Locale.getDefault().toLanguageTag()
         val key = content.mediaSource to locale
         cache.get(key)?.let { return it }
@@ -49,7 +50,9 @@ class AudioTranscriptService(private val loader: MatrixMediaLoader) {
                 }
             }
             val text = withContext(Dispatchers.IO) {
-                transcribeSections(pcm, format) { section, quietOnly ->
+                transcribeSections(pcm, format, gapAt = { seconds ->
+                    context.getString(R.string.screen_room_transcript_gap, seconds / 60, seconds % 60)
+                }) { section, _ ->
                     ParcelFileDescriptor.open(section, ParcelFileDescriptor.MODE_READ_ONLY).use { audio ->
                         val length = section.length()
                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -61,14 +64,18 @@ class AudioTranscriptService(private val loader: MatrixMediaLoader) {
                             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, format.encoding)
                             putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
                         }
-                        val result = recognizeFile(context, intent, quietOnly)
+                        val result = recognizeFile(context, intent)
                         // A recognizer can ignore EXTRA_AUDIO_SOURCE. Never display microphone results for a file.
-                        check(Os.lseek(audio.fileDescriptor, 0, OsConstants.SEEK_CUR) == length && length > 0)
-                        result
+                        val consumed = Os.lseek(audio.fileDescriptor, 0, OsConstants.SEEK_CUR)
+                        when {
+                            consumed == length && length > 0 -> result
+                            consumed == 0L -> throw FileRecognitionFailure()
+                            else -> null // A partially read utterance cannot be reported as complete.
+                        }
                     }
                 }
             }
-            cache.put(key, text)
+            if (text.complete && text.text.isNotEmpty()) cache.put(key, text)
             return text
         } finally {
             pcm.delete()
@@ -76,7 +83,7 @@ class AudioTranscriptService(private val loader: MatrixMediaLoader) {
     }
 
     @RequiresApi(33)
-    private suspend fun recognizeFile(context: Context, intent: Intent, quietOnly: Boolean): String = withContext(Dispatchers.Main.immediate) {
+    private suspend fun recognizeFile(context: Context, intent: Intent): String = withContext(Dispatchers.Main.immediate) {
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         try {
             val answer = CompletableDeferred<String>()
@@ -95,12 +102,15 @@ class AudioTranscriptService(private val loader: MatrixMediaLoader) {
                 }
 
                 override fun onError(error: Int) {
-                    if (quietOnly && error == SpeechRecognizer.ERROR_NO_MATCH) answer.complete("")
-                    else answer.completeExceptionally(IllegalStateException("Recognition error " + error))
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        answer.complete(segments.finish(null))
+                    } else {
+                        answer.completeExceptionally(FileRecognitionFailure(error))
+                    }
                 }
             })
             recognizer.startListening(intent)
-            withTimeout(10 * 60_000L) { answer.await().also { check(quietOnly || it.isNotBlank()) } }
+            withTimeoutOrNull(10 * 60_000L) { answer.await() } ?: throw FileRecognitionFailure()
         } finally {
             recognizer.destroy()
         }

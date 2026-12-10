@@ -32,7 +32,7 @@ class TranscriptSectionsTest {
         }
         val delivered = ByteArrayOutputStream()
         var requests = 0
-        val result = transcribeSections(pcm, PcmFormat(rate, 1, AudioFormat.ENCODING_PCM_16BIT)) { chunk, _ ->
+        val result = transcribeSections(pcm, PcmFormat(rate, 1, AudioFormat.ENCODING_PCM_16BIT), gapAt = { error("Unexpected gap") }) { chunk, _ ->
             val bytes = chunk.readBytes()
             assertThat(bytes.size).isAtMost(12 * rate * 2)
             delivered.write(bytes)
@@ -42,6 +42,39 @@ class TranscriptSectionsTest {
         assertThat((0 until bytes.size step 2).count { bytes[it] != 0.toByte() || bytes[it + 1] != 0.toByte() }).isEqualTo(expectedSpeech)
         assertThat((bytes.last().toInt() and 255) * 256 + (bytes[bytes.size - 2].toInt() and 255)).isEqualTo(14000)
         assertThat(requests).isAtLeast(5)
-        assertThat(result).isEqualTo((1..requests).joinToString(" ") { "Teil $it" })
+        assertThat(result).isEqualTo(FileTranscript((1..requests).joinToString(" ") { "Teil $it" }, true))
+    }
+
+    @Test
+    fun `a short missed passage leaves a timed gap and later speech stays visible`() = runTest {
+        val pcm = folder.newFile()
+        pcm.writeBytes(ByteArray(6 * 2 * 1000) { i -> if (i / 2000 % 2 == 0) 48 else 0 })
+        val answers = listOf("Anfang", "", "Ende").iterator()
+        val result = transcribeSections(pcm, PcmFormat(1000, 1, AudioFormat.ENCODING_PCM_16BIT), gapAt = { "gap@$it" }) { _, _ -> answers.next() }
+        assertThat(result).isEqualTo(FileTranscript("Anfang gap@1 Ende", false))
+    }
+
+    @Test
+    fun `a partially read long section is retried in order without dropping the ending`() = runTest {
+        val pcm = folder.newFile()
+        pcm.writeBytes(ByteArray(10 * 2 * 1000) { 48 })
+        val seconds = mutableListOf<Int>()
+        val result = transcribeSections(pcm, PcmFormat(1000, 1, AudioFormat.ENCODING_PCM_16BIT), gapAt = { "gap" }) { part, _ ->
+            val duration = (part.length() / 2000).toInt()
+            seconds.add(duration)
+            if (duration > 4) null else "Teil ${seconds.size - 1}"
+        }
+        assertThat(seconds).containsExactly(10, 4, 4, 2).inOrder()
+        assertThat(result).isEqualTo(FileTranscript("Teil 1 Teil 2 Teil 3", true))
+    }
+
+    @Test
+    fun `silent audio gives the no speech result without starting recognition`() = runTest {
+        val pcm = folder.newFile()
+        pcm.writeBytes(ByteArray(2000))
+        val result = transcribeSections(pcm, PcmFormat(1000, 1, AudioFormat.ENCODING_PCM_16BIT), gapAt = { error("Unexpected gap") }) { _, _ ->
+            error("Unexpected recognizer call")
+        }
+        assertThat(result).isEqualTo(FileTranscript("", true))
     }
 }

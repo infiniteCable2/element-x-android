@@ -68,6 +68,13 @@ class ComposerDictationTest : RobolectricTest() {
             assertThat(dictation.active).isTrue()
             dictation.close(discard = true)
             assertThat(editor.text.toString()).isEqualTo("Route zum See bitte")
+            dictation.start(activity, editor) { error("Recognition failed") }
+            listener.captured.onPartialResults(result("morgen"))
+            editor.onCreateInputConnection(EditorInfo())!!.finishComposingText()
+            editor.text.replace(editor.length() - 6, editor.length(), "heute")
+            listener.captured.onPartialResults(result("morgen früh"))
+            dictation.close(discard = true)
+            assertThat(editor.text.toString()).isEqualTo("Route zum See bitte heute")
         } finally {
             dictation.close(discard = false)
             unmockkConstructor(DictationAudioSource::class)

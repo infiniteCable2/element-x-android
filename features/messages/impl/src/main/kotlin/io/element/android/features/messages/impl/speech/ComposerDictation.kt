@@ -48,8 +48,20 @@ internal class ComposerDictation {
         val start = minOf(left, right)
         val selected = editor.text.subSequence(start, maxOf(left, right))
         val prefix = if (start > 0 && !editor.text[start - 1].isWhitespace()) " " else ""
-        var provisional = false
-        fun stillComposing() = !provisional || BaseInputConnection.getComposingSpanStart(editor.text) >= 0
+        var rendered: String? = null
+        fun prepareEdit(): Boolean {
+            if (!editor.hasFocus()) return false
+            val expected = rendered ?: selected.toString()
+            val end = start + expected.length
+            val editable = editor.text
+            if (end > editable.length || !editable.regionMatches(start, expected, 0, expected.length)) return false
+            if (rendered != null && (editor.selectionStart != end || editor.selectionEnd != end)) return false
+            if (BaseInputConnection.getComposingSpanStart(editable) == start && BaseInputConnection.getComposingSpanEnd(editable) == end) return true
+            // Samsung Keyboard and other IMEs can finish or move their composing span between partial results.
+            // Restore only the unchanged range this dictation owns, preserving the rest of the draft.
+            input.finishComposingText()
+            return input.setSelection(start, end)
+        }
         active = true
         reportTimeout = onError
         var accumulated = ""
@@ -58,16 +70,22 @@ internal class ComposerDictation {
         fun words(vararg words: String) = words.filter(String::isNotBlank).joinToString(" ")
         fun visibleText() = words(accumulated, sessionSegments, partial)
         fun render() {
-            if (editor.hasFocus() && stillComposing() && visibleText().isNotBlank()) {
-                provisional = input.setComposingText(prefix + visibleText(), 1)
+            val text = visibleText()
+            if (text.isNotBlank() && prepareEdit()) {
+                val next = prefix + text
+                if (input.setComposingText(next, 1)) rendered = next
             }
         }
         finishEdit = { discard ->
-            if (discard && provisional && stillComposing()) input.commitText(selected, 1)
-            input.finishComposingText()
+            if (rendered != null) {
+                if (discard && prepareEdit()) input.commitText(selected, 1)
+                else if (BaseInputConnection.getComposingSpanStart(editor.text) == start &&
+                    BaseInputConnection.getComposingSpanEnd(editor.text) == start + rendered.orEmpty().length) input.finishComposingText()
+            }
         }
         fun complete() {
-            val accepted = visibleText().isNotBlank() && editor.hasFocus() && stillComposing() && input.commitText(prefix + visibleText(), 1)
+            val accepted = visibleText().isNotBlank() && prepareEdit() && input.commitText(prefix + visibleText(), 1)
+            if (accepted) rendered = null
             val send = afterFinal
             close(discard = !accepted)
             if (accepted) send?.invoke()

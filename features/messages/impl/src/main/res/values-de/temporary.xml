@@ -3,6 +3,11 @@
     <string name="action_collapse_transcript">Transkript einklappen</string>
     <string name="common_transcribing">Wird transkribiert …</string>
     <string name="error_local_transcript">Lokale Transkription nicht verfügbar.</string>
+    <string name="screen_room_transcript_gap">[Ab %1$d:%2$02d undeutlich]</string>
+    <string name="screen_room_transcript_no_speech">In dieser Aufnahme konnte keine Sprache erkannt werden.</string>
+    <string name="screen_room_transcript_language">Die gewählte Sprache steht für die lokale Erkennung nicht zur Verfügung. Prüfe die heruntergeladenen Sprachen.</string>
+    <string name="screen_room_transcript_busy">Die Spracherkennung ist gerade belegt. Klappe das Transkript für einen neuen Versuch zu und wieder auf.</string>
+    <string name="screen_room_transcript_retry">Die Aufnahme konnte nicht verarbeitet werden. Klappe das Transkript für einen neuen Versuch zu und wieder auf.</string>
     <string name="common_capture_voice">Sprachnachricht</string>
     <string name="common_capture_video">Videonachricht</string>
     <string name="common_capture_dictation">Diktat</string>

@@ -4,11 +4,14 @@
 package io.element.android.features.messages.impl.speech
 
 import android.os.Build
+import android.speech.SpeechRecognizer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -21,7 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -56,19 +61,25 @@ internal fun TranscriptBubble(
     val outerExpansion = LocalBubbleTranscriptExpansion.current
     val expansion: MutableState<Boolean> = outerExpansion ?: remember(attachment) { mutableStateOf(false) }
     val expanded = expansion.value
-    var transcript by remember(attachment) { mutableStateOf<String?>(null) }
-    var failed by remember(attachment) { mutableStateOf(false) }
+    var transcript by remember(attachment) { mutableStateOf<FileTranscript?>(null) }
+    var failureMessage by remember(attachment) { mutableStateOf<Int?>(null) }
     LaunchedEffect(expanded, attachment) {
-        if (expanded && transcript == null) {
-            failed = false
+        if (expanded && (transcript?.complete != true || transcript?.text.isNullOrEmpty())) {
+            failureMessage = null
             try {
                 transcript = service.transcribe(context, attachment)
             } catch (_: TimeoutCancellationException) {
-                failed = true
+                failureMessage = R.string.screen_room_transcript_retry
+            } catch (failure: FileRecognitionFailure) {
+                failureMessage = when (failure.code) {
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> R.string.screen_room_transcript_language
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> R.string.screen_room_transcript_busy
+                    else -> R.string.screen_room_transcript_retry
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                failed = true
+                failureMessage = R.string.error_local_transcript
             }
         }
     }
@@ -81,7 +92,9 @@ internal fun TranscriptBubble(
             HorizontalDivider()
             SelectionContainer {
                 Text(
-                    text = transcript ?: stringResource(if (failed) R.string.error_local_transcript else R.string.common_transcribing),
+                    text = transcript?.text?.takeIf(String::isNotEmpty) ?: stringResource(
+                        failureMessage ?: if (transcript == null) R.string.common_transcribing else R.string.screen_room_transcript_no_speech,
+                    ),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     style = ElementTheme.typography.fontBodyMdRegular,
                 )
@@ -105,6 +118,8 @@ private fun TranscriptToggle(expanded: Boolean, onToggle: () -> Unit, modifier: 
     Box(
         modifier = modifier
             .size(24.dp)
+            .clip(CircleShape)
+            .background(ElementTheme.colors.bgCanvasDefault)
             .clickable(role = Role.Button) { onToggle() },
         contentAlignment = Alignment.Center,
     ) {
@@ -117,7 +132,11 @@ private fun TranscriptToggle(expanded: Boolean, onToggle: () -> Unit, modifier: 
         Icon(
             painter = painterResource(R.drawable.ic_transcript_chevron),
             contentDescription = null,
-            modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
+            modifier = Modifier.size(18.dp).graphicsLayer {
+                // Rotate inside the speech bubble body, above its tail.
+                transformOrigin = TransformOrigin(0.5f, 10.5f / 24f)
+                rotationZ = if (expanded) 180f else 0f
+            },
             tint = ElementTheme.colors.iconSecondary,
         )
     }

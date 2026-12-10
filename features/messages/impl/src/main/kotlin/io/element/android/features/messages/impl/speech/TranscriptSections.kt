@@ -9,12 +9,18 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 
+internal data class FileTranscript(val text: String, val complete: Boolean)
+
+internal class FileRecognitionFailure(val code: Int? = null) : Exception()
+
 /** Present one bounded utterance to the recognizer at a time. Some services end a file request at its first pause. */
 internal suspend fun transcribeSections(
     pcm: File,
     format: PcmFormat,
-    recognize: suspend (File, Boolean) -> String,
-): String {
+    gapAt: (seconds: Long) -> String,
+    maxSectionSeconds: Int = 12,
+    recognize: suspend (File, Boolean) -> String?,
+): FileTranscript {
     val sampleBytes = when (format.encoding) {
         AudioFormat.ENCODING_PCM_8BIT -> 1
         AudioFormat.ENCODING_PCM_16BIT -> 2
@@ -26,6 +32,9 @@ internal suspend fun transcribeSections(
     require(format.rate > 0 && frameBytes > 0 && pcm.length() % frameBytes == 0L)
     val window = ByteArray(maxOf(1, format.rate / 50) * frameBytes)
     val texts = mutableListOf<String>()
+    var hasWords = false
+    var complete = true
+    var framesRead = 0L
     val section = File.createTempFile("utterance-", ".pcm", pcm.parentFile)
     try {
         pcm.inputStream().buffered().use { input ->
@@ -52,14 +61,39 @@ internal suspend fun transcribeSections(
                         samples += count / frameBytes
                         quietSamples = if (peak < 0.012) quietSamples + count / frameBytes else 0
                         // Split at pauses or, for continuous speech, at a bounded recognizer input length.
-                    } while (!eof && samples < format.rate * 12L &&
+                    } while (!eof && samples < format.rate.toLong() * maxSectionSeconds &&
                         (quietOnly || quietSamples < if (samples >= format.rate * 9L) format.rate * 0.08 else format.rate * 0.4)
                     )
                 }
-                if (hasSignal) recognize(section, quietOnly).trim().takeIf(String::isNotEmpty)?.let(texts::add)
+                if (hasSignal) {
+                    val startSeconds = framesRead / format.rate
+                    val result = try {
+                        val text = recognize(section, quietOnly)?.trim()
+                        if (!quietOnly && text.isNullOrEmpty() && samples > format.rate * 4L && maxSectionSeconds > 4) {
+                            // Retry only the unrecognised section in shorter requests, once.
+                            transcribeSections(section, format, { gapAt(startSeconds + it) }, 4, recognize)
+                        } else {
+                            FileTranscript(text.orEmpty(), !text.isNullOrEmpty() || (quietOnly && text != null))
+                        }
+                    } catch (failure: FileRecognitionFailure) {
+                        if (!hasWords) throw failure
+                        // Preserve the verified prefix if the recognition service becomes unavailable.
+                        texts.add(gapAt(startSeconds))
+                        complete = false
+                        break
+                    }
+                    if (result.text.isNotEmpty()) {
+                        texts.add(result.text)
+                        hasWords = true
+                    } else if (!result.complete) {
+                        texts.add(gapAt(startSeconds))
+                    }
+                    complete = complete && result.complete
+                }
+                framesRead += samples
             }
         }
-        return texts.joinToString(" ").also { check(it.isNotBlank()) }
+        return FileTranscript(if (hasWords) texts.joinToString(" ") else "", complete)
     } finally {
         section.delete()
     }
