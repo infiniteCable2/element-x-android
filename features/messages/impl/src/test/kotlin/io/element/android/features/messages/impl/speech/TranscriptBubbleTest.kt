@@ -10,12 +10,31 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.features.messages.impl.R
+import io.element.android.features.messages.impl.timeline.model.event.aTimelineItemVideoContent
 import io.element.android.features.messages.impl.timeline.model.event.aTimelineItemAudioContent
 import io.element.android.libraries.matrix.test.media.FakeMatrixMediaLoader
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
 
 class TranscriptBubbleTest : RobolectricTest() {
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the marked video can be opened and collapsed independently of playback`() = runAndroidComposeUiTest<ComponentActivity> {
+        val service = AudioTranscriptService(FakeMatrixMediaLoader())
+        val content = aTimelineItemVideoContent().copy(isVideoNote = true)
+        val show = requireNotNull(activity).getString(R.string.action_show_transcript)
+        val hide = requireNotNull(activity).getString(R.string.action_collapse_transcript)
+        setContent {
+            CompositionLocalProvider(LocalAudioTranscriptService provides service) {
+                TranscriptBubble(content, enabled = content.isVideoNote, onContentLayoutChange = {}) { Text("Video 0:08") }
+            }
+        }
+        onNodeWithContentDescription(show).performClick()
+        onNodeWithText("Video 0:08").assertExists()
+        onNodeWithContentDescription(hide).performClick()
+        onNodeWithContentDescription(show).assertExists()
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun `transcript toggle retains the audio player through expand and collapse`() = runAndroidComposeUiTest<ComponentActivity> {

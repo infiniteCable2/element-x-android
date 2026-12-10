@@ -66,6 +66,7 @@ fun TimelineItemAttachmentsListView(
     content: TimelineItemAttachmentsContent,
     onGalleryItemClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    showVideoTranscripts: Boolean = true,
 ) {
     val contentValidationState = rememberEventContentValidationState(
         eventId = eventId,
@@ -133,7 +134,7 @@ fun TimelineItemAttachmentsListView(
                         CircularProgressIndicator(modifier = Modifier.padding(8.dp).align(Alignment.CenterHorizontally))
                     }
                     ContentValidationValue.Valid -> {
-                        TranscriptBubble(attachment, enabled = attachment.isVideoNote, onContentLayoutChange = {}) {
+                        TranscriptBubble(attachment, enabled = showVideoTranscripts && attachment.isVideoNote, onContentLayoutChange = {}) {
                             AttachmentListItem(
                                 attachment = attachment,
                                 onClick = { onGalleryItemClick(index) },

@@ -206,6 +206,7 @@ fun TimelineItemEventContentView(
                     onLongClick = onLongClick,
                 )
                 is TimelineItemAttachmentsContent -> TimelineItemAttachmentsListView(
+                    showVideoTranscripts = !hideMediaContent,
                     eventId = eventId,
                     content = content,
                     onGalleryItemClick = { index -> onGalleryItemClick(index) },
