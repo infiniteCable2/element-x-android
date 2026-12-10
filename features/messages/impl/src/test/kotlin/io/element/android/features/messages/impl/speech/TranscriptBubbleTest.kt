@@ -22,7 +22,9 @@ import io.element.android.features.messages.impl.timeline.model.event.aTimelineI
 import io.element.android.libraries.matrix.test.media.FakeMatrixMediaLoader
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TranscriptBubbleTest : RobolectricTest() {
     @OptIn(ExperimentalTestApi::class)
     @Test
@@ -46,8 +48,7 @@ class TranscriptBubbleTest : RobolectricTest() {
         val player = onNodeWithText("Player").fetchSemanticsNode().boundsInRoot
         val icon = toggle.fetchSemanticsNode().boundsInRoot
         assertThat(icon.left).isGreaterThan(player.right)
-        assertThat(icon.center.x).isGreaterThan(time.left)
-        assertThat(icon.center.x).isLessThan(time.right)
+        assertThat(icon.right).isWithin(1f).of(time.right)
         assertThat(icon.bottom).isLessThan(time.top)
         toggle.performClick()
         onNodeWithContentDescription(hide).assertExists()
