@@ -149,10 +149,10 @@ class MessageComposerPresenter(
     private val contentScannerService: ContentScannerService,
     private val contentValidationCache: EventContentValidationCache,
     private val dispatchers: CoroutineDispatchers,
-    captureDrafts: CaptureDrafts? = null,
-    private val orderedInputSupport: OrderedInputSupport? = null,
+    captureDrafts: CaptureDrafts,
+    private val orderedInputSupport: OrderedInputSupport,
 ) : Presenter<MessageComposerState> {
-    private val captureDraft = captureDrafts?.forThread(threadRoot?.value)
+    private val captureDraft = captureDrafts.forThread(threadRoot?.value)
     @AssistedFactory
     interface Factory {
         fun create(
@@ -182,12 +182,12 @@ class MessageComposerPresenter(
         val localCoroutineScope = rememberCoroutineScope()
 
         val roomInfo by room.roomInfoFlow.collectAsState()
-        val captures = captureDraft?.parts?.collectAsState()?.value.orEmpty()
-        val captureBusy = captureDraft?.busy?.collectAsState()?.value == true
-        val interruptedSend = !captureDraft?.uncertainParts?.collectAsState()?.value.isNullOrEmpty()
+        val captures = captureDraft.parts.collectAsState().value
+        val captureBusy = captureDraft.busy.collectAsState().value
+        val interruptedSend = captureDraft.uncertainParts.collectAsState().value.isNotEmpty()
         LaunchedEffect(captureDraft) {
             try {
-                captureDraft?.load()
+                captureDraft.load()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -268,7 +268,7 @@ class MessageComposerPresenter(
             }
         )
 
-        val draftFilesPicker = captureDraft?.let { draft ->
+        val draftFilesPicker = captureDraft.let { draft ->
             mediaPickerProvider.registerFileMultiPicker(AnyMimeTypes) { uris ->
                 if (uris.isNotEmpty() && draft.busy.compareAndSet(false, true)) {
                     val text = textEditorState.messageMarkdown(permalinkBuilder)
@@ -313,7 +313,7 @@ class MessageComposerPresenter(
                     }
                 }
                 is MessageComposerEvent.AddCapture -> {
-                    val draft = captureDraft ?: return
+                    val draft = captureDraft
                     if (!draft.busy.compareAndSet(false, true)) return
                     val text = textEditorState.messageMarkdown(permalinkBuilder)
                     sessionCoroutineScope.launch {
@@ -332,7 +332,7 @@ class MessageComposerPresenter(
                     }
                 }
                 is MessageComposerEvent.CheckInterruptedSend -> {
-                    val draft = captureDraft ?: return
+                    val draft = captureDraft
                     if (!draft.busy.compareAndSet(false, true)) return
                     sessionCoroutineScope.launch {
                         try {
@@ -343,12 +343,12 @@ class MessageComposerPresenter(
                     }
                 }
                 is MessageComposerEvent.RemoveCapture -> {
-                    sessionCoroutineScope.launch { captureDraft?.takeUnless { it.busy.value }?.remove(event.id) }
+                    sessionCoroutineScope.launch { captureDraft.takeUnless { it.busy.value }?.remove(event.id) }
                 }
                 is MessageComposerEvent.SendMessage -> {
                     val draft = captureDraft
-                    if (draft?.busy?.value == true || draft?.uncertainParts?.value?.isNotEmpty() == true) return
-                    if (draft != null && draft.parts.value.isNotEmpty()) {
+                    if (draft.busy.value || draft.uncertainParts.value.isNotEmpty()) return
+                    if (draft.parts.value.isNotEmpty()) {
                         if (!draft.busy.compareAndSet(false, true)) return
                         val tail = textEditorState.messageMarkdown(permalinkBuilder)
                         sessionCoroutineScope.launch {
@@ -358,7 +358,7 @@ class MessageComposerPresenter(
                                     if (textEditorState.messageMarkdown(permalinkBuilder) == tail) textEditorState.reset()
                                 }
                                 val route = if (draft.parts.value.size > 1) {
-                                    requireNotNull(orderedInputSupport).forRoom(room.sessionId, room.roomId)
+                                    orderedInputSupport.forRoom(room.sessionId, room.roomId)
                                 } else OrderedInputSupport.Route.OrdinaryChat
                                 if (route == OrderedInputSupport.Route.Unavailable) {
                                     snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_gateway))
@@ -406,7 +406,7 @@ class MessageComposerPresenter(
                 }
                 MessageComposerEvent.AddFilesToDraft -> {
                     showAttachmentSourcePicker = false
-                    draftFilesPicker?.launch()
+                    draftFilesPicker.launch()
                 }
                 MessageComposerEvent.DismissAttachmentMenu -> showAttachmentSourcePicker = false
                 MessageComposerEvent.PickAttachmentSource.FromGallery -> localCoroutineScope.launch {
@@ -531,7 +531,7 @@ class MessageComposerPresenter(
             captureParts = captures,
             interruptedSend = interruptedSend && !captureBusy,
             captureBusy = captureBusy || interruptedSend,
-            captureUri = { captureDraft?.uri(it) },
+            captureUri = { captureDraft.uri(it) },
             textEditorState = textEditorState,
             isFullScreen = isFullScreen.value,
             mode = messageComposerContext.composerMode,

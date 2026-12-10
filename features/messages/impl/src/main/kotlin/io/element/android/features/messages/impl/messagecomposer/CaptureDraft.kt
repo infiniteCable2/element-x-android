@@ -61,6 +61,10 @@ internal class CaptureDraft(private val dir: File, private val resolver: Content
 
     suspend fun load() = lock.withLock {
         if (!loaded) withContext(Dispatchers.IO) {
+            if (!dir.exists()) {
+                loaded = true
+                return@withContext
+            }
             val metadata = AtomicFile(File(dir, "draft.json"))
             parts.value = try {
                 Json.decodeFromString<List<CapturePart>>(metadata.readFully().decodeToString())

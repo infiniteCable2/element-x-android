@@ -75,6 +75,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class MessageComposerPresenterSlashCommandTest {
+    @get:org.junit.Rule val captureFolder = org.junit.rules.TemporaryFolder()
     @get:Rule
     val warmUpRule = WarmUpRule()
 
@@ -279,6 +280,14 @@ class MessageComposerPresenterSlashCommandTest {
         slashCommandService: SlashCommandService = FakeSlashCommandService(),
         featureFlagService: FakeFeatureFlagService = FakeFeatureFlagService(),
     ) = MessageComposerPresenter(
+        captureDrafts = CaptureDrafts(
+            io.element.android.libraries.matrix.test.FakeMatrixClient(
+                sessionPaths = io.element.android.libraries.matrix.api.paths.SessionPaths(captureFolder.root, captureFolder.root),
+            ),
+            room,
+            io.mockk.mockk(relaxed = true),
+        ),
+        orderedInputSupport = { _, _ -> io.element.android.libraries.preferences.api.store.OrderedInputSupport.Route.OrdinaryChat },
         navigator = navigator,
         sessionCoroutineScope = this,
         threadRoot = threadRoot,
