@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +38,8 @@ import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 
+private val LocalBubbleTranscriptExpansion = compositionLocalOf<MutableState<Boolean>?> { null }
+
 @Composable
 internal fun TranscriptBubble(
     attachment: TranscriptMedia,
@@ -48,7 +53,8 @@ internal fun TranscriptBubble(
         return
     }
     val context = LocalContext.current
-    var expanded by remember(attachment) { mutableStateOf(false) }
+    val outerExpansion = LocalBubbleTranscriptExpansion.current
+    var expanded by (outerExpansion ?: remember(attachment) { mutableStateOf(false) })
     var transcript by remember(attachment) { mutableStateOf<String?>(null) }
     var failed by remember(attachment) { mutableStateOf(false) }
     LaunchedEffect(expanded, attachment) {
@@ -68,25 +74,7 @@ internal fun TranscriptBubble(
     Column(Modifier.onSizeChanged { onContentLayoutChange(ContentAvoidingLayoutData(contentWidth = it.width, contentHeight = it.height)) }) {
         Box {
             player()
-            Box(
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .size(24.dp)
-                    .clickable(role = Role.Button) { expanded = !expanded },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_audio_transcript),
-                    contentDescription = stringResource(if (expanded) R.string.action_collapse_transcript else R.string.action_show_transcript),
-                    modifier = Modifier.size(18.dp),
-                    tint = ElementTheme.colors.iconSecondary,
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_transcript_chevron),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
-                    tint = ElementTheme.colors.iconSecondary,
-                )
-            }
+            if (outerExpansion == null) TranscriptToggle(expanded, { expanded = !expanded }, Modifier.align(Alignment.TopEnd))
         }
         if (expanded) {
             HorizontalDivider()
@@ -98,5 +86,38 @@ internal fun TranscriptBubble(
                 )
             }
         }
+    }
+}
+
+/** The player's measured width can exclude the timestamp. Anchor to the complete bubble instead. */
+@Composable
+internal fun TimestampedTranscriptLayout(itemKey: Any, content: @Composable () -> Unit) {
+    val expanded = remember(itemKey) { mutableStateOf(false) }
+    Box {
+        CompositionLocalProvider(LocalBubbleTranscriptExpansion provides expanded) { content() }
+        TranscriptToggle(expanded.value, { expanded.value = !expanded.value }, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
+    }
+}
+
+@Composable
+private fun TranscriptToggle(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(24.dp)
+            .clickable(role = Role.Button) { onToggle() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_audio_transcript),
+            contentDescription = stringResource(if (expanded) R.string.action_collapse_transcript else R.string.action_show_transcript),
+            modifier = Modifier.size(18.dp),
+            tint = ElementTheme.colors.iconSecondary,
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_transcript_chevron),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
+            tint = ElementTheme.colors.iconSecondary,
+        )
     }
 }

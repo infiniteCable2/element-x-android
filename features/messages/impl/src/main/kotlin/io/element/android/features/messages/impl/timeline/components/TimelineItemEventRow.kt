@@ -41,6 +41,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import android.os.Build
+import io.element.android.features.messages.impl.speech.LocalAudioTranscriptService
+import io.element.android.features.messages.impl.speech.TimestampedTranscriptLayout
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -910,6 +914,7 @@ private fun MessageEventBubbleContent(
     /** Groups the different components in a Column with some space between them. */
     @Composable
     fun CommonLayout(
+        hasTranscript: Boolean,
         timestampPosition: TimestampPosition,
         showThreadDecoration: Boolean,
         paddingBehaviour: ContentPadding,
@@ -945,7 +950,7 @@ private fun MessageEventBubbleContent(
                 ThreadDecoration(modifier = Modifier.padding(top = 8.dp, start = 12.dp, end = 12.dp))
             }
         }
-        val contentWithTimestamp = @Composable {
+        val timestampedPlayer = @Composable {
             WithTimestampLayout(
                 timestampPosition = timestampPosition,
                 eventSink = eventSink,
@@ -958,6 +963,14 @@ private fun MessageEventBubbleContent(
                     eventContentView(contentModifier, onContentLayoutChange)
                 }
             )
+        }
+
+        val contentWithTimestamp = @Composable {
+            if (hasTranscript) {
+                TimestampedTranscriptLayout(event.eventId to event.content, timestampedPlayer)
+            } else {
+                timestampedPlayer()
+            }
         }
 
         val inReplyTo = @Composable { inReplyTo: InReplyToDetails ->
@@ -1061,6 +1074,12 @@ private fun MessageEventBubbleContent(
         }
     }
     CommonLayout(
+        hasTranscript = Build.VERSION.SDK_INT >= 33 && LocalAudioTranscriptService.current != null &&
+            contentValidationState.isValid() && when (val media = event.content) {
+                is TimelineItemVoiceContent, is TimelineItemAudioContent -> true
+                is TimelineItemVideoContent -> media.isVideoNote && !timelineProtectionState.hideMediaContent(event.eventId)
+                else -> false
+            },
         showThreadDecoration = timelineMode !is Timeline.Mode.Thread && event.threadInfo is TimelineItemThreadInfo.ThreadResponse,
         timestampPosition = timestampPosition,
         paddingBehaviour = paddingBehaviour,

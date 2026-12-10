@@ -48,54 +48,59 @@ class AudioTranscriptService(private val loader: MatrixMediaLoader) {
                     decodeAudio(file.path(), pcm)
                 }
             }
-            return ParcelFileDescriptor.open(pcm, ParcelFileDescriptor.MODE_READ_ONLY).use { audio ->
-                val length = pcm.length()
-                check(pcm.delete())
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
-                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, format.channels)
-                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, format.rate)
-                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, format.encoding)
-                    putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            val text = withContext(Dispatchers.IO) {
+                transcribeSections(pcm, format) { section, quietOnly ->
+                    ParcelFileDescriptor.open(section, ParcelFileDescriptor.MODE_READ_ONLY).use { audio ->
+                        val length = section.length()
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
+                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, format.channels)
+                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, format.rate)
+                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, format.encoding)
+                            putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+                        }
+                        val result = recognizeFile(context, intent, quietOnly)
+                        // A recognizer can ignore EXTRA_AUDIO_SOURCE. Never display microphone results for a file.
+                        check(Os.lseek(audio.fileDescriptor, 0, OsConstants.SEEK_CUR) == length && length > 0)
+                        result
+                    }
                 }
-                val result = recognizeFile(context, intent)
-                // A recognizer can ignore EXTRA_AUDIO_SOURCE. Never display microphone results for a file.
-                check(Os.lseek(audio.fileDescriptor, 0, OsConstants.SEEK_CUR) == length && length > 0)
-                cache.put(key, result)
-                result
             }
+            cache.put(key, text)
+            return text
         } finally {
             pcm.delete()
         }
     }
 
     @RequiresApi(33)
-    private suspend fun recognizeFile(context: Context, intent: Intent): String = withContext(Dispatchers.Main.immediate) {
+    private suspend fun recognizeFile(context: Context, intent: Intent, quietOnly: Boolean): String = withContext(Dispatchers.Main.immediate) {
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         try {
             val answer = CompletableDeferred<String>()
-            val segments = mutableListOf<String>()
+            val segments = TranscriptSegments()
             recognizer.setRecognitionListener(object : SpeechListener() {
                 override fun onSegmentResults(segmentResults: Bundle) {
-                    segmentResults.recognizedText()?.let(segments::add)
+                    segments.append(segmentResults.recognizedText())
                 }
 
                 override fun onEndOfSegmentedSession() {
-                    answer.complete(segments.joinToString(" "))
+                    answer.complete(segments.finish(null))
                 }
 
                 override fun onResults(results: Bundle?) {
-                    answer.complete(results?.recognizedText() ?: segments.joinToString(" "))
+                    answer.complete(segments.finish(results?.recognizedText()))
                 }
 
                 override fun onError(error: Int) {
-                    answer.completeExceptionally(IllegalStateException("Recognition error " + error))
+                    if (quietOnly && error == SpeechRecognizer.ERROR_NO_MATCH) answer.complete("")
+                    else answer.completeExceptionally(IllegalStateException("Recognition error " + error))
                 }
             })
             recognizer.startListening(intent)
-            withTimeout(10 * 60_000L) { answer.await().also { check(it.isNotBlank()) } }
+            withTimeout(10 * 60_000L) { answer.await().also { check(quietOnly || it.isNotBlank()) } }
         } finally {
             recognizer.destroy()
         }
