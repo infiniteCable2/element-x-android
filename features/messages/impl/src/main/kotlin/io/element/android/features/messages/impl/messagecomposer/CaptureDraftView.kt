@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.contentDescription
@@ -62,7 +63,8 @@ internal fun CaptureDraftView(state: MessageComposerState) {
                 }
             }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val tileHeight = 88.dp
+        LazyRow(modifier = Modifier.height(tileHeight), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(state.captureParts, key = { _, part -> part.id }) { index, part ->
                 val label = when {
                     part.text != null -> part.text
@@ -72,7 +74,7 @@ internal fun CaptureDraftView(state: MessageComposerState) {
                 }
                 val remove = stringResource(R.string.capture_remove_part, index + 1, label)
                 val canChange = !state.captureBusy && !state.interruptedSend
-                Box(Modifier.size(width = 116.dp, height = 88.dp).clip(RoundedCornerShape(8.dp))
+                Box(Modifier.size(width = 116.dp, height = tileHeight).clip(RoundedCornerShape(8.dp))
                     .background(ElementTheme.colors.bgSubtleSecondary)) {
                     val open = Modifier.fillMaxSize().clickable(enabled = part.mime != null && canChange) {
                         state.eventSink(MessageComposerEvent.OpenDraftMedia(part.id))

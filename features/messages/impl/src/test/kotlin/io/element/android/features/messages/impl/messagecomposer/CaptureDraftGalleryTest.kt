@@ -3,6 +3,8 @@ package io.element.android.features.messages.impl.messagecomposer
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -43,7 +45,7 @@ class CaptureDraftGalleryTest : RobolectricTest() {
                     )
                 }
                 MessageComposerView(
-                    modifier = Modifier.width(360.dp).testTag("room-composer"),
+                    modifier = Modifier.width(360.dp).height(IntrinsicSize.Min).testTag("room-composer"),
                     state = aMessageComposerState(
                         textEditorState = aTextEditorStateMarkdown(initialText = "Nova, welche Route würdest du empfehlen?"),
                         eventSink = events::add,
