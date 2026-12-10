@@ -173,7 +173,9 @@ class DefaultVoiceMessageComposerPresenter(
                 }
                 VoiceMessageRecorderEvent.Stop -> {
                     Timber.v("Voice message stop button pressed")
-                    localCoroutineScope.finishRecording()
+                    val startJob = quickRecordingStart
+                    quickRecordingStart = null
+                    localCoroutineScope.finishRecording(startJob)
                 }
                 VoiceMessageRecorderEvent.StopAndSend -> {
                     val startJob = quickRecordingStart ?: return
@@ -268,6 +270,9 @@ class DefaultVoiceMessageComposerPresenter(
             showPermissionRationaleDialog = permissionState.showDialog,
             showSendFailureDialog = showSendFailureDialog,
             keepScreenOn = keepScreenOn,
+            recording = (recorderState as? VoiceRecorderState.Finished)?.let {
+                io.element.android.features.messages.api.timeline.voicemessages.composer.CapturedVoice(it.file, it.mimeType, it.duration.inWholeMilliseconds, it.waveform)
+            },
             eventSink = ::handleEvent,
         )
     }
@@ -311,7 +316,8 @@ class DefaultVoiceMessageComposerPresenter(
         }
     }
 
-    private fun CoroutineScope.finishRecording() = launch {
+    private fun CoroutineScope.finishRecording(startJob: Job? = null) = launch {
+        startJob?.join()
         voiceRecorder.stopRecord()
         audioFocus.releaseAudioFocus()
     }

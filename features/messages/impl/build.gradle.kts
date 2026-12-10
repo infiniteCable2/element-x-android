@@ -12,6 +12,7 @@ import extension.testCommonDependencies
 plugins {
     id("io.element.android-compose-library")
     id("kotlin-parcelize")
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -26,6 +27,7 @@ android {
 setupDependencyInjection()
 
 dependencies {
+    implementation(libs.serialization.json)
     implementation(projects.features.assistant.impl)
     api(projects.features.messages.api)
     implementation(projects.appconfig)
@@ -72,6 +74,9 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.androidx.constraintlayout.compose)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
     implementation(libs.sigpwned.emoji4j)

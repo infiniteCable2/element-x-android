@@ -17,5 +17,6 @@ data class VoiceMessageComposerState(
     val showPermissionRationaleDialog: Boolean,
     val showSendFailureDialog: Boolean,
     val keepScreenOn: Boolean,
+    val recording: CapturedVoice? = null,
     val eventSink: (VoiceMessageComposerEvent) -> Unit,
 )
