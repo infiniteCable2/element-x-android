@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
+import io.element.android.libraries.textcomposer.model.TextEditorState
 import io.element.android.libraries.textcomposer.model.VoiceMessageRecorderEvent
 import io.element.android.libraries.textcomposer.model.VoiceMessageState
 import io.element.android.libraries.textcomposer.model.aTextEditorStateMarkdown
@@ -108,15 +109,38 @@ class TextComposerEndButtonTest : RobolectricTest() {
         return activity!!.getString(resId)
     }
 
+    @Test
+    fun `empty room editor shares the toolbar until focused and collapses again on blur`() = runAndroidComposeUiTest {
+        val state = aTextEditorStateMarkdown() as TextEditorState.Markdown
+        setTextComposer("", MessageComposerMode.Normal, draftContent = {}, state = state)
+        val editor = onNodeWithTag("text_editor", useUnmergedTree = true)
+        val plus = onNodeWithContentDescription(getString(R.string.rich_text_editor_a11y_add_attachment))
+        fun assertInline() {
+            val bounds = editor.fetchSemanticsNode().boundsInRoot
+            val button = plus.fetchSemanticsNode().boundsInRoot
+            assertThat(bounds.left).isAtLeast(button.right)
+            assertThat(bounds.center.y).isAtLeast(button.top)
+            assertThat(bounds.center.y).isAtMost(button.bottom)
+        }
+        assertInline()
+        runOnIdle { state.state.hasFocus = true }
+        assertThat(editor.fetchSemanticsNode().boundsInRoot.bottom).isAtMost(plus.fetchSemanticsNode().boundsInRoot.top)
+        runOnIdle { state.state.hasFocus = false }
+        assertInline()
+        runOnIdle { state.state.text.update("Draft", true) }
+        assertThat(editor.fetchSemanticsNode().boundsInRoot.bottom).isAtMost(plus.fetchSemanticsNode().boundsInRoot.top)
+    }
+
     private fun AndroidComposeUiTest<ComponentActivity>.setTextComposer(
         text: String,
         composerMode: MessageComposerMode,
         onVoiceRecorderEvent: (VoiceMessageRecorderEvent) -> Unit = {},
         draftContent: (@Composable () -> Unit)? = null,
+        state: TextEditorState = aTextEditorStateMarkdown(initialText = text, initialFocus = true),
     ) {
         setContent {
             TextComposer(
-                state = aTextEditorStateMarkdown(initialText = text, initialFocus = true),
+                state = state,
                 voiceMessageState = VoiceMessageState.Idle,
                 composerMode = composerMode,
                 draftContent = draftContent,

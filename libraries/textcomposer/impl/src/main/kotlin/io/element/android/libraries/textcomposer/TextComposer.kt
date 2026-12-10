@@ -49,6 +49,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -417,6 +418,7 @@ fun TextComposer(
     } else {
         val endButtonParams = rememberEndButtonParams()
         StandardLayout(
+            compactEditor = markdown.isEmpty() && !state.hasFocus() && composerMode == MessageComposerMode.Normal && voiceMessageState == VoiceMessageState.Idle,
             draftContent = draftContent,
             captureControls = captureControls?.let { controls -> { controls(canSendTextMessage) } },
             composerMode = composerMode,
@@ -473,6 +475,7 @@ private data class EndButtonParams(
 
 @Composable
 private fun StandardLayout(
+    compactEditor: Boolean,
     draftContent: (@Composable () -> Unit)?,
     captureControls: (@Composable () -> Unit)?,
     composerMode: MessageComposerMode,
@@ -629,16 +632,8 @@ private fun StandardLayout(
             ) {
                 Column(Modifier.weight(1f, fill = false)) {
                     draftContent()
-                    Box(Modifier.fillMaxWidth().heightIn(max = 160.dp)) { editor() }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    leadingAction()
-                    trailingAction()
-                }
+                ComposerToolbar(compactEditor, editor, leadingAction, trailingAction)
             }
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -646,6 +641,42 @@ private fun StandardLayout(
                 Box(Modifier.padding(vertical = 8.dp).weight(1f)) { editor() }
                 trailingAction()
             }
+        }
+    }
+}
+
+@Composable
+private fun ComposerToolbar(
+    compact: Boolean,
+    editor: @Composable () -> Unit,
+    leadingAction: @Composable () -> Unit,
+    trailingAction: @Composable () -> Unit,
+) {
+    // Keep the native editor mounted while its focused layout changes, preserving selection and IME.
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            Box { leadingAction() }
+            Box(Modifier.heightIn(max = 160.dp)) { editor() }
+            Box { trailingAction() }
+        },
+    ) { children, constraints ->
+        val width = constraints.maxWidth
+        val inset = 4.dp.roundToPx().coerceAtMost(width / 2)
+        val actionsWidth = width - 2 * inset
+        val loose = constraints.copy(minWidth = 0, minHeight = 0, maxWidth = actionsWidth)
+        val leading = children[0].measure(loose)
+        val trailing = children[2].measure(loose.copy(maxWidth = actionsWidth - leading.width))
+        val actionsHeight = maxOf(leading.height, trailing.height)
+        val editorWidth = if (compact) actionsWidth - leading.width - trailing.width else width
+        val editorHeightLimit = if (compact) constraints.maxHeight else (constraints.maxHeight - actionsHeight).coerceAtLeast(0)
+        val input = children[1].measure(constraints.copy(minWidth = editorWidth, maxWidth = editorWidth, minHeight = 0, maxHeight = editorHeightLimit))
+        val height = if (compact) maxOf(actionsHeight, input.height) else actionsHeight + input.height
+        layout(width, height.coerceAtLeast(constraints.minHeight)) {
+            val actionsTop = if (compact) (height - actionsHeight) / 2 else input.height
+            leading.placeRelative(inset, actionsTop + (actionsHeight - leading.height) / 2)
+            input.placeRelative(if (compact) inset + leading.width else 0, if (compact) (height - input.height) / 2 else 0)
+            trailing.placeRelative(width - inset - trailing.width, actionsTop + (actionsHeight - trailing.height) / 2)
         }
     }
 }
