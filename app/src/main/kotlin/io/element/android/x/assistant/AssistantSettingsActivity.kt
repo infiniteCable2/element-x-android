@@ -18,13 +18,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -51,7 +53,6 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
 import io.element.android.features.androidtoolbox.impl.MapsNavigationListenerBindings
-import io.element.android.features.assistant.impl.AssistantConsoleNavigation
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.handleSecureFlag
 import io.element.android.libraries.architecture.bindings
@@ -85,7 +86,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import io.element.android.features.assistant.impl.R as AssistantStrings
 
 class AssistantSettingsActivity : ComponentActivity() {
     companion object {
@@ -279,6 +279,20 @@ class AssistantSettingsActivity : ComponentActivity() {
                         },
                     ) { Text(stringResource(R.string.assistant_for_target, target.label)) }
                 }
+                if (page in setOf(AssistantSettingsPage.Voice, AssistantSettingsPage.Dot, AssistantSettingsPage.Appearance) &&
+                    main != null && voiceSelection?.hasSameConfirmedAssistantAs(main) != true) {
+                    Text(stringResource(R.string.assistant_android_target_hint), Modifier.padding(16.dp))
+                    AssistantSetupButton(
+                        text = stringResource(R.string.assistant_use_android_target, savedAssistantRoom?.label ?: main.roomId.value),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = canUseVoice,
+                        onClick = { scope.launch {
+                            if (app.assistantDirectory().navigation(sessionId).first().main?.hasSameConfirmedAssistantAs(main) == true) {
+                                prefs.setAndroidAssistantChat(main)
+                            }
+                        } },
+                    )
+                    return@PreferencePage
+                }
                 when (page) {
                     AssistantSettingsPage.Dot -> {
                         PreferenceSwitch(
@@ -297,7 +311,8 @@ class AssistantSettingsActivity : ComponentActivity() {
                                 openAndroidSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null)))
                             }
                         }
-                        Text(stringResource(R.string.assistant_dot_between))
+                        Text(stringResource(R.string.assistant_dot_between), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = ElementTheme.typography.fontBodyMdMedium)
                         DotGestureSetting(R.string.assistant_dot_tap, voiceOptions.overlay.tap) { action ->
                             scope.launch { prefs.updateAssistantOverlayOptions { it.copy(tap = action) } }
                         }
@@ -308,20 +323,6 @@ class AssistantSettingsActivity : ComponentActivity() {
                     }
                     AssistantSettingsPage.Voice -> {
                         val chat = selectedAssistant?.takeIf { it.sessionId == sessionId }
-                        if (voiceAvailable) {
-                            val status = when {
-                                !voiceOptions.overlay.showIdleDot -> R.string.assistant_dot_calls_only
-                                !assistantRole -> R.string.assistant_dot_role_needed
-                                !idleDotAccess -> R.string.screen_assistant_dot_android_permission
-                                !canUseVoice -> R.string.assistant_dot_choose_target
-                                else -> R.string.assistant_dot_enabled
-                            }
-                            SettingsItem(AssistantSettingsPage.Dot.title, stringResource(status)) { page = AssistantSettingsPage.Dot }
-                        }
-                        activeAttempt?.let { attempt ->
-                            SettingsItem(R.string.screen_assistant_voice_reopen) { if (controller.canReopen(attempt)) AssistantVoiceService.reopen(attempt) }
-                        }
-                        SettingsItem(R.string.screen_assistant_settings_system) { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
                         if (voiceAvailable && chat?.sessionId == sessionId) {
                             PreferenceSwitch(
                                 title = stringResource(R.string.screen_assistant_settings_direct_voice),
@@ -329,7 +330,6 @@ class AssistantSettingsActivity : ComponentActivity() {
                                 isChecked = chat.voiceEnabled,
                                 enabled = canUseVoice,
                                 onCheckedChange = { enabled -> scope.launch {
-                                    if (enabled && voiceSelection?.hasSameConfirmedAssistantAs(chat) != true) prefs.setAndroidAssistantChat(chat)
                                     prefs.setAndroidAssistantDirectVoice(chat, enabled)
                                 } },
                             )
@@ -351,6 +351,20 @@ class AssistantSettingsActivity : ComponentActivity() {
                                 )
                             }
                         }
+                        if (voiceAvailable) {
+                            val status = when {
+                                !voiceOptions.overlay.showIdleDot -> R.string.assistant_dot_calls_only
+                                !assistantRole -> R.string.assistant_dot_role_needed
+                                !idleDotAccess -> R.string.screen_assistant_dot_android_permission
+                                !canUseVoice -> R.string.assistant_dot_choose_target
+                                else -> R.string.assistant_dot_enabled
+                            }
+                            SettingsItem(AssistantSettingsPage.Dot.title, stringResource(status)) { page = AssistantSettingsPage.Dot }
+                        }
+                        activeAttempt?.let { attempt ->
+                            SettingsItem(R.string.screen_assistant_voice_reopen) { if (controller.canReopen(attempt)) AssistantVoiceService.reopen(attempt) }
+                        }
+                        SettingsItem(R.string.screen_assistant_settings_system) { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
                         SpeechTimeoutSetting(voiceOptions.speechTimeoutSeconds) { scope.launch { prefs.setAssistantSpeechTimeout(it) } }
                     }
                     AssistantSettingsPage.Tools -> {
@@ -358,7 +372,7 @@ class AssistantSettingsActivity : ComponentActivity() {
                         if (main != null) {
                             if (chat == null) {
                                 Text(stringResource(R.string.assistant_phone_unpaired), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                                Button(text = stringResource(R.string.assistant_pair_phone), modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                AssistantSetupButton(text = stringResource(R.string.assistant_pair_phone), modifier = Modifier.fillMaxWidth().padding(16.dp),
                                     onClick = { pairPhone = true })
                             } else {
                                 NodeConnection(app, chat.copy(confirmedAssistantUserId = main.confirmedAssistantUserId,
@@ -370,8 +384,8 @@ class AssistantSettingsActivity : ComponentActivity() {
                                     onCheckedChange = { enabled -> scope.launch { prefs.setAssistantNetworkNodeEnabled(chat, enabled) } },
                                 )
                             }
-                            SettingsItem(R.string.assistant_apps_devices) { page = AssistantSettingsPage.Apps }
-                            SettingsItem(R.string.screen_network_settings_title) {
+                            SettingsItem(R.string.assistant_apps_devices, enabled = chat != null) { page = AssistantSettingsPage.Apps }
+                            SettingsItem(R.string.screen_network_settings_title, enabled = chat != null) {
                                 startActivity(Intent(this@AssistantSettingsActivity, AssistantSettingsActivity::class.java)
                                     .putExtra("sessionId", sessionId.value).putExtra("networkSettings", true))
                             }
@@ -572,6 +586,19 @@ private enum class AssistantSettingsPage(@StringRes val title: Int) {
 }
 
 @Composable
+internal fun AssistantSetupButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    androidx.compose.material3.Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = ElementTheme.colors.bgAccentRest, contentColor = ElementTheme.colors.textOnSolidPrimary,
+        ),
+    ) { Text(text, style = ElementTheme.typography.fontBodyLgMedium) }
+}
+
+@Composable
 internal fun SettingsItem(
     @StringRes title: Int,
     description: String? = null,
@@ -642,21 +669,23 @@ private fun SpeechTimeoutSetting(seconds: Int, save: (Int) -> Unit) {
     val durations = AssistantVoiceOptions.speechTimeouts
     var position by remember(seconds) { mutableStateOf(durations.indexOf(seconds).coerceAtLeast(0)) }
     val chosen = durations[position]
-    Text(
-        if (chosen == 0) {
-            stringResource(R.string.screen_assistant_settings_speech_timeout_off)
-        } else {
-            stringResource(R.string.screen_assistant_settings_speech_timeout, chosen)
-        }
-    )
-    Slider(
-        value = position.toFloat(),
-        onValueChange = { position = it.roundToInt() },
-        valueRange = 0f..durations.lastIndex.toFloat(),
-        steps = durations.size - 2,
-        onValueChangeFinished = { save(durations[position]) },
-    )
-    Text(stringResource(R.string.screen_assistant_settings_speech_timeout_description))
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            if (chosen == 0) {
+                stringResource(R.string.screen_assistant_settings_speech_timeout_off)
+            } else {
+                stringResource(R.string.screen_assistant_settings_speech_timeout, chosen)
+            }
+        )
+        Slider(
+            value = position.toFloat(),
+            onValueChange = { position = it.roundToInt() },
+            valueRange = 0f..durations.lastIndex.toFloat(),
+            steps = durations.size - 2,
+            onValueChangeFinished = { save(durations[position]) },
+        )
+        Text(stringResource(R.string.screen_assistant_settings_speech_timeout_description))
+    }
 }
 
 @Composable
@@ -688,7 +717,7 @@ internal fun AssistantRoomPicker(
                     if (choice != null && replacingMain) {
                         Text(stringResource(R.string.assistant_replace_permissions, choice.settingsName()), Modifier.padding(bottom = 12.dp))
                     }
-                    Button(
+                    AssistantSetupButton(
                         text = choice?.let { stringResource(R.string.assistant_check_named, it.settingsName()) }
                             ?: stringResource(R.string.assistant_check_apply),
                         modifier = Modifier.fillMaxWidth(), enabled = choice != null, onClick = { choice?.let(onSelect) },
@@ -706,7 +735,9 @@ internal fun AssistantRoomPicker(
                 items(filtered, key = { it.roomId.value }) { room ->
                     val isSelected = room == choice
                     ListItem(
-                        modifier = Modifier.semantics { selected = isSelected },
+                        modifier = Modifier
+                            .background(if (isSelected) ElementTheme.colors.iconAccentPrimary.copy(alpha = 0.1f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .semantics { selected = isSelected },
                         leadingContent = ListItemContent.Custom {
                             Avatar(AvatarData(room.roomId.value, room.settingsName(), room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl,
                                 AvatarSize.RoomSelectRoomListItem), AvatarType.User)

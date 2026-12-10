@@ -114,7 +114,7 @@ class HomePresenterTest {
         val chat = AssistantChat(client.sessionId, nova, confirmedAssistantUserId = "@nova:example.org", confirmedAssistantDeviceId = "NOVA")
         val navigation = MutableStateFlow(AssistantNavigationState(visible = true, main = chat, chats = mapOf(nova to chat)))
         allRooms.summaries.value = listOf(
-            aRoomSummary(roomId = nova, isEncrypted = true, isDirect = true, joinedMembersCount = 2L, notificationCount = 2),
+            aRoomSummary(roomId = nova, isEncrypted = true, isDirect = true, joinedMembersCount = 2L, numUnreadNotifications = 2),
             aRoomSummary(roomId = friend),
         )
         val list = aRoomListState(contentState = aRoomsContentState(summaries = persistentListOf(

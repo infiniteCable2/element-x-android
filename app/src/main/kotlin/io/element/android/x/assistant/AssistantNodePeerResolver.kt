@@ -11,9 +11,7 @@ import dev.zacsweers.metro.SingleIn
 import io.element.android.features.androidtoolbox.api.OpenClawNodeBinding
 import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.libraries.matrix.api.MatrixClientProvider
-import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.exception.isNetworkError
-import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.sessionstorage.api.SessionStore

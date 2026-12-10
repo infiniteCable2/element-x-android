@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,10 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import io.element.android.libraries.preferences.api.store.AssistantNavigationState
+import io.element.android.libraries.matrix.api.core.RoomId
 import kotlinx.coroutines.launch
 
 @Inject
@@ -101,7 +106,7 @@ class HomePresenter(
                 }
         }
         var currentHomeNavigationBarItemOrdinal by rememberSaveable { mutableIntStateOf(HomeNavigationBarItem.Chats.ordinal) }
-        var navigation by remember(client.sessionId) { androidx.compose.runtime.mutableStateOf(io.element.android.libraries.preferences.api.store.AssistantNavigationState()) }
+        var navigation by remember(client.sessionId) { mutableStateOf(AssistantNavigationState()) }
         LaunchedEffect(client.sessionId, assistants) {
             assistants.navigation(client.sessionId).collect { updated ->
                 navigation = updated
@@ -110,9 +115,17 @@ class HomePresenter(
                 }
             }
         }
-        val rooms by client.roomListService.allRooms.summaries.collectAsState(initial = emptyList())
-        val assistantRooms = remember(navigation, rooms) { rooms.filter { navigation.contains(it) } }
-        val assistantIds = remember(assistantRooms) { assistantRooms.mapTo(mutableSetOf()) { it.roomId } }
+        val assistantNotifications: Map<RoomId, Long> = if (navigation.visible && navigation.chats.isNotEmpty()) {
+            val current = navigation
+            val counts by remember(client, current) {
+                client.roomListService.allRooms.summaries.map { rooms ->
+                    rooms.asSequence().filter(current::contains).associate { it.roomId to it.info.numUnreadNotifications }
+                }.distinctUntilChanged()
+            }.collectAsState(initial = emptyMap())
+            counts
+        } else emptyMap()
+        val assistantIds = assistantNotifications.keys
+        val assistantUnreadCount = assistantNotifications.values.sum()
         val roomListState = roomListPresenter.present()
         val content = roomListState.contentState
         val chatList = if (content is RoomListContentState.Rooms && assistantIds.isNotEmpty()) {
@@ -179,8 +192,8 @@ class HomePresenter(
             showMultiAccountAnnouncement = showMultiAccountAnnouncement,
             assistantVisible = navigation.visible,
             mainAssistant = navigation.main,
-            assistantUnreadCount = assistantRooms.sumOf { it.info.notificationCount },
-            totalUnreadCount = (totalUnreadCount - assistantRooms.sumOf { it.info.notificationCount }).coerceAtLeast(0L),
+            assistantUnreadCount = assistantUnreadCount,
+            totalUnreadCount = (totalUnreadCount - assistantUnreadCount).coerceAtLeast(0L),
             eventSink = ::handleEvent,
         )
     }

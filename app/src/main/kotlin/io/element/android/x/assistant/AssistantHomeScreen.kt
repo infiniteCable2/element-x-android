@@ -36,11 +36,10 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.libraries.designsystem.R as DesignSystemR
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
-import io.element.android.libraries.designsystem.theme.components.Button
 import io.element.android.features.assistant.impl.AssistantHomeContent
-import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarSize
@@ -48,7 +47,6 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
-import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
@@ -95,7 +93,7 @@ class AssistantHomeScreen(
         }
         var pending by remember(account) { mutableStateOf(false) }
         var feedback by remember(account) { mutableStateOf<Int?>(null) }
-        LaunchedEffect(account, voice) {
+        LaunchedEffect(account, voice?.roomId, voice?.confirmedAssistantUserId, voice?.confirmedAssistantDeviceId) {
             voice?.takeIf { it.sessionId == account && it.confirmedAssistantDeviceId != null }?.let {
                 directory.register(ConfirmedAgent(it, null))
             }
@@ -229,14 +227,14 @@ internal fun AssistantHomeList(
                     Box(Modifier.size(76.dp).background(ElementTheme.colors.iconAccentPrimary.copy(alpha = 0.1f), CircleShape),
                         contentAlignment = Alignment.Center) {
                         androidx.compose.material3.Icon(
-                            androidx.compose.ui.res.painterResource(io.element.android.libraries.designsystem.R.drawable.ic_assistant_selected),
+                            androidx.compose.ui.res.painterResource(DesignSystemR.drawable.ic_assistant_selected),
                             contentDescription = null, modifier = Modifier.size(36.dp), tint = ElementTheme.colors.iconAccentPrimary,
                         )
                     }
                     Text(stringResource(R.string.assistant_primary_empty), Modifier.padding(top = 20.dp),
                         style = ElementTheme.typography.fontHeadingSmMedium, textAlign = TextAlign.Center)
                     Text(stringResource(R.string.assistant_primary_hint), Modifier.padding(vertical = 12.dp), textAlign = TextAlign.Center)
-                    Button(text = stringResource(R.string.assistant_primary_setup), modifier = Modifier.fillMaxWidth(),
+                    AssistantSetupButton(text = stringResource(R.string.assistant_primary_setup), modifier = Modifier.fillMaxWidth(),
                         enabled = !pending, onClick = { select(AssistantSelection.Primary) })
                 }
             }

@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import io.element.android.libraries.designsystem.R as DesignSystemR
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.preferences.impl.R
@@ -251,7 +252,7 @@ private fun AppSettingsSection(
         if (assistantVisible != null && onAssistantVisibleChange != null) {
             io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch(
                 title = stringResource(R.string.screen_assistant_tab_visibility),
-                iconResourceId = io.element.android.libraries.designsystem.R.drawable.ic_assistant,
+                iconResourceId = DesignSystemR.drawable.ic_assistant,
                 subtitle = stringResource(R.string.screen_assistant_tab_visibility_detail),
                 isChecked = assistantVisible,
                 onCheckedChange = onAssistantVisibleChange,

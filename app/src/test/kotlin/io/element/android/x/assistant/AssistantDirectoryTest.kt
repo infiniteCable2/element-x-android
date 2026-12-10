@@ -58,6 +58,7 @@ class AssistantDirectoryTest : RobolectricTest() {
         sessions.onSessionDeleted(chat.sessionId.value, false)
         assertThat(directory.operator(chat.sessionId).first()).isNull()
         assertThat(directory.agents(chat.sessionId).first()).isEmpty()
+        assertThat(directory.navigation(chat.sessionId).first().main).isNull()
         assertThat(directory.agents(other).first()).hasSize(1)
     }
 

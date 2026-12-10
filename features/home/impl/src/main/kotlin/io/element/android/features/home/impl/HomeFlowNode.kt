@@ -221,41 +221,41 @@ class HomeFlowNode(
             }
 
             AssistantRoomAttention(matrixClient, state.mainAssistant) {
-            HomeView(
-                homeState = state,
-                attentionBanner = { AssistantInboxShortcut(matrixClient.sessionId) },
-                assistantContent = { list ->
-                    assistantHome.Render(matrixClient, list) { room -> navigateToRoom(room, null) }
-                },
-                onRoomClick = ::navigateToRoom,
-                onSettingsClick = callback::navigateToSettings,
-                onAddAccountClick = callback::navigateToAddAccount,
-                onSwitchToAccount = callback::navigateToSession,
-                onStartChatClick = callback::navigateToCreateRoom,
-                onCreateSpaceClick = callback::navigateToCreateSpace,
-                onSetUpRecoveryClick = callback::navigateToSetUpRecovery,
-                onConfirmRecoveryKeyClick = callback::navigateToEnterRecoveryKey,
-                onRoomSettingsClick = callback::navigateToRoomSettings,
-                onMenuActionClick = { onMenuActionClick(activity, it) },
-                onReportRoomClick = ::navigateToReportRoom,
-                onDeclineInviteAndBlockUser = ::navigateToDeclineInviteAndBlockUser,
-                modifier = modifier,
-                acceptDeclineInviteView = {
-                    acceptDeclineInviteView.Render(
-                        state = state.roomListState.acceptDeclineInviteState,
-                        onAcceptInviteSuccess = { navigateToRoom(roomId = it, eventId = null) },
-                        onDeclineInviteSuccess = { },
-                        modifier = Modifier
-                    )
-                },
-                leaveRoomView = {
-                    leaveRoomRenderer.Render(
-                        state = state.roomListState.leaveRoomState,
-                        onSelectNewOwners = ::navigateToSelectNewOwnersWhenLeavingRoom,
-                        modifier = Modifier
-                    )
-                }
-            )
+                HomeView(
+                    homeState = state,
+                    attentionBanner = { AssistantInboxShortcut(matrixClient.sessionId) },
+                    assistantContent = { list ->
+                        assistantHome.Render(matrixClient, list) { room -> navigateToRoom(room, null) }
+                    },
+                    onRoomClick = ::navigateToRoom,
+                    onSettingsClick = callback::navigateToSettings,
+                    onAddAccountClick = callback::navigateToAddAccount,
+                    onSwitchToAccount = callback::navigateToSession,
+                    onStartChatClick = callback::navigateToCreateRoom,
+                    onCreateSpaceClick = callback::navigateToCreateSpace,
+                    onSetUpRecoveryClick = callback::navigateToSetUpRecovery,
+                    onConfirmRecoveryKeyClick = callback::navigateToEnterRecoveryKey,
+                    onRoomSettingsClick = callback::navigateToRoomSettings,
+                    onMenuActionClick = { onMenuActionClick(activity, it) },
+                    onReportRoomClick = ::navigateToReportRoom,
+                    onDeclineInviteAndBlockUser = ::navigateToDeclineInviteAndBlockUser,
+                    modifier = modifier,
+                    acceptDeclineInviteView = {
+                        acceptDeclineInviteView.Render(
+                            state = state.roomListState.acceptDeclineInviteState,
+                            onAcceptInviteSuccess = { navigateToRoom(roomId = it, eventId = null) },
+                            onDeclineInviteSuccess = { },
+                            modifier = Modifier
+                        )
+                    },
+                    leaveRoomView = {
+                        leaveRoomRenderer.Render(
+                            state = state.roomListState.leaveRoomState,
+                            onSelectNewOwners = ::navigateToSelectNewOwnersWhenLeavingRoom,
+                            modifier = Modifier
+                        )
+                    }
+                )
             }
         }
     }

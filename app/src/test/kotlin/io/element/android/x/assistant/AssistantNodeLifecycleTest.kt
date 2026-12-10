@@ -84,7 +84,15 @@ class AssistantNodeLifecycleTest {
         assertThat(closes).isEqualTo(2)
         assertThat(wake.isCompleted).isTrue()
         enabled.value = chat
+        visible.value = true
         runCurrent()
-        assertThat(starts).isEqualTo(2)
+        assertThat(starts).isEqualTo(3)
+        state.value = state.value.copy(main = main.copy(confirmedAssistantDeviceId = "REPLACEMENT"))
+        runCurrent()
+        assertThat(closes).isEqualTo(3)
+        val delayedWake = launch { lifecycle.holdForWake(UUID.randomUUID(), "old-event", binding) }
+        runCurrent()
+        assertThat(delayedWake.isCompleted).isTrue()
+        assertThat(starts).isEqualTo(3)
     }
 }

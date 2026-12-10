@@ -29,10 +29,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.toInt
 import androidx.compose.ui.Modifier
@@ -215,37 +213,37 @@ private fun HomeScaffold(
         modifier = modifier,
         topBar = {
             Column {
-            HomeTopBar(
-                selectedNavigationItem = state.currentHomeNavigationBarItem,
-                currentUserAndNeighbors = state.currentUserAndNeighbors,
-                showAvatarIndicator = state.showAvatarIndicator,
-                showAppUpdateIndicator = state.showAppUpdateIndicator,
-                areSearchResultsDisplayed = if (roomListState.globalSearchState.isEnabled) {
-                    roomListState.globalSearchState.isSearchActive
-                } else {
-                    roomListState.searchState.isSearchActive
-                },
-                onToggleSearch = {
-                    if (roomListState.globalSearchState.isEnabled) {
-                        roomListState.globalSearchState.eventSink(GlobalSearchEvent.ToggleSearchVisibility)
+                HomeTopBar(
+                    selectedNavigationItem = state.currentHomeNavigationBarItem,
+                    currentUserAndNeighbors = state.currentUserAndNeighbors,
+                    showAvatarIndicator = state.showAvatarIndicator,
+                    showAppUpdateIndicator = state.showAppUpdateIndicator,
+                    areSearchResultsDisplayed = if (roomListState.globalSearchState.isEnabled) {
+                        roomListState.globalSearchState.isSearchActive
                     } else {
-                        roomListState.eventSink(RoomListEvent.ToggleSearchResults)
-                    }
-                },
-                onMenuActionClick = onMenuActionClick,
-                onOpenSettings = onOpenSettings,
-                onAccountSwitch = { sessionId ->
-                    // The user has switched account by swiping their avatar, so they know the gesture.
-                    state.eventSink(HomeEvent.DismissSwipeAvatarAnnouncement)
-                    onSwitchToAccount(sessionId)
-                },
-                scrollBehavior = scrollBehavior,
-                displayFilters = state.displayRoomListFilters,
-                filtersState = roomListState.filtersState,
-                spaceFiltersState = roomListState.spaceFiltersState,
-                canReportBug = state.canReportBug,
-            )
-            if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants && state.assistantVisible) attentionBanner()
+                        roomListState.searchState.isSearchActive
+                    },
+                    onToggleSearch = {
+                        if (roomListState.globalSearchState.isEnabled) {
+                            roomListState.globalSearchState.eventSink(GlobalSearchEvent.ToggleSearchVisibility)
+                        } else {
+                            roomListState.eventSink(RoomListEvent.ToggleSearchResults)
+                        }
+                    },
+                    onMenuActionClick = onMenuActionClick,
+                    onOpenSettings = onOpenSettings,
+                    onAccountSwitch = { sessionId ->
+                        // The user has switched account by swiping their avatar, so they know the gesture.
+                        state.eventSink(HomeEvent.DismissSwipeAvatarAnnouncement)
+                        onSwitchToAccount(sessionId)
+                    },
+                    scrollBehavior = scrollBehavior,
+                    displayFilters = state.displayRoomListFilters,
+                    filtersState = roomListState.filtersState,
+                    spaceFiltersState = roomListState.spaceFiltersState,
+                    canReportBug = state.canReportBug,
+                )
+                if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants && state.assistantVisible) attentionBanner()
             }
         },
         floatingActionButton = {

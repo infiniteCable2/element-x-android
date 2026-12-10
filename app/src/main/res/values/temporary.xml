@@ -255,7 +255,7 @@
     <string name="screen_assistant_toolbox_notifications">App notifications</string>
     <string name="screen_assistant_toolbox_notifications_read">Read active notifications</string>
     <string name="screen_assistant_toolbox_notifications_access">Open Android settings for notification access</string>
-    <string name="screen_assistant_toolbox_enabled">Enable Android Toolbox</string>
+    <string name="screen_assistant_toolbox_enabled">Allow apps and device features</string>
     <string name="screen_assistant_toolbox_enabled_description">Allow individually approved phone tools. Network plugins are set up separately.</string>
     <string name="screen_network_settings_choose_node_chat">Choose the Matrix direct chat for the Node</string>
     <string name="screen_assistant_confirm_chat">Confirm assistant chat</string>
@@ -326,4 +326,6 @@
     <string name="assistant_for_target">For %1$s</string>
     <string name="assistant_check_named">Verify and use %1$s</string>
     <string name="assistant_phone_unpaired">This phone is ready to pair. You can already chat with your assistant.</string>
+    <string name="assistant_android_target_hint">Android uses one assistant on this phone for voice, wake word and the dot. Choose this account to use its primary assistant.</string>
+    <string name="assistant_use_android_target">Use %1$s on this phone</string>
 </resources>

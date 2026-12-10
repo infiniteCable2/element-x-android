@@ -250,7 +250,7 @@
     <string name="screen_assistant_toolbox_notifications">App-Benachrichtigungen</string>
     <string name="screen_assistant_toolbox_notifications_read">Aktive Benachrichtigungen lesen</string>
     <string name="screen_assistant_toolbox_notifications_access">Benachrichtigungszugriff in Android öffnen</string>
-    <string name="screen_assistant_toolbox_enabled">Android Toolbox aktivieren</string>
+    <string name="screen_assistant_toolbox_enabled">Apps und Gerätefunktionen erlauben</string>
     <string name="screen_assistant_toolbox_enabled_description">Einzeln freigegebene Handyfunktionen zulassen. Netzwerk-Plugins werden separat eingerichtet.</string>
     <string name="screen_network_settings_choose_node_chat">Matrix-Direktchat für die Node auswählen</string>
     <string name="screen_assistant_confirm_chat">Assistentenchat bestätigen</string>
@@ -326,4 +326,6 @@
     <string name="assistant_for_target">Für %1$s</string>
     <string name="assistant_check_named">%1$s prüfen und übernehmen</string>
     <string name="assistant_phone_unpaired">Dieses Telefon ist noch nicht gekoppelt. Mit deinem Assistenten kannst du bereits chatten.</string>
+    <string name="assistant_android_target_hint">Android verwendet auf diesem Telefon einen Assistenten für Sprache, Wakeword und Assistenzpunkt. Du kannst dafür den Hauptassistenten dieses Kontos verwenden.</string>
+    <string name="assistant_use_android_target">%1$s auf diesem Telefon verwenden</string>
 </resources>
