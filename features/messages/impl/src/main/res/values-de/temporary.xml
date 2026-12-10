@@ -8,6 +8,8 @@
     <string name="screen_room_transcript_language">Die gewählte Sprache steht für die lokale Erkennung nicht zur Verfügung. Prüfe die heruntergeladenen Sprachen.</string>
     <string name="screen_room_transcript_busy">Die Spracherkennung ist gerade belegt. Klappe das Transkript für einen neuen Versuch zu und wieder auf.</string>
     <string name="screen_room_transcript_retry">Die Aufnahme konnte nicht verarbeitet werden. Klappe das Transkript für einen neuen Versuch zu und wieder auf.</string>
+    <string name="screen_room_transcript_download">Die Aufnahme konnte nicht geladen werden. Klappe das Transkript für einen neuen Versuch zu und wieder auf.</string>
+    <string name="screen_room_transcript_audio_track">Die Tonspur konnte nicht gelesen werden.</string>
     <string name="common_capture_voice">Sprachnachricht</string>
     <string name="common_capture_video">Videonachricht</string>
     <string name="common_capture_dictation">Diktat</string>

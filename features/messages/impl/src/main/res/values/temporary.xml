@@ -8,6 +8,8 @@
     <string name="screen_room_transcript_language">The on-device recogniser cannot use the selected language. Check your downloaded speech languages.</string>
     <string name="screen_room_transcript_busy">Speech recognition is busy. Close and reopen the transcript to try again.</string>
     <string name="screen_room_transcript_retry">The recogniser could not process the recording. Close and reopen the transcript to try again.</string>
+    <string name="screen_room_transcript_download">The recording could not be loaded. Close and reopen the transcript to try again.</string>
+    <string name="screen_room_transcript_audio_track">The audio track could not be read.</string>
     <string name="common_capture_voice">Voice message</string>
     <string name="common_capture_video">Video message</string>
     <string name="common_capture_dictation">Dictation</string>

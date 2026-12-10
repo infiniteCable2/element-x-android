@@ -70,6 +70,8 @@ internal fun TranscriptBubble(
                 transcript = service.transcribe(context, attachment)
             } catch (_: TimeoutCancellationException) {
                 failureMessage = R.string.screen_room_transcript_retry
+            } catch (failure: TranscriptMediaFailure) {
+                failureMessage = failure.messageRes
             } catch (failure: FileRecognitionFailure) {
                 failureMessage = when (failure.code) {
                     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> R.string.screen_room_transcript_language

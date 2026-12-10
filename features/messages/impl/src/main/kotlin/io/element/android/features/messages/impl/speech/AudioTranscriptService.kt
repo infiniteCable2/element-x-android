@@ -22,6 +22,7 @@ import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.timeline.model.event.TranscriptMedia
 import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +31,8 @@ import java.io.File
 import java.util.Locale
 
 internal val LocalAudioTranscriptService = staticCompositionLocalOf<AudioTranscriptService?> { null }
+
+internal class TranscriptMediaFailure(val messageRes: Int) : Exception()
 
 @SingleIn(RoomScope::class)
 @Inject
@@ -41,12 +44,21 @@ class AudioTranscriptService(private val loader: MatrixMediaLoader) {
         val locale = Locale.getDefault().toLanguageTag()
         val key = content.mediaSource to locale
         cache.get(key)?.let { return it }
-        check(SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) throw TranscriptMediaFailure(R.string.error_local_transcript)
         val pcm = File.createTempFile("transcript-", ".pcm", context.cacheDir)
         try {
             val format = withContext(Dispatchers.IO) {
-                loader.downloadMediaFile(content.mediaSource, content.mimeType, content.filename).getOrThrow().use { file ->
-                    decodeAudio(file.path(), pcm)
+                loader.downloadMediaFile(content.mediaSource, content.mimeType, content.filename).getOrElse { failure ->
+                    if (failure is CancellationException) throw failure
+                    throw TranscriptMediaFailure(R.string.screen_room_transcript_download)
+                }.use { file ->
+                    try {
+                        decodeAudio(file.path(), pcm)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        throw TranscriptMediaFailure(R.string.screen_room_transcript_audio_track)
+                    }
                 }
             }
             val text = withContext(Dispatchers.IO) {

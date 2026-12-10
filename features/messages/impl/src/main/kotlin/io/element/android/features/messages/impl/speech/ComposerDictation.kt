@@ -55,7 +55,9 @@ internal class ComposerDictation {
             val end = start + expected.length
             val editable = editor.text
             if (end > editable.length || !editable.regionMatches(start, expected, 0, expected.length)) return false
-            if (rendered != null && (editor.selectionStart != end || editor.selectionEnd != end)) return false
+            if (rendered == null) {
+                if (editor.selectionStart != left || editor.selectionEnd != right) return false
+            } else if (editor.selectionStart != end || editor.selectionEnd != end) return false
             if (BaseInputConnection.getComposingSpanStart(editable) == start && BaseInputConnection.getComposingSpanEnd(editable) == end) return true
             // Samsung Keyboard and other IMEs can finish or move their composing span between partial results.
             // Restore only the unchanged range this dictation owns, preserving the rest of the draft.
@@ -77,10 +79,14 @@ internal class ComposerDictation {
             }
         }
         finishEdit = { discard ->
-            if (rendered != null) {
-                if (discard && prepareEdit()) input.commitText(selected, 1)
-                else if (BaseInputConnection.getComposingSpanStart(editor.text) == start &&
-                    BaseInputConnection.getComposingSpanEnd(editor.text) == start + rendered.orEmpty().length) input.finishComposingText()
+            rendered?.let { previous ->
+                if (discard && prepareEdit()) {
+                    input.commitText(selected, 1)
+                } else if (BaseInputConnection.getComposingSpanStart(editor.text) == start &&
+                    BaseInputConnection.getComposingSpanEnd(editor.text) == start + previous.length
+                ) {
+                    input.finishComposingText()
+                }
             }
         }
         fun complete() {

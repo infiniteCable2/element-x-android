@@ -77,4 +77,25 @@ class TranscriptSectionsTest {
         }
         assertThat(result).isEqualTo(FileTranscript("", true))
     }
+
+    @Test
+    fun `short unintelligible audio gives a no speech result and can be retried`() = runTest {
+        val pcm = folder.newFile()
+        pcm.writeBytes(ByteArray(2000) { 48 })
+        val result = transcribeSections(pcm, PcmFormat(1000, 1, AudioFormat.ENCODING_PCM_16BIT), gapAt = { "gap" }) { _, _ -> "" }
+        assertThat(result).isEqualTo(FileTranscript("", false))
+    }
+
+    @Test
+    fun `a recognition service failure after a successful section keeps the prefix`() = runTest {
+        val pcm = folder.newFile()
+        pcm.writeBytes(ByteArray(14 * 2000) { 48 })
+        var first = true
+        val result = transcribeSections(pcm, PcmFormat(1000, 1, AudioFormat.ENCODING_PCM_16BIT), gapAt = { "gap@$it" }) { _, _ ->
+            if (!first) throw FileRecognitionFailure()
+            first = false
+            "Anfang"
+        }
+        assertThat(result).isEqualTo(FileTranscript("Anfang gap@12", false))
+    }
 }
