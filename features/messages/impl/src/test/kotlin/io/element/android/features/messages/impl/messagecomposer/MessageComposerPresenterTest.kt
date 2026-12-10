@@ -832,6 +832,22 @@ class MessageComposerPresenterTest : RobolectricTest() {
     }
 
     @Test
+    fun `ordinary composer accepts multiple files in picker order with galleries disabled`() = runTest {
+        val files = listOf("first.txt", "second.txt").map { name ->
+            Uri.fromFile(captureFolder.newFile(name).apply { writeText(name) })
+        }
+        // Initialise the default picker before overriding its selection.
+        pickerProvider.givenMultipleResults(files)
+        createPresenter().test {
+            awaitFirstItem().eventSink(MessageComposerEvent.PickAttachmentSource.FromFiles)
+            val state = awaitDraftItem()
+            assertThat(state.captureParts.map { it.sendAsFile }).containsExactly(true, true)
+            assertThat(state.captureParts.map { state.captureUri(it)?.path?.let(::File)?.readText() })
+                .containsExactly("first.txt", "second.txt").inOrder()
+        }
+    }
+
+    @Test
     fun `present - Pick file from storage adds it to the draft`() = runTest {
         val room = FakeJoinedRoom(
             typingNoticeResult = { Result.success(Unit) }

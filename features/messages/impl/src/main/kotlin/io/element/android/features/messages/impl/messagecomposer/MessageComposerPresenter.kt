@@ -434,7 +434,7 @@ class MessageComposerPresenter(
                 MessageComposerEvent.DismissAttachmentMenu -> showAttachmentSourcePicker = false
                 MessageComposerEvent.PickAttachmentSource.FromGallery -> localCoroutineScope.launch {
                     showAttachmentSourcePicker = false
-                    if (isSendGalleryMessagesEnabled) {
+                    if (!messageComposerContext.composerMode.isEditing || isSendGalleryMessagesEnabled) {
                         galleryMultiMediaPicker.launch()
                     } else {
                         galleryMediaPicker.launch()
@@ -442,7 +442,7 @@ class MessageComposerPresenter(
                 }
                 MessageComposerEvent.PickAttachmentSource.FromFiles -> localCoroutineScope.launch {
                     showAttachmentSourcePicker = false
-                    if (isSendGalleryMessagesEnabled) {
+                    if (!messageComposerContext.composerMode.isEditing || isSendGalleryMessagesEnabled) {
                         filesPicker.launch()
                     } else {
                         fileSinglePicker.launch()
