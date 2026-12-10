@@ -246,9 +246,9 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         val interior = runOnIdle { touchable.getValue(DotPart.Dot).bounds }
         dot.performClick()
         assertThat(dot.fetchSemanticsNode().boundsInWindow.left).isWithin(1f).of(interior.left)
-        assertThat(identity.fetchSemanticsNode().boundsInWindow.left).isAtLeast(interior.right)
+        assertThat(onNodeWithText("Persönliche Reiseassistenz").fetchSemanticsNode().boundsInWindow.left).isAtLeast(interior.right)
         runOnIdle { orientation.value = AssistantOverlayOptions.Orientation.Vertical }
-        assertThat(identity.fetchSemanticsNode().boundsInWindow.top).isAtLeast(dot.fetchSemanticsNode().boundsInWindow.bottom)
+        assertThat(onNodeWithText("Persönliche Reiseassistenz").fetchSemanticsNode().boundsInWindow.top).isAtLeast(dot.fetchSemanticsNode().boundsInWindow.bottom)
         dot.performClick()
         runOnIdle { assertThat(touchable.getValue(DotPart.Dot).bounds).isEqualTo(interior) }
     }
