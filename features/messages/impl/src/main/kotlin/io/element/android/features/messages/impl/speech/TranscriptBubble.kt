@@ -54,7 +54,8 @@ internal fun TranscriptBubble(
     }
     val context = LocalContext.current
     val outerExpansion = LocalBubbleTranscriptExpansion.current
-    var expanded by (outerExpansion ?: remember(attachment) { mutableStateOf(false) })
+    val expansion: MutableState<Boolean> = outerExpansion ?: remember(attachment) { mutableStateOf(false) }
+    val expanded = expansion.value
     var transcript by remember(attachment) { mutableStateOf<String?>(null) }
     var failed by remember(attachment) { mutableStateOf(false) }
     LaunchedEffect(expanded, attachment) {
@@ -74,7 +75,7 @@ internal fun TranscriptBubble(
     Column(Modifier.onSizeChanged { onContentLayoutChange(ContentAvoidingLayoutData(contentWidth = it.width, contentHeight = it.height)) }) {
         Box {
             player()
-            if (outerExpansion == null) TranscriptToggle(expanded, { expanded = !expanded }, Modifier.align(Alignment.TopEnd))
+            if (outerExpansion == null) TranscriptToggle(expanded, { expansion.value = !expanded }, Modifier.align(Alignment.TopEnd))
         }
         if (expanded) {
             HorizontalDivider()
