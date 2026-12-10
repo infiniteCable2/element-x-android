@@ -195,6 +195,7 @@ class TimelineItemContentMessageFactory(
                     ?: messageType.caption?.withLinks()
                 val aspectRatio = aspectRatioOf(messageType.info?.width, messageType.info?.height)
                 TimelineItemVideoContent(
+                    isVideoNote = messageType.isVideoNote,
                     filename = messageType.filename,
                     fileSize = messageType.info?.size ?: 0,
                     caption = messageType.caption?.trimEnd(),
@@ -361,7 +362,9 @@ class TimelineItemContentMessageFactory(
                 val isOnlyVisualMedia = galleryItems.all { item ->
                     item.type.isVisualMedia()
                 }
-                if (isOnlyVisualMedia && hasPreviews && messageType.orderedParts == null) {
+                if (isOnlyVisualMedia && hasPreviews && messageType.orderedParts == null &&
+                    messageType.items.none { it is GalleryItemType.Video && it.content.isVideoNote }
+                ) {
                     TimelineItemGalleryContent(
                         body = messageType.body,
                         caption = messageType.body.trimEnd().takeIf { it.isNotEmpty() },
@@ -400,6 +403,7 @@ class TimelineItemContentMessageFactory(
                             }
                             is GalleryItemType.Video -> {
                                 AttachmentItem(
+                                    isVideoNote = item.content.isVideoNote,
                                     filename = item.content.filename,
                                     caption = item.content.caption.takeIf { messageType.orderedParts != null },
                                     mimeType = item.content.info?.mimetype ?: MimeTypes.OctetStream,

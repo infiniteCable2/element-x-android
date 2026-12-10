@@ -18,7 +18,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContentWithAttachment
+import io.element.android.features.messages.impl.timeline.model.event.TranscriptMedia
 import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import kotlinx.coroutines.CompletableDeferred
@@ -36,7 +36,7 @@ class AudioTranscriptService(private val loader: MatrixMediaLoader) {
     private val cache = LruCache<Pair<io.element.android.libraries.matrix.api.media.MediaSource, String>, String>(64)
 
     @RequiresApi(33)
-    internal suspend fun transcribe(context: Context, content: TimelineItemEventContentWithAttachment): String {
+    internal suspend fun transcribe(context: Context, content: TranscriptMedia): String {
         val locale = Locale.getDefault().toLanguageTag()
         val key = content.mediaSource to locale
         cache.get(key)?.let { return it }

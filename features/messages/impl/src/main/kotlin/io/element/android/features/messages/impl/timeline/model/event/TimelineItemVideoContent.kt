@@ -32,6 +32,7 @@ data class TimelineItemVideoContent(
     override val mimeType: String,
     override val formattedFileSize: String,
     override val fileExtension: String,
+    val isVideoNote: Boolean = false,
 ) : TimelineItemEventContentWithAttachment {
     override val type: String = "TimelineItemImageContent"
 

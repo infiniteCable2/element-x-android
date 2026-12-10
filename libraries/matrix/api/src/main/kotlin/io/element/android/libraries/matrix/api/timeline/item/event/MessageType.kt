@@ -81,7 +81,8 @@ data class VideoMessageType(
     override val caption: String?,
     override val formattedCaption: FormattedBody?,
     val source: MediaSource,
-    val info: VideoInfo?
+    val info: VideoInfo?,
+    val isVideoNote: Boolean = false,
 ) : MessageTypeWithAttachment
 
 data class FileMessageType(

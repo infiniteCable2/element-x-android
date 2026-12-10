@@ -16,6 +16,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
@@ -91,6 +93,17 @@ class TextComposerEndButtonTest : RobolectricTest() {
         assertThat(events).containsExactly(VoiceMessageRecorderEvent.StartQuick, VoiceMessageRecorderEvent.Cancel).inOrder()
     }
 
+    @Test
+    fun `room editor spans both toolbar actions and sits above them`() = runAndroidComposeUiTest {
+        setTextComposer(text = "A longer draft", composerMode = MessageComposerMode.Normal, draftContent = {})
+        val editor = onNodeWithTag("text_editor", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val plus = onNodeWithContentDescription(getString(R.string.rich_text_editor_a11y_add_attachment)).fetchSemanticsNode().boundsInRoot
+        val send = onNodeWithContentDescription(getString(CommonStrings.action_send_message)).fetchSemanticsNode().boundsInRoot
+        assertThat(editor.bottom).isAtMost(plus.top)
+        assertThat(editor.left).isLessThan(plus.center.x)
+        assertThat(editor.right).isGreaterThan(send.center.x)
+    }
+
     private fun AndroidComposeUiTest<ComponentActivity>.getString(resId: Int): String {
         return activity!!.getString(resId)
     }
@@ -99,12 +112,14 @@ class TextComposerEndButtonTest : RobolectricTest() {
         text: String,
         composerMode: MessageComposerMode,
         onVoiceRecorderEvent: (VoiceMessageRecorderEvent) -> Unit = {},
+        draftContent: (@Composable () -> Unit)? = null,
     ) {
         setContent {
             TextComposer(
                 state = aTextEditorStateMarkdown(initialText = text, initialFocus = true),
                 voiceMessageState = VoiceMessageState.Idle,
                 composerMode = composerMode,
+                draftContent = draftContent,
                 onRequestFocus = {},
                 onSendMessage = {},
                 onResetComposerMode = {},

@@ -7,6 +7,7 @@
 
 package io.element.android.features.messages.impl.timeline.components.event
 
+import io.element.android.features.messages.impl.speech.TranscriptBubble
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -132,10 +133,12 @@ fun TimelineItemAttachmentsListView(
                         CircularProgressIndicator(modifier = Modifier.padding(8.dp).align(Alignment.CenterHorizontally))
                     }
                     ContentValidationValue.Valid -> {
-                        AttachmentListItem(
-                            attachment = attachment,
-                            onClick = { onGalleryItemClick(index) },
-                        )
+                        TranscriptBubble(attachment, enabled = attachment.isVideoNote, onContentLayoutChange = {}) {
+                            AttachmentListItem(
+                                attachment = attachment,
+                                onClick = { onGalleryItemClick(index) },
+                            )
+                        }
                         attachment.caption?.let { caption ->
                             Text(text = caption, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         }

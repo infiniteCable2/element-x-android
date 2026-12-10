@@ -41,21 +41,36 @@ import uniffi.matrix_sdk_ui.EventItemOrigin as RustEventItemOrigin
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryItemType
-import io.element.android.libraries.matrix.api.media.orderedPartsFromEvent
+import io.element.android.libraries.matrix.api.media.galleryVideoNotes
+import io.element.android.libraries.matrix.api.media.isVideoNote
+import io.element.android.libraries.matrix.api.media.orderedParts
+import io.element.android.libraries.matrix.api.media.roomMessageContent
+import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
 
 class EventTimelineItemMapper(
     private val contentMapper: TimelineEventContentMapper = TimelineEventContentMapper(),
 ) {
     fun map(eventTimelineItem: RustEventTimelineItem): EventTimelineItem = eventTimelineItem.run {
         val mapped = contentMapper.map(content)
-        val gallery = (mapped as? MessageContent)?.type
-        val enriched = if (mapped is MessageContent &&
-            gallery is GalleryMessageType &&
-            gallery.items.none { it is GalleryItemType.Other }
-        ) {
+        val type = (mapped as? MessageContent)?.type
+        val enriched = if (mapped is MessageContent && (type is GalleryMessageType || type is VideoMessageType)) {
             val debug = lazyProvider.debugInfo()
-            val parts = orderedPartsFromEvent(debug.latestEditJson ?: debug.originalJson, gallery.items.size)
-            if (parts == null) mapped else mapped.copy(type = gallery.copy(orderedParts = parts))
+            val json = roomMessageContent(debug.latestEditJson ?: debug.originalJson)
+            when {
+                json == null -> mapped
+                type is VideoMessageType && json.isVideoNote("msgtype") -> mapped.copy(type = type.copy(isVideoNote = true))
+                type is GalleryMessageType -> {
+                    val notes = json.galleryVideoNotes(type.items.size)
+                    val parts = json.orderedParts(type.items.size)?.takeIf { type.items.none { it is GalleryItemType.Other } }
+                    if (parts == null && notes.isEmpty()) mapped else mapped.copy(type = type.copy(
+                        orderedParts = parts,
+                        items = type.items.mapIndexed { index, item ->
+                            if (index in notes && item is GalleryItemType.Video) item.copy(content = item.content.copy(isVideoNote = true)) else item
+                        },
+                    ))
+                }
+                else -> mapped
+            }
         } else mapped
         EventTimelineItem(
             eventId = eventOrTransactionId.eventId(),

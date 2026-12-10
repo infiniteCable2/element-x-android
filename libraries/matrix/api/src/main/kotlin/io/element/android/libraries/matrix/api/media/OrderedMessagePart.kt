@@ -12,8 +12,10 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-fun orderedPartsFromEvent(raw: String?, mediaCount: Int): List<OrderedMessagePart>? {
-    if (raw == null || mediaCount !in 1..16 || !raw.contains("io.openclaw.ordered_input.v1")) return null
+const val VIDEO_NOTE_MARKER = "io.github.infinitecable2.video_note"
+
+fun roomMessageContent(raw: String?): JsonObject? {
+    if (raw == null) return null
     val event = try {
         Json.parseToJsonElement(raw) as? JsonObject
     } catch (_: IllegalArgumentException) {
@@ -21,7 +23,24 @@ fun orderedPartsFromEvent(raw: String?, mediaCount: Int): List<OrderedMessagePar
     } ?: return null
     if (event["type"] != JsonPrimitive("m.room.message")) return null
     val content = event["content"] as? JsonObject ?: return null
-    val gallery = content["m.new_content"] as? JsonObject ?: content
+    return content["m.new_content"] as? JsonObject ?: content
+}
+
+fun JsonObject.isVideoNote(typeKey: String): Boolean =
+    this[typeKey] == JsonPrimitive("m.video") && this[VIDEO_NOTE_MARKER] is JsonObject
+
+fun JsonObject.galleryVideoNotes(mediaCount: Int): Set<Int> {
+    if (this["msgtype"] != JsonPrimitive("dm.filament.gallery")) return emptySet()
+    val items = this["itemtypes"] as? JsonArray ?: return emptySet()
+    if (items.size != mediaCount) return emptySet()
+    return items.indices.filterTo(mutableSetOf()) { index -> (items[index] as? JsonObject)?.isVideoNote("itemtype") == true }
+}
+
+fun orderedPartsFromEvent(raw: String?, mediaCount: Int) = roomMessageContent(raw)?.orderedParts(mediaCount)
+
+fun JsonObject.orderedParts(mediaCount: Int): List<OrderedMessagePart>? {
+    if (mediaCount !in 1..16) return null
+    val gallery = this
     if (gallery["msgtype"] != JsonPrimitive("dm.filament.gallery") || (gallery["itemtypes"] as? JsonArray)?.size != mediaCount) return null
     val extension = gallery["io.openclaw.ordered_input.v1"] as? JsonObject ?: return null
     val values = extension["parts"] as? JsonArray ?: return null

@@ -30,12 +30,13 @@ data class TimelineItemAttachmentsContent(
 }
 
 data class AttachmentItem(
-    val filename: String,
-    val mimeType: String,
-    val mediaSource: MediaSource,
+    override val filename: String,
+    override val mimeType: String,
+    override val mediaSource: MediaSource,
     val thumbnailSource: MediaSource?,
     val fileSize: Long?,
     val formattedFileSize: String,
     val fileExtension: String,
     val caption: String? = null,
-)
+    val isVideoNote: Boolean = false,
+) : TranscriptMedia

@@ -184,14 +184,20 @@ fun TimelineItemEventContentView(
                     )
                 }
                 is TimelineItemVideoContent -> {
-                    TimelineItemVideoView(
-                        content = content,
-                        hideMediaContent = hideMediaContent,
-                        onContentClick = onContentClick,
-                        onLongClick = onLongClick,
-                        onShowContentClick = onShowContentClick,
-                        contentValidationState = contentValidationState,
-                    )
+                    TranscriptBubble(
+                        attachment = content,
+                        enabled = content.isVideoNote && !hideMediaContent && overallValidationState.isValid(),
+                        onContentLayoutChange = calculatedOnContentLayoutChange,
+                    ) {
+                        TimelineItemVideoView(
+                            content = content,
+                            hideMediaContent = hideMediaContent,
+                            onContentClick = onContentClick,
+                            onLongClick = onLongClick,
+                            onShowContentClick = onShowContentClick,
+                            contentValidationState = contentValidationState,
+                        )
+                    }
                 }
                 is TimelineItemGalleryContent -> TimelineItemGalleryView(
                     eventId = eventId,

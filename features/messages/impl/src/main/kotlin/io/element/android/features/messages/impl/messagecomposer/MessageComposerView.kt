@@ -99,11 +99,12 @@ internal fun MessageComposerView(
     }
 
     Column(modifier = modifier) {
-        CaptureDraftView(state)
+        if (state.showTextFormatting) CaptureDraftView(state)
         FrontVideoPreview(video)
         TextComposer(
             modifier = Modifier,
             state = state.textEditorState,
+            draftContent = { CaptureDraftView(state) },
             captureControls = if (state.capturePreferenceKey.isNotEmpty() && state.mode == MessageComposerMode.Normal) {
                 { hasText ->
                     CaptureControls(state, hasText, voiceMessageState.voiceMessageState, voiceMessageState.recording, video, onDeleteVoiceMessage,

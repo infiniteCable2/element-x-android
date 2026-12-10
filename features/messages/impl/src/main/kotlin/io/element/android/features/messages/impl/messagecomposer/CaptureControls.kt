@@ -11,6 +11,10 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import io.element.android.compound.theme.ElementTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -158,8 +162,8 @@ internal fun CaptureControls(
     }
     val empty by rememberUpdatedState(!hasText && state.captureParts.isEmpty())
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        if (dictation.active && !hasText) {
-            val color = io.element.android.compound.theme.ElementTheme.colors.iconSecondary
+        if (dictation.active) {
+            val color = ElementTheme.colors.iconSecondary
             androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
                 for (i in 0..3) {
                     val x = size.width * (i + 0.5f) / 4f
@@ -175,7 +179,7 @@ internal fun CaptureControls(
             IconButton(
                 onClick = ::tap,
                 enabled = !state.captureBusy && voice !is VoiceMessageState.Preview && !dictation.finishing && (video.camera == null || video.ready),
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(48.dp)
                     .semantics {
                         if (canChoose) customActions = listOf(CustomAccessibilityAction(label) { menu = true; true })
                     }
@@ -252,6 +256,8 @@ internal fun CaptureControls(
                 }
             }
         }
+        val sendEnabled = !state.captureBusy && (canSend || dictation.active || video.camera != null) &&
+            voice !is VoiceMessageState.Recording && !dictation.finishing && (video.camera == null || video.ready)
         IconButton(
             onClick = {
                 if (video.camera != null) video.stop(send = true)
@@ -264,9 +270,17 @@ internal fun CaptureControls(
                 } else if (voice is VoiceMessageState.Preview) sendVoice()
                 else send()
             },
-            enabled = !state.captureBusy && (canSend || dictation.active || video.camera != null) && voice !is VoiceMessageState.Recording && !dictation.finishing && (video.camera == null || video.ready),
+            enabled = sendEnabled,
         ) {
-            Icon(imageVector = CompoundIcons.SendSolid(), contentDescription = stringResource(CommonStrings.action_send_message))
+            Icon(
+                imageVector = CompoundIcons.SendSolid(),
+                contentDescription = stringResource(CommonStrings.action_send_message),
+                modifier = Modifier.size(36.dp).background(
+                    if (sendEnabled) ElementTheme.colors.bgAccentRest else ElementTheme.colors.bgSubtlePrimary,
+                    CircleShape,
+                ).padding(7.dp),
+                tint = if (sendEnabled) ElementTheme.colors.iconOnSolidPrimary else ElementTheme.colors.iconQuaternary,
+            )
         }
     }
 }

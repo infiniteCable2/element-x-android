@@ -6,6 +6,20 @@ import org.junit.Test
 
 class OrderedMessagePartTest {
     @Test
+    fun `only the marked video exposes a transcript including after edits`() {
+        val note = """{"itemtype":"m.video","io.github.infinitecable2.video_note":{}}"""
+        val gallery = """{"msgtype":"dm.filament.gallery","itemtypes":[{"itemtype":"m.video"},$note]}"""
+        val event = """{"type":"m.room.message","content":{"m.new_content":$gallery}}"""
+        val content = requireNotNull(roomMessageContent(event))
+        assertThat(content.galleryVideoNotes(2)).containsExactly(1)
+        assertThat(content.galleryVideoNotes(1)).isEmpty()
+        val single = """{"type":"m.room.message","content":{"msgtype":"m.video","io.github.infinitecable2.video_note":{}}}"""
+        assertThat(roomMessageContent(single)?.isVideoNote("msgtype")).isTrue()
+        assertThat(roomMessageContent(single.replace("m.video", "m.image"))?.isVideoNote("msgtype")).isFalse()
+        assertThat(roomMessageContent(single.replace(":{}", ":false"))?.isVideoNote("msgtype")).isFalse()
+    }
+
+    @Test
     fun `text stays between the corresponding media`() {
         val parts = listOf(OrderedMessagePart.Text("Before"), OrderedMessagePart.Media(0), OrderedMessagePart.Text("Middle"),
             OrderedMessagePart.Media(1), OrderedMessagePart.Media(2), OrderedMessagePart.Text("After"))

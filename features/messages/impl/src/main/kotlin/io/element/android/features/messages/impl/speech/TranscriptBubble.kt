@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.messages.impl.R
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContentWithAttachment
+import io.element.android.features.messages.impl.timeline.model.event.TranscriptMedia
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -37,7 +37,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 
 @Composable
 internal fun TranscriptBubble(
-    attachment: TimelineItemEventContentWithAttachment,
+    attachment: TranscriptMedia,
     enabled: Boolean,
     onContentLayoutChange: (ContentAvoidingLayoutData) -> Unit,
     player: @Composable () -> Unit,

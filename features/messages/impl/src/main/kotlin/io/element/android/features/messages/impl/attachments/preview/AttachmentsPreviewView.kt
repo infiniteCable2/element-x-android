@@ -16,6 +16,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
@@ -359,7 +360,12 @@ private fun AttachmentPreviewContent(
             }
         }
         if (state.isDraft && state.isGallery) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val strip = rememberLazyListState(initialFirstVisibleItemIndex = pagerState.currentPage)
+            LaunchedEffect(pagerState.settledPage) {
+                val page = pagerState.settledPage
+                if (strip.layoutInfo.visibleItemsInfo.none { it.index == page }) strip.animateScrollToItem(page)
+            }
+            LazyRow(state = strip, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(state.attachments) { index, attachment ->
                     val media = (attachment as Attachment.Media).localMedia
                     val shape = RoundedCornerShape(6.dp)

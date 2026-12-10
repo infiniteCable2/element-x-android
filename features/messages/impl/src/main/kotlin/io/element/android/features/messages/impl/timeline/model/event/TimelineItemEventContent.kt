@@ -27,10 +27,17 @@ interface TimelineItemEventMutableContent {
 }
 
 @Immutable
+interface TranscriptMedia {
+    val filename: String
+    val mimeType: String
+    val mediaSource: MediaSource
+}
+
 sealed interface TimelineItemEventContentWithAttachment :
+    TranscriptMedia,
     TimelineItemEventContent,
     TimelineItemEventMutableContent {
-    val filename: String
+    override val filename: String
     val fileSize: Long?
     val caption: String?
     val formattedCaption: CharSequence?
@@ -44,8 +51,8 @@ sealed interface TimelineItemEventContentWithAttachment :
      */
     val captionTree: DocumentNode?
 
-    val mediaSource: MediaSource
-    val mimeType: String
+    override val mediaSource: MediaSource
+    override val mimeType: String
     val formattedFileSize: String
     val fileExtension: String
 

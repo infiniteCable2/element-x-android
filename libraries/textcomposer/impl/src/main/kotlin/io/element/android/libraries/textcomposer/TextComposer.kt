@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.size
@@ -139,6 +140,7 @@ fun TextComposer(
     showTextFormatting: Boolean = false,
     isInThreadTimeline: Boolean = false,
     captureControls: (@Composable (Boolean) -> Unit)? = null,
+    draftContent: (@Composable () -> Unit)? = null,
 ) {
     val markdown = when (state) {
         is TextEditorState.Markdown -> state.state.text.value()
@@ -157,7 +159,8 @@ fun TextComposer(
         onVoicePlayerEvent(VoiceMessagePlayerEvent.Seek(position))
     }
 
-    val layoutModifier = modifier
+    val sharedSurface = draftContent != null && !showTextFormatting
+    val layoutModifier = if (sharedSurface) modifier.fillMaxWidth() else modifier
         .fillMaxSize()
         .height(IntrinsicSize.Min)
 
@@ -174,7 +177,7 @@ fun TextComposer(
         is TextEditorState.Rich -> {
             val coroutineScope = rememberCoroutineScope()
             val view = LocalView.current
-            remember(state.richTextEditorState, composerMode, onResetComposerMode, onError) {
+            remember(state.richTextEditorState, composerMode, onResetComposerMode, onError, sharedSurface) {
                 @Composable {
                     TextInputBox(
                         modifier = Modifier
@@ -192,6 +195,7 @@ fun TextComposer(
                             },
                         composerMode = composerMode,
                         onResetComposerMode = onResetComposerMode,
+                        sharedSurface = sharedSurface,
                         isTextEmpty = state.richTextEditorState.messageHtml.isEmpty(),
                     ) {
                         RichTextEditor(
@@ -219,6 +223,7 @@ fun TextComposer(
                     composerMode = composerMode,
                     onResetComposerMode = onResetComposerMode,
                     isTextEmpty = state.state.text.value().isEmpty(),
+                    sharedSurface = sharedSurface,
                 ) {
                     MarkdownTextInput(
                         state = state.state,
@@ -412,6 +417,7 @@ fun TextComposer(
     } else {
         val endButtonParams = rememberEndButtonParams()
         StandardLayout(
+            draftContent = draftContent,
             captureControls = captureControls?.let { controls -> { controls(canSendTextMessage) } },
             composerMode = composerMode,
             voiceMessageState = voiceMessageState,
@@ -467,6 +473,7 @@ private data class EndButtonParams(
 
 @Composable
 private fun StandardLayout(
+    draftContent: (@Composable () -> Unit)?,
     captureControls: (@Composable () -> Unit)?,
     composerMode: MessageComposerMode,
     voiceMessageState: VoiceMessageState,
@@ -494,7 +501,7 @@ private fun StandardLayout(
             NotEncryptedBadge()
             Spacer(Modifier.height(4.dp))
         }
-        Row(verticalAlignment = Alignment.Bottom) {
+        val leadingAction = @Composable {
             when (composerMode) {
                 is MessageComposerMode.Attachment -> {
                     Spacer(modifier = Modifier.width(12.dp))
@@ -545,30 +552,25 @@ private fun StandardLayout(
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .padding(bottom = 8.dp, top = 8.dp)
-                    .weight(1f)
-            ) {
-                val movableVoiceRecording = remember { movableContentOf { voiceRecording() } }
-                if (voiceMessageState is VoiceMessageState.Idle) {
-                    textInput()
-                } else if (composerMode is MessageComposerMode.Special) {
-                    TextInputBox(
-                        composerMode = composerMode,
-                        onResetComposerMode = onResetComposerMode,
-                        isTextEmpty = true,
-                    ) {
-                        movableVoiceRecording()
-                    }
-                } else {
+        }
+        val editor = @Composable {
+            val movableVoiceRecording = remember { movableContentOf { voiceRecording() } }
+            if (voiceMessageState is VoiceMessageState.Idle) {
+                textInput()
+            } else if (composerMode is MessageComposerMode.Special) {
+                TextInputBox(
+                    composerMode = composerMode,
+                    onResetComposerMode = onResetComposerMode,
+                    isTextEmpty = true,
+                    sharedSurface = draftContent != null,
+                ) {
                     movableVoiceRecording()
                 }
+            } else {
+                movableVoiceRecording()
             }
-            if (captureControls != null) {
-                captureControls()
-                return@Row
-            }
+        }
+        val trailingAction = captureControls ?: @Composable {
             // To avoid loosing keyboard focus, the IconButton has to be defined here and has to be always enabled.
             val endButtonContentDescription = stringResource(endButtonParams.endButtonContentDescriptionResId)
             IconButton(
@@ -617,6 +619,33 @@ private fun StandardLayout(
                 onClick = endButtonParams.endButtonClick,
                 content = endButtonParams.endButtonContent,
             )
+        }
+        if (draftContent != null) {
+            val shape = textInputRoundedCornerShape(composerMode)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clip(shape).border(0.5.dp, ElementTheme.colors.borderDisabled, shape)
+                    .background(ElementTheme.colors.bgSubtleSecondary),
+            ) {
+                Column(Modifier.weight(1f, fill = false)) {
+                    draftContent()
+                    Box(Modifier.fillMaxWidth().heightIn(max = 160.dp)) { editor() }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    leadingAction()
+                    trailingAction()
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                leadingAction()
+                Box(Modifier.padding(vertical = 8.dp).weight(1f)) { editor() }
+                trailingAction()
+            }
         }
     }
 }
@@ -705,6 +734,7 @@ private fun TextInputBox(
     composerMode: MessageComposerMode,
     onResetComposerMode: () -> Unit,
     isTextEmpty: Boolean,
+    sharedSurface: Boolean = false,
     modifier: Modifier = Modifier,
     textInput: @Composable () -> Unit,
 ) {
@@ -713,12 +743,12 @@ private fun TextInputBox(
     val roundedCorners = textInputRoundedCornerShape(composerMode = composerMode)
 
     Column(
-        modifier = Modifier
+        modifier = (if (sharedSurface) Modifier.fillMaxWidth() else Modifier
             .clip(roundedCorners)
             .border(0.5.dp, borderColor, roundedCorners)
             .background(color = bgColor)
+            .fillMaxSize())
             .requiredHeightIn(min = 42.dp)
-            .fillMaxSize()
             .then(modifier),
     ) {
         if (composerMode is MessageComposerMode.Special) {

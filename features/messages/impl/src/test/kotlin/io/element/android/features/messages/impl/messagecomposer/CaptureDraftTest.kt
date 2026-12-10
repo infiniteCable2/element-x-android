@@ -51,6 +51,28 @@ class CaptureDraftTest : RobolectricTest() {
     }
 
     @Test
+    fun `removing one gallery item preserves the other caption and surrounding text after reopening`() = runTest {
+        val draft = open()
+        val first = aLocalMedia(Uri.fromFile(folder.newFile("first.jpg").apply { writeText("one") }))
+        val second = aLocalMedia(Uri.fromFile(folder.newFile("second.jpg").apply { writeText("two") }))
+        draft.appendFiles("Before", listOf(Attachment.Media(first), Attachment.Media(second)))
+        draft.appendText("After")
+        val media = draft.parts.value.filter { it.mime != null }
+        val config = MediaOptimizationConfig(false, VideoCompressionPreset.HIGH)
+        draft.updateMedia(listOf(
+            DraftMediaEdit(media[0].id, first.copy(uri = draft.uri(media[0])), "Lake", config),
+            DraftMediaEdit(media[1].id, second.copy(uri = draft.uri(media[1])), "Summit", config),
+        ))
+        val restored = open().apply { load() }
+        assertThat(restored.parts.value.mapNotNull { it.caption }).containsExactly("Lake", "Summit").inOrder()
+        restored.remove(media[0].id)
+        val remaining = open().apply { load() }.parts.value
+        assertThat(remaining.map { it.text ?: it.caption }).containsExactly("Before", "Summit", "After").inOrder()
+        assertThat(draft.file(remaining[1]).readText()).isEqualTo("two")
+        assertThat(draft.file(media[0]).exists()).isFalse()
+    }
+
+    @Test
     fun `pause then send during finalize stops once and keeps the finished clip`() = runTest {
         val completion = VideoCaptureCompletion()
         assertThat(completion.request(false)).isTrue()
