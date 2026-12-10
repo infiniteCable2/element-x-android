@@ -29,5 +29,10 @@ data class MessageComposerState(
     val resolveMentionDisplay: (String, String) -> TextDisplay,
     val resolveAtRoomMentionDisplay: () -> TextDisplay,
     val slashCommandAction: AsyncAction<Unit>,
+    val capturePreferenceKey: String = "",
+    val captureParts: List<CapturePart> = emptyList(),
+    val captureBusy: Boolean = false,
+    val interruptedSend: Boolean = false,
+    val captureUri: (CapturePart) -> android.net.Uri? = { null },
     val eventSink: (MessageComposerEvent) -> Unit,
 )

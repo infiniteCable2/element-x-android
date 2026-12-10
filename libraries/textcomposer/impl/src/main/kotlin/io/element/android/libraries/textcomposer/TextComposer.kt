@@ -138,6 +138,7 @@ fun TextComposer(
     modifier: Modifier = Modifier,
     showTextFormatting: Boolean = false,
     isInThreadTimeline: Boolean = false,
+    captureControls: (@Composable (Boolean) -> Unit)? = null,
 ) {
     val markdown = when (state) {
         is TextEditorState.Markdown -> state.state.text.value()
@@ -411,6 +412,7 @@ fun TextComposer(
     } else {
         val endButtonParams = rememberEndButtonParams()
         StandardLayout(
+            captureControls = captureControls?.let { controls -> { controls(canSendTextMessage) } },
             composerMode = composerMode,
             voiceMessageState = voiceMessageState,
             isRoomEncrypted = state.isRoomEncrypted,
@@ -465,6 +467,7 @@ private data class EndButtonParams(
 
 @Composable
 private fun StandardLayout(
+    captureControls: (@Composable () -> Unit)?,
     composerMode: MessageComposerMode,
     voiceMessageState: VoiceMessageState,
     isRoomEncrypted: Boolean?,
@@ -561,6 +564,10 @@ private fun StandardLayout(
                 } else {
                     movableVoiceRecording()
                 }
+            }
+            if (captureControls != null) {
+                captureControls()
+                return@Row
             }
             // To avoid loosing keyboard focus, the IconButton has to be defined here and has to be always enabled.
             val endButtonContentDescription = stringResource(endButtonParams.endButtonContentDescriptionResId)

@@ -1,0 +1,239 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+ */
+package io.element.android.features.messages.impl.messagecomposer
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.EditText
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.messages.impl.R
+import io.element.android.features.messages.impl.speech.ComposerDictation
+import io.element.android.libraries.designsystem.theme.components.Icon
+import io.element.android.libraries.designsystem.theme.components.IconButton
+import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.textcomposer.model.VoiceMessageRecorderEvent
+import io.element.android.libraries.textcomposer.model.VoiceMessageState
+import io.element.android.libraries.ui.strings.CommonStrings
+import kotlinx.coroutines.launch
+
+private enum class CaptureMode(val label: Int) {
+    Voice(R.string.common_capture_voice),
+    Video(R.string.common_capture_video),
+    Dictation(R.string.common_capture_dictation),
+}
+
+@Composable
+internal fun CaptureControls(
+    state: MessageComposerState,
+    hasText: Boolean,
+    voice: VoiceMessageState,
+    recording: io.element.android.features.messages.api.timeline.voicemessages.composer.CapturedVoice?,
+    video: FrontVideoCapture,
+    clearVoice: () -> Unit,
+    record: (VoiceMessageRecorderEvent) -> Unit,
+    sendVoice: () -> Unit,
+    send: () -> Unit,
+) {
+    val context = LocalContext.current
+    val root = LocalView.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { context.getSharedPreferences("composer_capture_modes", Context.MODE_PRIVATE) }
+    val key = state.capturePreferenceKey
+    var mode by remember(key) { mutableStateOf(CaptureMode.entries.firstOrNull { it.name == prefs.getString(key, null) } ?: CaptureMode.Voice) }
+    var menu by remember { mutableStateOf(false) }
+    val dictation = remember(key) { ComposerDictation() }
+    DisposableEffect(dictation) { onDispose { dictation.close(discard = false) } }
+    fun error() {
+        Toast.makeText(context, R.string.error_local_transcript, Toast.LENGTH_SHORT).show()
+    }
+    var pendingStart by remember(key) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun startDictation() {
+        if (Build.VERSION.SDK_INT < 31) return error()
+        pendingStart?.cancel()
+        pendingStart = scope.launch {
+            state.textEditorState.requestFocus()
+            withFrameNanos { }
+            val editor = root.rootView.findFocus() as? EditText
+            if (editor == null || !state.textEditorState.hasFocus()) error() else dictation.start(context, editor, ::error)
+        }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed && mode == CaptureMode.Dictation) startDictation()
+    }
+    fun startVideo() {
+        video.start(onClip = { file, duration, quick ->
+            state.eventSink(MessageComposerEvent.AddCapture(file, "video/mp4", duration, null) {
+                file.delete()
+                if (quick) send()
+            })
+        }, onFailure = ::error)
+    }
+    val videoPermissions = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+    val grantVideo = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (mode == CaptureMode.Video && videoPermissions.all { result[it] == true }) startVideo()
+    }
+    val idle = voice is VoiceMessageState.Idle && !dictation.active && video.camera == null
+    var gather by remember(key) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(recording?.file, gather) {
+        if (gather && recording != null) {
+            gather = false
+            state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform, clearVoice))
+        }
+    }
+    val canSend = hasText || state.captureParts.isNotEmpty() || voice is VoiceMessageState.Preview
+    fun tap() {
+        when {
+            video.camera != null -> video.stop()
+            dictation.active -> dictation.pause()
+            voice is VoiceMessageState.Recording -> record(VoiceMessageRecorderEvent.Stop)
+            voice is VoiceMessageState.Preview -> Unit
+            mode == CaptureMode.Dictation -> {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startDictation()
+                else permission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            mode == CaptureMode.Video -> {
+                if (videoPermissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) startVideo()
+                else grantVideo.launch(videoPermissions)
+            }
+            else -> {
+                gather = true
+                record(VoiceMessageRecorderEvent.Start)
+            }
+        }
+    }
+    val holdStart by rememberUpdatedState<() -> Boolean> {
+        val needed = if (mode == CaptureMode.Video) videoPermissions else arrayOf(Manifest.permission.RECORD_AUDIO)
+        if (!idle || state.captureBusy) false else if (needed.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            // A permission dialog ends the gesture. A fresh press starts the recording after the grant.
+            false
+        } else {
+            if (mode == CaptureMode.Voice) {
+                gather = hasText || state.captureParts.isNotEmpty()
+                record(VoiceMessageRecorderEvent.StartQuick)
+            } else tap()
+            true
+        }
+    }
+    val holdEnd by rememberUpdatedState<(Boolean, Boolean) -> Unit> { cancel, single ->
+        if (mode == CaptureMode.Voice) {
+            record(if (cancel) VoiceMessageRecorderEvent.Cancel else if (single) VoiceMessageRecorderEvent.StopAndSend else VoiceMessageRecorderEvent.Stop)
+        } else if (mode == CaptureMode.Video) video.stop(cancel = cancel, send = single)
+        else {
+            if (!dictation.active) pendingStart?.cancel()
+            if (cancel) dictation.close(discard = true) else dictation.pause(if (single) send else null)
+        }
+    }
+    val empty by rememberUpdatedState(!hasText && state.captureParts.isEmpty())
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        if (dictation.active && !hasText) {
+            val color = io.element.android.compound.theme.ElementTheme.colors.iconSecondary
+            androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+                for (i in 0..3) {
+                    val x = size.width * (i + 0.5f) / 4f
+                    val amplitude = size.height * (0.12f + dictation.level * if (i == 1 || i == 2) 0.34f else 0.2f)
+                    drawLine(color, androidx.compose.ui.geometry.Offset(x, center.y - amplitude),
+                        androidx.compose.ui.geometry.Offset(x, center.y + amplitude), strokeWidth = 2.dp.toPx())
+                }
+            }
+        }
+        IconButton(
+            onClick = ::tap,
+            enabled = !state.captureBusy && voice !is VoiceMessageState.Preview && !dictation.finishing,
+            modifier = Modifier.size(40.dp).pointerInput(key) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    val single = empty
+                    if (!holdStart()) return@awaitEachGesture
+                    var cancelled = false
+                    try {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!cancelled && change.position.x < held.position.x - 72.dp.toPx()) {
+                                cancelled = true
+                                holdEnd(true, single)
+                            }
+                            change.consume()
+                            if (!change.pressed) {
+                                if (!cancelled) holdEnd(false, single)
+                                cancelled = true
+                                break
+                            }
+                        } while (true)
+                    } finally {
+                        if (!cancelled) holdEnd(true, single)
+                    }
+                }
+            },
+        ) {
+            val icon = when {
+                !idle -> CompoundIcons.PauseSolid()
+                mode == CaptureMode.Dictation -> CompoundIcons.TextFormatting()
+                mode == CaptureMode.Video -> CompoundIcons.VideoCall()
+                else -> CompoundIcons.MicOnSolid()
+            }
+            Icon(imageVector = icon, contentDescription = stringResource(if (idle) mode.label else CommonStrings.a11y_pause))
+        }
+        Box {
+            IconButton(onClick = { menu = true }, enabled = idle, modifier = Modifier.size(24.dp)) {
+                Icon(imageVector = CompoundIcons.ChevronDown(), contentDescription = stringResource(R.string.action_capture_mode))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                CaptureMode.entries.forEach { item ->
+                    DropdownMenuItem(text = { Text(stringResource(item.label)) }, onClick = {
+                        menu = false
+                        mode = item
+                        prefs.edit().putString(key, item.name).apply()
+                    })
+                }
+            }
+        }
+        IconButton(
+            onClick = {
+                if (video.camera != null) video.stop(send = true)
+                else if (dictation.active) dictation.pause(send)
+                else if (voice is VoiceMessageState.Preview && recording != null && (hasText || state.captureParts.isNotEmpty())) {
+                    state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform) {
+                        clearVoice()
+                        send()
+                    })
+                } else if (voice is VoiceMessageState.Preview) sendVoice()
+                else send()
+            },
+            enabled = !state.captureBusy && (canSend || dictation.active || video.camera != null) && voice !is VoiceMessageState.Recording && !dictation.finishing,
+        ) {
+            Icon(imageVector = CompoundIcons.SendSolid(), contentDescription = stringResource(CommonStrings.action_send_message))
+        }
+    }
+}

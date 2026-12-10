@@ -30,6 +30,8 @@ import io.element.android.libraries.textcomposer.model.Suggestion
 import io.element.android.libraries.textcomposer.model.VoiceMessagePlayerEvent
 import io.element.android.libraries.textcomposer.model.VoiceMessageRecorderEvent
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.remember
+import io.element.android.libraries.textcomposer.model.MessageComposerMode
 
 @Composable
 internal fun MessageComposerView(
@@ -38,6 +40,7 @@ internal fun MessageComposerView(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val video = remember(state.capturePreferenceKey) { FrontVideoCapture(view.context) }
     fun sendMessage() {
         state.eventSink(MessageComposerEvent.SendMessage)
     }
@@ -95,29 +98,39 @@ internal fun MessageComposerView(
         voiceMessageState.eventSink(VoiceMessageComposerEvent.PlayerEvent(event))
     }
 
-    TextComposer(
-        modifier = modifier,
-        state = state.textEditorState,
-        voiceMessageState = voiceMessageState.voiceMessageState,
-        onRequestFocus = ::onRequestFocus,
-        onSendMessage = ::sendMessage,
-        composerMode = state.mode,
-        isInThreadTimeline = state.isInThreadTimeline,
-        showTextFormatting = state.showTextFormatting,
-        onResetComposerMode = ::onCloseSpecialMode,
-        onAddAttachment = ::onAddAttachment,
-        onDismissTextFormatting = ::onDismissTextFormatting,
-        onVoiceRecorderEvent = onVoiceRecorderEvent,
-        onVoicePlayerEvent = onVoicePlayerEvent,
-        onSendVoiceMessage = onSendVoiceMessage,
-        onDeleteVoiceMessage = onDeleteVoiceMessage,
-        onReceiveSuggestion = ::onSuggestionReceived,
-        resolveMentionDisplay = state.resolveMentionDisplay,
-        resolveAtRoomMentionDisplay = state.resolveAtRoomMentionDisplay,
-        onError = ::onError,
-        onTyping = ::onTyping,
-        onSelectRichContent = ::sendUri,
-    )
+    Column(modifier = modifier) {
+        CaptureDraftView(state)
+        FrontVideoPreview(video)
+        TextComposer(
+            modifier = Modifier,
+            state = state.textEditorState,
+            captureControls = if (state.capturePreferenceKey.isNotEmpty() && state.mode == MessageComposerMode.Normal) {
+                { hasText ->
+                    CaptureControls(state, hasText, voiceMessageState.voiceMessageState, voiceMessageState.recording, video, onDeleteVoiceMessage,
+                        onVoiceRecorderEvent, onSendVoiceMessage, ::sendMessage)
+                }
+            } else null,
+            voiceMessageState = voiceMessageState.voiceMessageState,
+            onRequestFocus = ::onRequestFocus,
+            onSendMessage = ::sendMessage,
+            composerMode = state.mode,
+            isInThreadTimeline = state.isInThreadTimeline,
+            showTextFormatting = state.showTextFormatting,
+            onResetComposerMode = ::onCloseSpecialMode,
+            onAddAttachment = ::onAddAttachment,
+            onDismissTextFormatting = ::onDismissTextFormatting,
+            onVoiceRecorderEvent = onVoiceRecorderEvent,
+            onVoicePlayerEvent = onVoicePlayerEvent,
+            onSendVoiceMessage = onSendVoiceMessage,
+            onDeleteVoiceMessage = onDeleteVoiceMessage,
+            onReceiveSuggestion = ::onSuggestionReceived,
+            resolveMentionDisplay = state.resolveMentionDisplay,
+            resolveAtRoomMentionDisplay = state.resolveAtRoomMentionDisplay,
+            onError = ::onError,
+            onTyping = ::onTyping,
+            onSelectRichContent = ::sendUri,
+        )
+    }
 
     AsyncActionView(
         async = state.slashCommandAction,

@@ -16,10 +16,14 @@ import io.element.android.libraries.textcomposer.model.Suggestion
 sealed interface MessageComposerEvent {
     data object ToggleFullScreenState : MessageComposerEvent
     data object SendMessage : MessageComposerEvent
+    data class AddCapture(val file: java.io.File, val mime: String, val durationMs: Long, val waveform: List<Float>?, val onCopied: () -> Unit) : MessageComposerEvent
+    data class RemoveCapture(val id: String) : MessageComposerEvent
+    data class CheckInterruptedSend(val alreadySent: Boolean) : MessageComposerEvent
     data class SendUri(val uri: Uri) : MessageComposerEvent
     data object CloseSpecialMode : MessageComposerEvent
     data class SetMode(val composerMode: MessageComposerMode) : MessageComposerEvent
     data object AddAttachment : MessageComposerEvent
+    data object AddFilesToDraft : MessageComposerEvent
     data object DismissAttachmentMenu : MessageComposerEvent
     sealed interface PickAttachmentSource : MessageComposerEvent {
         data object FromGallery : PickAttachmentSource

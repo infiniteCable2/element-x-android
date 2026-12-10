@@ -114,6 +114,8 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import kotlin.time.Duration.Companion.seconds
 import io.element.android.libraries.core.mimetype.MimeTypes.Any as AnyMimeTypes
+import io.element.android.features.messages.impl.R
+import io.element.android.libraries.preferences.api.store.OrderedInputSupport
 
 @Suppress("LargeClass")
 @AssistedInject
@@ -147,7 +149,10 @@ class MessageComposerPresenter(
     private val contentScannerService: ContentScannerService,
     private val contentValidationCache: EventContentValidationCache,
     private val dispatchers: CoroutineDispatchers,
+    captureDrafts: CaptureDrafts? = null,
+    private val orderedInputSupport: OrderedInputSupport? = null,
 ) : Presenter<MessageComposerState> {
+    private val captureDraft = captureDrafts?.forThread(threadRoot?.value)
     @AssistedFactory
     interface Factory {
         fun create(
@@ -177,6 +182,18 @@ class MessageComposerPresenter(
         val localCoroutineScope = rememberCoroutineScope()
 
         val roomInfo by room.roomInfoFlow.collectAsState()
+        val captures = captureDraft?.parts?.collectAsState()?.value.orEmpty()
+        val captureBusy = captureDraft?.busy?.collectAsState()?.value == true
+        val interruptedSend = !captureDraft?.uncertainParts?.collectAsState()?.value.isNullOrEmpty()
+        LaunchedEffect(captureDraft) {
+            try {
+                captureDraft?.load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_draft))
+            }
+        }
 
         val richTextEditorState = richTextEditorStateFactory.remember()
         if (isTesting) {
@@ -251,6 +268,25 @@ class MessageComposerPresenter(
             }
         )
 
+        val draftFilesPicker = captureDraft?.let { draft ->
+            mediaPickerProvider.registerFileMultiPicker(AnyMimeTypes) { uris ->
+                if (uris.isNotEmpty() && draft.busy.compareAndSet(false, true)) {
+                    val text = textEditorState.messageMarkdown(permalinkBuilder)
+                    sessionCoroutineScope.launch {
+                        try {
+                            draft.appendFiles(text, uris)
+                            if (text.isNotEmpty() && textEditorState.messageMarkdown(permalinkBuilder) == text) textEditorState.reset()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_draft))
+                        } finally {
+                            draft.busy.value = false
+                        }
+                    }
+                }
+            }
+        }
         val slashCommandAction = remember { mutableStateOf<AsyncAction<Unit>>(AsyncAction.Uninitialized) }
 
         LaunchedEffect(Unit) {
@@ -276,7 +312,71 @@ class MessageComposerPresenter(
                         messageComposerContext.composerMode = MessageComposerMode.Normal
                     }
                 }
+                is MessageComposerEvent.AddCapture -> {
+                    val draft = captureDraft ?: return
+                    if (!draft.busy.compareAndSet(false, true)) return
+                    val text = textEditorState.messageMarkdown(permalinkBuilder)
+                    sessionCoroutineScope.launch {
+                        try {
+                            draft.append(text, event.mime, event.durationMs, event.waveform) { event.file.copyTo(it) }
+                            if (text.isNotEmpty() && textEditorState.messageMarkdown(permalinkBuilder) == text) textEditorState.reset()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_draft))
+                            return@launch
+                        } finally {
+                            draft.busy.value = false
+                        }
+                        event.onCopied()
+                    }
+                }
+                is MessageComposerEvent.CheckInterruptedSend -> {
+                    val draft = captureDraft ?: return
+                    if (!draft.busy.compareAndSet(false, true)) return
+                    sessionCoroutineScope.launch {
+                        try {
+                            draft.resolveInterrupted(event.alreadySent)
+                        } finally {
+                            draft.busy.value = false
+                        }
+                    }
+                }
+                is MessageComposerEvent.RemoveCapture -> {
+                    sessionCoroutineScope.launch { captureDraft?.takeUnless { it.busy.value }?.remove(event.id) }
+                }
                 is MessageComposerEvent.SendMessage -> {
+                    val draft = captureDraft
+                    if (draft?.busy?.value == true || draft?.uncertainParts?.value?.isNotEmpty() == true) return
+                    if (draft != null && draft.parts.value.isNotEmpty()) {
+                        if (!draft.busy.compareAndSet(false, true)) return
+                        val tail = textEditorState.messageMarkdown(permalinkBuilder)
+                        sessionCoroutineScope.launch {
+                            try {
+                                if (tail.isNotBlank()) {
+                                    draft.appendText(tail)
+                                    if (textEditorState.messageMarkdown(permalinkBuilder) == tail) textEditorState.reset()
+                                }
+                                val route = if (draft.parts.value.size > 1) {
+                                    requireNotNull(orderedInputSupport).forRoom(room.sessionId, room.roomId)
+                                } else OrderedInputSupport.Route.OrdinaryChat
+                                if (route == OrderedInputSupport.Route.Unavailable) {
+                                    snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_gateway))
+                                } else {
+                                    draft.deliver(route, mediaSender, mediaOptimizationConfigProvider) { text ->
+                                        timelineController.invokeOnCurrentTimeline { sendMessage(text, null, emptyList()).getOrThrow() }
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_draft))
+                            } finally {
+                                draft.busy.value = false
+                            }
+                        }
+                        return
+                    }
                     sessionCoroutineScope.sendMessage(
                         markdownTextEditorState = markdownTextEditorState,
                         richTextEditorState = richTextEditorState,
@@ -303,6 +403,10 @@ class MessageComposerPresenter(
                 }
                 MessageComposerEvent.AddAttachment -> localCoroutineScope.launch {
                     showAttachmentSourcePicker = true
+                }
+                MessageComposerEvent.AddFilesToDraft -> {
+                    showAttachmentSourcePicker = false
+                    draftFilesPicker?.launch()
                 }
                 MessageComposerEvent.DismissAttachmentMenu -> showAttachmentSourcePicker = false
                 MessageComposerEvent.PickAttachmentSource.FromGallery -> localCoroutineScope.launch {
@@ -423,6 +527,11 @@ class MessageComposerPresenter(
         }
 
         return MessageComposerState(
+            capturePreferenceKey = room.sessionId.value + "|" + room.roomId.value,
+            captureParts = captures,
+            interruptedSend = interruptedSend && !captureBusy,
+            captureBusy = captureBusy || interruptedSend,
+            captureUri = { captureDraft?.uri(it) },
             textEditorState = textEditorState,
             isFullScreen = isFullScreen.value,
             mode = messageComposerContext.composerMode,
