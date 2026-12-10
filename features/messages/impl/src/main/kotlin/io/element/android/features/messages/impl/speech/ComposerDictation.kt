@@ -5,6 +5,9 @@ package io.element.android.features.messages.impl.speech
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -13,7 +16,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Locale
@@ -24,10 +26,16 @@ internal class ComposerDictation {
         private set
     var finishing by mutableStateOf(false)
         private set
-    var level by mutableFloatStateOf(0f)
+    var levels by mutableStateOf(List(18) { 0f })
         private set
+    private fun addLevel(level: Float) {
+        levels = levels.drop(1) + level.coerceIn(0f, 1f)
+    }
+
     private var recognizer: SpeechRecognizer? = null
     private var finishEdit: ((Boolean) -> Unit)? = null
+    private val callbacks = Handler(Looper.getMainLooper())
+    private var finishListening: (() -> Unit)? = null
     private var afterFinal: (() -> Unit)? = null
 
     @RequiresApi(31)
@@ -42,65 +50,148 @@ internal class ComposerDictation {
         val prefix = if (start > 0 && !editor.text[start - 1].isWhitespace()) " " else ""
         var provisional = false
         fun stillComposing() = !provisional || BaseInputConnection.getComposingSpanStart(editor.text) >= 0
-        val service = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        recognizer = service
         active = true
+        var accumulated = ""
+        var partial = ""
+        var sessionSegments = ""
+        fun words(vararg words: String) = words.filter(String::isNotBlank).joinToString(" ")
+        fun visibleText() = words(accumulated, sessionSegments, partial)
+        fun render() {
+            if (editor.hasFocus() && stillComposing() && visibleText().isNotBlank()) {
+                provisional = input.setComposingText(prefix + visibleText(), 1)
+            }
+        }
         finishEdit = { discard ->
             if (discard && provisional && stillComposing()) input.commitText(selected, 1)
             input.finishComposingText()
         }
-        service.setRecognitionListener(object : SpeechListener() {
-            override fun onRmsChanged(rmsdB: Float) {
-                if (recognizer === service) level = (rmsdB / 12f).coerceIn(0f, 1f)
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                if (recognizer !== service || !editor.hasFocus() || !stillComposing()) return
-                partialResults?.recognizedText()?.let { provisional = input.setComposingText(prefix + it, 1) }
-            }
-            override fun onResults(results: Bundle?) {
-                if (recognizer !== service) return
-                val result = results?.recognizedText()
-                val accepted = result != null && editor.hasFocus() && stillComposing() && input.commitText(prefix + result, 1)
-                val completed = afterFinal
-                close(discard = !accepted)
-                if (accepted) completed?.invoke() else onError()
-            }
-            override fun onError(error: Int) {
-                if (recognizer !== service) return
-                close(discard = true)
+        fun complete() {
+            val accepted = visibleText().isNotBlank() && editor.hasFocus() && stillComposing() && input.commitText(prefix + visibleText(), 1)
+            val send = afterFinal
+            close(discard = !accepted)
+            if (accepted) send?.invoke()
+        }
+
+        fun listen(withAudioSource: Boolean) {
+            if (!active || finishing) return
+            val service = try {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } catch (_: RuntimeException) {
+                close(discard = false)
                 onError()
+                return
             }
-        })
-        try {
-            service.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            recognizer = service
+            var source: DictationAudioSource? = null
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            })
-        } catch (_: RuntimeException) {
-            close(discard = true)
-            onError()
+            }
+            fun endSession(finalText: String?) {
+                if (recognizer !== service) return
+                if (finalText != null) {
+                    if (sessionSegments.isBlank() || finalText == sessionSegments || finalText.startsWith(sessionSegments + " ")) {
+                        sessionSegments = finalText
+                    } else if (!sessionSegments.endsWith(finalText)) {
+                        sessionSegments = words(sessionSegments, finalText)
+                    }
+                    partial = ""
+                }
+                accumulated = visibleText()
+                sessionSegments = ""
+                partial = ""
+                render()
+                if (finishing) {
+                    complete()
+                } else {
+                    // Older recognizers may finish an utterance, even with a segmented request.
+                    recognizer = null
+                    releaseSource?.invoke()
+                    releaseSource = null
+                    service.destroy()
+                    finishListening = ::complete
+                    callbacks.postDelayed({ listen(false) }, 200)
+                }
+            }
+            fun fail() {
+                if (recognizer !== service) return
+                close(discard = false)
+                onError()
+            }
+
+            try {
+                if (Build.VERSION.SDK_INT >= 33 && withAudioSource) {
+                    val microphone = DictationAudioSource()
+                    source = microphone
+                    releaseSource = microphone::close
+                    microphone.configure(intent)
+                    finishListening = microphone::finish
+                } else {
+                    releaseSource = null
+                    finishListening = service::stopListening
+                }
+                service.setRecognitionListener(object : SpeechListener() {
+                    override fun onRmsChanged(rmsdB: Float) {
+                        if (recognizer === service && source == null) addLevel(rmsdB / 12f)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        if (recognizer !== service) return
+                        partial = partialResults?.recognizedText() ?: return
+                        render()
+                    }
+                    override fun onSegmentResults(segmentResults: Bundle) {
+                        if (recognizer !== service) return
+                        sessionSegments = words(sessionSegments, segmentResults.recognizedText() ?: return)
+                        partial = ""
+                        render()
+                    }
+                    override fun onEndOfSegmentedSession() = endSession(null)
+                    override fun onResults(results: Bundle?) = endSession(results?.recognizedText())
+                    override fun onError(error: Int) {
+                        if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == SpeechRecognizer.ERROR_NO_MATCH) endSession(null)
+                        else fail()
+                    }
+                })
+                service.startListening(intent)
+                if (Build.VERSION.SDK_INT >= 33) source?.start(
+                    onLevel = { if (recognizer === service) addLevel(it) },
+                    onFailure = ::fail,
+                )
+            } catch (_: RuntimeException) {
+                fail()
+            }
         }
+        listen(withAudioSource = true)
     }
+
+    private var releaseSource: (() -> Unit)? = null
 
     fun pause(then: (() -> Unit)? = null) {
         if (!active) return
         if (then != null) afterFinal = then
         if (!finishing) {
             finishing = true
-            recognizer?.stopListening()
+            finishListening?.invoke()
+            if (finishing) callbacks.postDelayed({
+                if (finishing) close(discard = false)
+            }, 5000)
         }
     }
 
     fun close(discard: Boolean) {
         val service = recognizer
         recognizer = null
+        callbacks.removeCallbacksAndMessages(null)
+        releaseSource?.invoke()
+        releaseSource = null
+        finishListening = null
         finishEdit?.invoke(discard)
         finishEdit = null
         afterFinal = null
         active = false
         finishing = false
-        level = 0f
+        levels = List(18) { 0f }
         service?.destroy()
     }
 }

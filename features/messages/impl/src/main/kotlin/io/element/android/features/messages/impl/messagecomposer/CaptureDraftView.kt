@@ -136,6 +136,11 @@ internal fun DraftMediaTile(
                     }
                 }
             }
+            mime != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(CompoundIcons.Document(), contentDescription = null, modifier = Modifier.size(24.dp))
+                Text(label, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = ElementTheme.typography.fontBodySmMedium)
+            }
             else -> Text(label, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = ElementTheme.typography.fontBodySmMedium)
         }

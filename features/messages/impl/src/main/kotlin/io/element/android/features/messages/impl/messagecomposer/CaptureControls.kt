@@ -164,10 +164,11 @@ internal fun CaptureControls(
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         if (dictation.active) {
             val color = ElementTheme.colors.iconSecondary
-            androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
-                for (i in 0..3) {
-                    val x = size.width * (i + 0.5f) / 4f
-                    val amplitude = size.height * (0.12f + dictation.level * if (i == 1 || i == 2) 0.34f else 0.2f)
+            androidx.compose.foundation.Canvas(Modifier.size(width = 64.dp, height = 22.dp)) {
+                val samples = dictation.levels
+                samples.forEachIndexed { i, sample ->
+                    val x = size.width * (i + 0.5f) / samples.size
+                    val amplitude = size.height * (0.06f + sample * 0.44f)
                     drawLine(color, androidx.compose.ui.geometry.Offset(x, center.y - amplitude),
                         androidx.compose.ui.geometry.Offset(x, center.y + amplitude), strokeWidth = 2.dp.toPx())
                 }

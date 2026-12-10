@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+package io.element.android.features.messages.impl.speech
+
+import android.app.Activity
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
+import android.widget.EditText
+import com.google.common.truth.Truth.assertThat
+import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkStatic
+import io.mockk.Runs
+import io.mockk.slot
+import io.mockk.unmockkConstructor
+import io.mockk.unmockkStatic
+import org.junit.Test
+import org.robolectric.Robolectric
+
+class ComposerDictationTest : RobolectricTest() {
+    @Test
+    fun `speech pauses retain editable text and only an explicit finish may send`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val editor = EditText(activity)
+        activity.setContentView(editor)
+        editor.setText("Route")
+        editor.setSelection(editor.length())
+        editor.requestFocus()
+        val service = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        val dictation = ComposerDictation()
+        mockkStatic(SpeechRecognizer::class)
+        mockkConstructor(DictationAudioSource::class)
+        try {
+            every { SpeechRecognizer.isOnDeviceRecognitionAvailable(any()) } returns true
+            every { SpeechRecognizer.createOnDeviceSpeechRecognizer(any()) } returns service
+            every { service.setRecognitionListener(capture(listener)) } just Runs
+            every { anyConstructed<DictationAudioSource>().start(any(), any()) } just Runs
+            var sends = 0
+            dictation.start(activity, editor) { error("Recognition failed") }
+            fun result(text: String) = Bundle().apply {
+                putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text))
+            }
+            listener.captured.onPartialResults(result("zum"))
+            listener.captured.onSegmentResults(result("zum See"))
+            assertThat(dictation.active).isTrue()
+            listener.captured.onPartialResults(result("bitte"))
+            assertThat(editor.text.toString()).isEqualTo("Route zum See bitte")
+            listener.captured.onSegmentResults(result("bitte"))
+            assertThat(sends).isEqualTo(0)
+            dictation.pause { sends++ }
+            listener.captured.onEndOfSegmentedSession()
+            assertThat(sends).isEqualTo(1)
+            assertThat(dictation.active).isFalse()
+            assertThat(editor.text.toString()).isEqualTo("Route zum See bitte")
+            listener.captured.onEndOfSegmentedSession()
+            assertThat(sends).isEqualTo(1)
+            dictation.start(activity, editor) { error("Recognition failed") }
+            listener.captured.onResults(result("noch ein Abschnitt"))
+            assertThat(dictation.active).isTrue()
+            dictation.close(discard = true)
+            assertThat(editor.text.toString()).isEqualTo("Route zum See bitte")
+        } finally {
+            dictation.close(discard = false)
+            unmockkConstructor(DictationAudioSource::class)
+            unmockkStatic(SpeechRecognizer::class)
+        }
+    }
+}
