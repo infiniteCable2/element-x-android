@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import io.element.android.compound.theme.ElementTheme
@@ -23,6 +24,8 @@ import androidx.compose.ui.semantics.semantics
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -36,6 +39,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -163,16 +167,7 @@ internal fun CaptureControls(
     val empty by rememberUpdatedState(!hasText && state.captureParts.isEmpty())
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         if (dictation.active) {
-            val color = ElementTheme.colors.iconSecondary
-            androidx.compose.foundation.Canvas(Modifier.size(width = 64.dp, height = 22.dp)) {
-                val samples = dictation.levels
-                samples.forEachIndexed { i, sample ->
-                    val x = size.width * (i + 0.5f) / samples.size
-                    val amplitude = size.height * (0.06f + sample * 0.44f)
-                    drawLine(color, androidx.compose.ui.geometry.Offset(x, center.y - amplitude),
-                        androidx.compose.ui.geometry.Offset(x, center.y + amplitude), strokeWidth = 2.dp.toPx())
-                }
-            }
+            DictationWaveform { dictation.levels }
         }
         Box {
             val label = stringResource(R.string.action_capture_mode)
@@ -282,6 +277,19 @@ internal fun CaptureControls(
                 ).padding(7.dp),
                 tint = if (sendEnabled) ElementTheme.colors.iconOnSolidPrimary else ElementTheme.colors.iconQuaternary,
             )
+        }
+    }
+}
+
+@Composable
+internal fun RowScope.DictationWaveform(levels: () -> List<Float>) {
+    val color = ElementTheme.colors.iconSecondary
+    Canvas(Modifier.weight(1f).height(22.dp)) {
+        val samples = levels()
+        samples.forEachIndexed { index, sample ->
+            val x = size.width * (index + 0.5f) / samples.size
+            val amplitude = size.height * (0.06f + sample * 0.44f)
+            drawLine(color, Offset(x, center.y - amplitude), Offset(x, center.y + amplitude), strokeWidth = 2.dp.toPx())
         }
     }
 }
