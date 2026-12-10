@@ -108,6 +108,10 @@
     <string name="screen_network_settings_duplicate_device">This charger is already approved.</string>
     <string name="screen_network_settings_add_charger">Add charger</string>
     <string name="screen_network_settings_no_device">Add a charger serial number</string>
+    <string name="network_access_switch">Allow network features</string>
+    <string name="network_access_description">Your assistant can use approved devices on allowed Wi-Fi access points.</string>
+    <string name="network_access_saved">Saved: %1$d</string>
+    <string name="network_access_paused">Network features paused</string>
     <string name="screen_network_settings_known_wifi">Approved Wi-Fi access points</string>
     <string name="screen_network_settings_wifi_help">Network plugins only use approved access points. Add each access point you want to use in a mesh network.</string>
     <string name="screen_network_settings_add_wifi">Add current Wi-Fi access point</string>

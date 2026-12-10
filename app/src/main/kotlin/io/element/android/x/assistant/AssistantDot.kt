@@ -6,22 +6,22 @@
 package io.element.android.x.assistant
 
 import android.graphics.Bitmap
+import android.view.MotionEvent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -39,30 +39,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.callnative.impl.AssistantVoiceCaption
@@ -83,13 +86,15 @@ internal class AssistantDotPosition {
     private var vertical by mutableFloatStateOf(0.86f)
     val isRight get() = horizontal >= 0.5f
 
+    val isBottom get() = vertical >= 0.5f
+
     fun move(delta: Offset, travel: IntOffset) {
         if (travel.x > 0) horizontal = (horizontal + delta.x / travel.x).coerceIn(0f, 1f)
         if (travel.y > 0) vertical = (vertical + delta.y / travel.y).coerceIn(0f, 1f)
     }
 
     fun offset(travel: IntOffset) = IntOffset(
-        x = if (isRight) travel.x else 0,
+        x = (travel.x * horizontal).roundToInt(),
         y = (travel.y * vertical).roundToInt(),
     )
 }
@@ -98,6 +103,43 @@ internal enum class DotPart { Dot, Controls, Transcript, Confirmation, Lockscree
 
 internal data class AssistantTouchablePanel(val bounds: Rect, val cornerRadiusPx: Float)
 
+private class DotTouchGesture {
+    private var start = Offset.Zero
+    private var previous = Offset.Zero
+    var dragging = false
+        private set
+    var cancelled = false
+
+    fun start(point: Offset) {
+        start = point
+        previous = point
+        dragging = false
+        cancelled = false
+    }
+
+    fun update(point: Offset, slop: Float, move: (Offset) -> Unit) {
+        if (!dragging && (point - start).getDistance() <= slop) return
+        dragging = true
+        move(point - previous)
+        previous = point
+    }
+}
+
+// Order from the physical end while leaving text and individual buttons in the user's layout direction.
+private object FromEnd : Arrangement.HorizontalOrVertical {
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, layoutDirection: LayoutDirection, outPositions: IntArray) =
+        arrange(totalSize, sizes, outPositions)
+
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        var end = totalSize
+        for (index in sizes.indices) {
+            end -= sizes[index]
+            outPositions[index] = end
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun AssistantDot(
     avatar: Bitmap?,
@@ -113,6 +155,8 @@ internal fun AssistantDot(
     hasLiveVideo: Boolean = false,
     liveAvatar: (@Composable () -> Unit)? = null,
 ) {
+    val config = LocalViewConfiguration.current
+    val gesture = remember { DotTouchGesture() }
     val move by rememberUpdatedState(onDrag)
     val tap by rememberUpdatedState(onTap)
     val hold by rememberUpdatedState(onHold)
@@ -128,35 +172,20 @@ internal fun AssistantDot(
                 contentDescription = status ?: actionLabel
                 if (repeatSpeech) liveRegion = LiveRegionMode.Polite
             }
-            .pointerInput(Unit) {
-                // Commit a touch action on release so moving a held point cannot also open its chat.
-                // combinedClickable supplies keyboard and accessibility actions.
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
-                    down.consume()
-                    var dragging = false
-                    var previous = down.position
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (change.isConsumed || event.changes.size > 1) break
-                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) dragging = true
-                        if (dragging) move(change.position - previous)
-                        previous = change.position
-                        change.consume()
-                        if (!change.pressed) {
-                            if (!dragging) {
-                                val longAction = hold
-                                if (longAction != null && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
-                                    longAction()
-                                } else {
-                                    tap()
-                                }
-                            }
-                            break
+            .pointerInteropFilter { event ->
+                val point = Offset(event.rawX, event.rawY)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> gesture.start(point)
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (!gesture.cancelled) {
+                        gesture.update(point, config.touchSlop, move)
+                        if (event.actionMasked == MotionEvent.ACTION_UP && !gesture.dragging) {
+                            val action = if (event.eventTime - event.downTime >= config.longPressTimeoutMillis) hold ?: tap else tap
+                            action()
                         }
-                    } while (true)
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> gesture.cancelled = true
                 }
+                true
             }
             .padding(if ((avatar == null && liveAvatar == null) || repeatSpeech) 4.dp else 0.dp),
         contentAlignment = Alignment.Center,
@@ -292,7 +321,11 @@ internal fun AssistantDotSession(
                             }
                         }
                         if (vertical) {
-                            Column(Modifier.width(expandedDotSize).padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                Modifier.width(expandedDotSize),
+                                verticalArrangement = if (position.isBottom) FromEnd else Arrangement.Top,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
                                 dot(Modifier.size(expandedDotSize), false)
                                 Column(
                                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -305,7 +338,7 @@ internal fun AssistantDotSession(
                             }
                         } else {
                             Row(
-                                modifier = Modifier.padding(end = 4.dp),
+                                horizontalArrangement = if (position.isRight) FromEnd else Arrangement.Absolute.Left,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 dot(Modifier.align(Alignment.Top), false)
@@ -354,14 +387,18 @@ internal fun AssistantDotSession(
             val right = position.isRight
             val controls = children[1].measure(constraints.copy(
                 minWidth = 0, minHeight = 0,
-                maxWidth = width.coerceAtMost(400.dp.roundToPx()),
+                maxWidth = (if (vertical) width else maxOf(anchor.x + dotPx, width - anchor.x)).coerceAtMost(400.dp.roundToPx()),
+                maxHeight = if (vertical) maxOf(anchor.y + dotPx, height - anchor.y) else height,
             ))
             val panelWidth = maxOf(collapsedDot.width, controls.width)
             val panelHeight = maxOf(collapsedDot.height, controls.height)
-            val panelX = if (right) width - panelWidth else 0
-            val panelY = anchor.y.coerceIn(0, height - panelHeight)
+            val avatarPx = if (panels.controlsOpen) expandedDotSize.roundToPx() else dotPx
+            val avatarX = anchor.x + (dotPx - avatarPx) / 2
+            val avatarY = anchor.y + (dotPx - avatarPx) / 2
+            val panelX = (if (!vertical && right) avatarX + avatarPx - panelWidth else avatarX).coerceIn(0, width - panelWidth)
+            val panelY = (if (vertical && position.isBottom) avatarY + avatarPx - panelHeight else avatarY).coerceIn(0, height - panelHeight)
             val verticalRoom = maxOf(panelY - gap, height - panelY - panelHeight - gap, 0)
-            val sideWidth = (width - panelWidth - gap).coerceAtLeast(0)
+            val sideWidth = (if (right) panelX - gap else width - panelX - panelWidth - gap).coerceAtLeast(0)
             val transcript = children[2].measure(constraints.copy(
                 minWidth = 0, minHeight = 0,
                 maxWidth = (if (vertical) sideWidth else width).coerceAtMost(400.dp.roundToPx()),
@@ -376,7 +413,7 @@ internal fun AssistantDotSession(
                 if (vertical) {
                     transcript.place(nextTo(transcript.width).coerceIn(0, width - transcript.width), panelY.coerceIn(0, height - transcript.height))
                 } else {
-                    val textX = if (right) width - transcript.width else 0
+                    val textX = (if (right) panelX + panelWidth - transcript.width else panelX).coerceIn(0, width - transcript.width)
                     transcript.place(textX, aboveOrBelow(transcript.height).coerceIn(0, height - transcript.height))
                 }
                 prompt.place((width - prompt.width) / 2, (height - prompt.height) / 2)

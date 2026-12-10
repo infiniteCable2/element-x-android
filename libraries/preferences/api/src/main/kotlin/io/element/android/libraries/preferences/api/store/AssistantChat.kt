@@ -25,7 +25,11 @@ data class AssistantChat(
     val toolboxEnabled: Boolean = true,
     val confirmedAssistantUserId: String? = null,
     val confirmedAssistantDeviceId: String? = null,
+    // Older selections predate the master switch and retain their existing network grant.
+    val networkAccessEnabled: Boolean? = null,
 ) {
+    val networkAccessAllowed: Boolean get() = networkAccessEnabled ?: ("network" in toolCapabilities)
+
     fun hasSameTargetAs(other: AssistantChat): Boolean = sessionId == other.sessionId && roomId == other.roomId
 
     fun hasSameConfirmedAssistantAs(other: AssistantChat): Boolean = hasSameTargetAs(other) &&

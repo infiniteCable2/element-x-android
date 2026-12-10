@@ -743,7 +743,7 @@ class AssistantNodeCoordinator(
 }
 
 internal fun AssistantChat?.effectiveToolGrants(): Set<String> = this?.let { chat ->
-    val networkGrants = if (chat.networkNodeEnabled && chat.goEChargerSerials.isNotEmpty() &&
+    val networkGrants = if (chat.networkNodeEnabled && chat.networkAccessAllowed && chat.goEChargerSerials.isNotEmpty() &&
         AndroidToolCapabilities.NETWORK in chat.toolCapabilities
     ) {
         chat.toolCapabilities.intersect(networkNodeCapabilities)

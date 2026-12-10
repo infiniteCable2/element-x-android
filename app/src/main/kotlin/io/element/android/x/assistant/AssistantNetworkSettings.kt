@@ -24,12 +24,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities
 import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.components.preferences.PreferencePage
 import io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.Switch
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -99,6 +101,7 @@ internal fun AssistantNetworkSettings(
     val status = when {
         !supported -> R.string.screen_network_settings_unsupported
         chat == null -> R.string.screen_assistant_settings_tools_require_chat
+        !chat.networkAccessAllowed -> R.string.network_access_paused
         !chat.networkNodeEnabled -> R.string.screen_network_settings_off
         !hasIdentityPermission || !hasLocalPermission -> R.string.screen_network_settings_permission_required
         !locationEnabled -> R.string.screen_network_settings_location_off
@@ -107,6 +110,7 @@ internal fun AssistantNetworkSettings(
         else -> R.string.screen_network_settings_ready
     }
     val title = when {
+        page == NetworkSettingsPage.AccessPoints && supported && chat != null -> R.string.screen_network_settings_known_wifi
         showCharger -> R.string.screen_network_settings_go_e
         showPermissions -> R.string.screen_network_settings_permissions
         else -> R.string.screen_network_settings_title
@@ -139,9 +143,58 @@ internal fun AssistantNetworkSettings(
                 openAndroidAppPermissions = openAndroidAppPermissions,
                 openAndroidLocationSettings = openAndroidLocationSettings,
             )
+        } else if (page == NetworkSettingsPage.AccessPoints && supported && chat != null) {
+            ListItem(content = { Text(stringResource(R.string.screen_network_settings_wifi_help)) })
+            TextButton(
+                text = if (currentPoint == null) stringResource(R.string.screen_network_settings_add_wifi)
+                else stringResource(R.string.screen_network_settings_add_named_wifi, currentPoint.label),
+                enabled = currentPoint != null && currentPoint.key !in approved,
+                onClick = {
+                    val point = wifi.current()?.accessPoint
+                    if (point != null && point == currentPoint) scope.launch { prefs.setAssistantWifiAccessPoint(chat, point.key, point.label) }
+                },
+            )
+            for ((key, label) in approved.entries.sortedWith(compareBy({ it.value }, { it.key }))) {
+                val isCurrent = key == currentPoint?.key
+                val liveBand = currentBand.takeIf { isCurrent }
+                val band = liveBand ?: savedBands[key]
+                ListItem(
+                    content = { Text(label) },
+                    supportingContent = {
+                        val description = if (isCurrent) stringResource(R.string.screen_network_settings_current_wifi)
+                        else stringResource(R.string.screen_network_settings_wifi_reference, key.take(6).uppercase())
+                        val detail = when {
+                            liveBand != null -> stringResource(R.string.screen_network_settings_wifi_with_band, description, wifiBandLabel(liveBand))
+                            band != null -> stringResource(R.string.screen_network_settings_wifi_with_last_band, description, wifiBandLabel(band))
+                            else -> description
+                        }
+                        Text(detail)
+                    },
+                    trailingContent = ListItemContent.Custom({
+                        TextButton(text = stringResource(CommonStrings.action_remove), onClick = {
+                            scope.launch { prefs.setAssistantWifiAccessPoint(chat, key, null) }
+                        })
+                    }),
+                )
+            }
         } else {
+            PreferenceSwitch(
+                title = stringResource(R.string.network_access_switch),
+                subtitle = stringResource(R.string.network_access_description),
+                enabled = supported && chat != null,
+                isChecked = chat?.networkAccessAllowed == true,
+                onCheckedChange = { enabled ->
+                    if (chat != null) scope.launch { prefs.setAssistantNetworkAccessEnabled(chat, enabled) }
+                },
+            )
+            ListItem(
+                enabled = supported && chat != null,
+                onClick = { page = NetworkSettingsPage.AccessPoints },
+                supportingContent = { Text(stringResource(R.string.network_access_saved, approved.size)) },
+                trailingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.ChevronRight())),
+            ) { Text(stringResource(R.string.screen_network_settings_known_wifi)) }
             NetworkSettingsMenu(
-                canConfigurePlugin = supported && chat != null,
+                canConfigurePlugin = supported && chat?.networkAccessAllowed == true,
                 status = status,
                 pluginEnabled = pluginEnabled,
                 chargerCount = chargerCount,
@@ -154,43 +207,6 @@ internal fun AssistantNetworkSettings(
                 enabled = supported,
                 onClick = { page = NetworkSettingsPage.Permissions },
             ) { Text(stringResource(R.string.screen_network_settings_permissions)) }
-            if (supported && chat != null) {
-                ListItem(content = { Text(stringResource(R.string.screen_network_settings_known_wifi)) }, supportingContent = {
-                    Text(stringResource(R.string.screen_network_settings_wifi_help))
-                })
-                TextButton(
-                    text = if (currentPoint == null) stringResource(R.string.screen_network_settings_add_wifi)
-                    else stringResource(R.string.screen_network_settings_add_named_wifi, currentPoint.label),
-                    enabled = currentPoint != null && currentPoint.key !in approved,
-                    onClick = {
-                        val point = wifi.current()?.accessPoint
-                        if (point != null && point == currentPoint) scope.launch { prefs.setAssistantWifiAccessPoint(chat, point.key, point.label) }
-                    },
-                )
-                for ((key, label) in approved.entries.sortedWith(compareBy({ it.value }, { it.key }))) {
-                    val isCurrent = key == currentPoint?.key
-                    val liveBand = currentBand.takeIf { isCurrent }
-                    val band = liveBand ?: savedBands[key]
-                    ListItem(
-                        content = { Text(label) },
-                        supportingContent = {
-                            val description = if (isCurrent) stringResource(R.string.screen_network_settings_current_wifi)
-                            else stringResource(R.string.screen_network_settings_wifi_reference, key.take(6).uppercase())
-                            val detail = when {
-                                liveBand != null -> stringResource(R.string.screen_network_settings_wifi_with_band, description, wifiBandLabel(liveBand))
-                                band != null -> stringResource(R.string.screen_network_settings_wifi_with_last_band, description, wifiBandLabel(band))
-                                else -> description
-                            }
-                            Text(detail)
-                        },
-                        trailingContent = ListItemContent.Custom({
-                            TextButton(text = stringResource(CommonStrings.action_remove), onClick = {
-                                scope.launch { prefs.setAssistantWifiAccessPoint(chat, key, null) }
-                            })
-                        }),
-                    )
-                }
-            }
         }
     }
 }
@@ -205,6 +221,7 @@ private fun wifiBandLabel(band: AssistantWifiBand) = stringResource(when (band) 
 
 private enum class NetworkSettingsPage {
     Menu,
+    AccessPoints,
     Permissions,
     Charger,
 }

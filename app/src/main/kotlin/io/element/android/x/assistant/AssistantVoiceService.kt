@@ -101,8 +101,10 @@ class AssistantVoiceService : VoiceInteractionService() {
                     when (action) {
                         AssistantOverlayOptions.Action.None -> return@showAssistantIdleDot
                         AssistantOverlayOptions.Action.Chat -> {
-                            val intent = bindings<AppBindings>().intentProvider().getViewRoomIntent(chat.sessionId, chat.roomId, null, null)
-                            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            val request = WakeWordInvocation(UUID.randomUUID().toString(), chat, SystemClock.elapsedRealtime() + 3_000)
+                            pendingChatOpen = request
+                            runCatching { showSession(Bundle().apply { putString(OPEN_CHAT_TOKEN, request.token) }, 0) }
+                                .onFailure { pendingChatOpen = null }
                             return@showAssistantIdleDot
                         }
                         AssistantOverlayOptions.Action.Conversation -> Unit
@@ -139,6 +141,7 @@ class AssistantVoiceService : VoiceInteractionService() {
         if (activeService !== this) return
         activeService = null
         pendingWakeWord = null
+        pendingChatOpen = null
         pendingIdleDot = null
         bindings<AppBindings>().assistantVoiceController().onAssistantRoleLost()
     }
@@ -146,6 +149,8 @@ class AssistantVoiceService : VoiceInteractionService() {
     companion object {
         private const val WAKE_WORD_TOKEN = "wakeWordToken"
         private const val RESUME_ATTEMPT = "resumeAttempt"
+        internal const val OPEN_CHAT_TOKEN = "assistantOpenChatToken"
+        private var pendingChatOpen: WakeWordInvocation? = null
         private const val IDLE_DOT_TOKEN = "idleDotToken"
         private var activeService: AssistantVoiceService? = null
         private var pendingWakeWord: WakeWordInvocation? = null
@@ -165,6 +170,13 @@ class AssistantVoiceService : VoiceInteractionService() {
         }
 
         internal fun resumeAttempt(args: Bundle?): String? = args?.getString(RESUME_ATTEMPT)
+        internal fun consumeChatOpen(args: Bundle): AssistantChat? {
+            val pending = pendingChatOpen ?: return null
+            if (args.getString(OPEN_CHAT_TOKEN) != pending.token) return null
+            pendingChatOpen = null
+            return pending.chat.takeIf { SystemClock.elapsedRealtime() < pending.deadline }
+        }
+
         internal fun consumeIdleDot(args: Bundle?): AssistantChat? {
             val pending = pendingIdleDot ?: return null
             if (args?.getString(IDLE_DOT_TOKEN) != pending.token) return null
@@ -365,6 +377,17 @@ private class AssistantVoiceSession(
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        if (args?.containsKey(AssistantVoiceService.OPEN_CHAT_TOKEN) == true) {
+            val chat = AssistantVoiceService.consumeChatOpen(args)
+            val generation = ++showGeneration
+            scope.launch {
+                val current = controller.chatToOpen()
+                if (showGeneration != generation) return@launch
+                if (chat != null && current?.hasSameConfirmedAssistantAs(chat) == true) launchRoom(current)
+                hide()
+            }
+            return
+        }
         val wakeWordChat = AssistantVoiceService.consumeWakeWord(args)
         val idleDotChat = AssistantVoiceService.consumeIdleDot(args)
         val resumeAttempt = AssistantVoiceService.resumeAttempt(args)
@@ -517,11 +540,15 @@ private class AssistantVoiceSession(
                 frame.sessionId != chat.sessionId || frame.roomId != chat.roomId ||
                 frame.confirmedAssistantUserId != chat.confirmedAssistantUserId || frame.confirmedAssistantDeviceId != chat.confirmedAssistantDeviceId
             ) return@launch
-            val intent = service.bindings<AppBindings>().intentProvider()
-                .getViewRoomIntent(chat.sessionId, chat.roomId, threadId = null, eventId = null)
-            service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            launchRoom(chat)
             hide()
         }
+    }
+
+    private fun launchRoom(chat: AssistantChat) {
+        val intent = service.bindings<AppBindings>().intentProvider()
+            .getViewRoomIntent(chat.sessionId, chat.roomId, threadId = null, eventId = null)
+        startAssistantActivity(intent)
     }
 }
 

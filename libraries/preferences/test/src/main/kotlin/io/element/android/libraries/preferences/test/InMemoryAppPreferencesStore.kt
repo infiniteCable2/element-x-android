@@ -244,6 +244,12 @@ class InMemoryAppPreferencesStore(
         }
     }
 
+    override suspend fun setAssistantNetworkAccessEnabled(chat: AssistantChat, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) == true) current.copy(networkAccessEnabled = enabled) else current
+        }
+    }
+
     override suspend fun setAssistantNetworkNodeEnabled(chat: AssistantChat, enabled: Boolean) {
         assistantChat.update { current ->
             if (current?.hasSameTargetAs(chat) == true) current.copy(networkNodeEnabled = enabled) else current

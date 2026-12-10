@@ -74,6 +74,7 @@ private val assistantDisabledToolAppsKey = stringSetPreferencesKey("assistantDis
 private val assistantToolCalendarsKey = stringSetPreferencesKey("assistantToolCalendars")
 private val assistantGoEChargerKey = stringPreferencesKey("assistantGoECharger")
 private val assistantGoEChargersKey = stringSetPreferencesKey("assistantGoEChargers")
+private val assistantNetworkAccessEnabledKey = booleanPreferencesKey("assistantNetworkAccessEnabled")
 private val assistantNetworkNodeEnabledKey = booleanPreferencesKey("assistantNetworkNodeEnabled")
 private val assistantWifiAccessPointsKey = stringSetPreferencesKey("assistantWifiAccessPoints")
 private val assistantWifiAccessPointBandsKey = stringSetPreferencesKey("assistantWifiAccessPointBands")
@@ -177,6 +178,7 @@ class DefaultAppPreferencesStore(
                 }.groupBy({ it.first }, { it.second }),
                 toolCalendarIds = prefs[assistantToolCalendarsKey].orEmpty().mapNotNull(String::toLongOrNull).filter { it > 0 }.toSet(),
                 goEChargerSerials = prefs.goEChargerSerials(),
+                networkAccessEnabled = prefs[assistantNetworkAccessEnabledKey],
                 networkNodeEnabled = prefs[assistantNetworkNodeEnabledKey] == true,
                 toolboxEnabled = prefs[assistantToolboxEnabledKey] ?: true,
                 approvedWifiAccessPoints = prefs[assistantWifiAccessPointsKey].orEmpty().mapNotNull { entry ->
@@ -276,6 +278,7 @@ class DefaultAppPreferencesStore(
                     prefs.remove(assistantToolCalendarsKey)
                     prefs.remove(assistantGoEChargerKey)
                     prefs.remove(assistantGoEChargersKey)
+                    prefs.remove(assistantNetworkAccessEnabledKey)
                     prefs.remove(assistantNetworkNodeEnabledKey)
                     prefs.remove(assistantWifiAccessPointsKey)
                     prefs.remove(assistantWifiAccessPointBandsKey)
@@ -297,6 +300,7 @@ class DefaultAppPreferencesStore(
                 prefs.remove(assistantToolCalendarsKey)
                 prefs.remove(assistantGoEChargerKey)
                 prefs.remove(assistantGoEChargersKey)
+                prefs.remove(assistantNetworkAccessEnabledKey)
                 prefs.remove(assistantNetworkNodeEnabledKey)
                 prefs.remove(assistantWifiAccessPointsKey)
                 prefs.remove(assistantWifiAccessPointBandsKey)
@@ -412,6 +416,12 @@ class DefaultAppPreferencesStore(
             val serials = prefs.goEChargerSerials()
             prefs[assistantGoEChargersKey] = if (enabled) serials + serial else serials - serial
             prefs.remove(assistantGoEChargerKey)
+        }
+    }
+
+    override suspend fun setAssistantNetworkAccessEnabled(chat: AssistantChat, enabled: Boolean) {
+        store.edit { prefs ->
+            if (prefs.matchesAssistantChat(chat)) prefs[assistantNetworkAccessEnabledKey] = enabled
         }
     }
 

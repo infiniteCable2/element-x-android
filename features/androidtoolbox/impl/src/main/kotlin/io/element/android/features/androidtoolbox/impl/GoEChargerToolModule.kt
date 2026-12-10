@@ -93,14 +93,14 @@ class GoEChargerToolModule @Inject constructor(
         val chat = selections.first()
             ?: return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
         fun granted(values: Set<String>) = AndroidToolCapabilities.allows(capability, definition, values)
-        if (!chat.networkNodeEnabled || !granted(chat.toolCapabilities)) {
+        if (!chat.networkNodeEnabled || !chat.networkAccessAllowed || !granted(chat.toolCapabilities)) {
             return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
         }
         val serial = requested ?: chat.goEChargerSerials.singleOrNull()
         if (serial == null || validGoESerial(serial) != serial) return goEFailure(AndroidToolResult.Reason.GO_E_TARGET_REQUIRED)
         if (serial !in chat.goEChargerSerials) return goEFailure(AndroidToolResult.Reason.GO_E_DEVICE_NOT_APPROVED)
         fun hasDeviceGrant(selection: AssistantChat?) = selection?.hasSameTargetAs(chat) == true &&
-            selection.networkNodeEnabled && granted(selection.toolCapabilities) &&
+            selection.networkNodeEnabled && selection.networkAccessAllowed && granted(selection.toolCapabilities) &&
             serial in selection.goEChargerSerials && (!legacy || selection.goEChargerSerials.size == 1)
         if (!hasDeviceGrant(chat)) return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)
         val connection = network.wifi.current()

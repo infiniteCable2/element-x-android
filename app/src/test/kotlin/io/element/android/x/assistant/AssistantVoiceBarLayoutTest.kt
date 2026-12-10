@@ -153,8 +153,12 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         fun assertAvatarAtControlsEdge() {
             val avatar = dot.fetchSemanticsNode().boundsInWindow
             val panel = touchable.getValue(DotPart.Controls)
-            assertThat(avatar.left).isWithin(1f).of(panel.bounds.left)
-            assertThat(avatar.top).isWithin(1f).of(panel.bounds.top)
+            assertThat(avatar.right).isWithin(1f).of(panel.bounds.right)
+            if (orientation.value == AssistantOverlayOptions.Orientation.Vertical) {
+                assertThat(avatar.bottom).isWithin(1f).of(panel.bounds.bottom)
+            } else {
+                assertThat(avatar.top).isWithin(1f).of(panel.bounds.top)
+            }
             assertThat(avatar.width).isWithin(1f).of(avatar.height)
             assertThat(panel.cornerRadiusPx).isWithin(1f).of(avatar.width / 2f)
         }
@@ -175,7 +179,7 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         identity.assertIsDisplayed()
         status.assertIsDisplayed()
         assertAvatarAtControlsEdge()
-        assertThat(identity.fetchSemanticsNode().boundsInRoot.left).isGreaterThan(dot.fetchSemanticsNode().boundsInRoot.left)
+        assertThat(identity.fetchSemanticsNode().boundsInRoot.right).isAtMost(dot.fetchSemanticsNode().boundsInRoot.left)
         assertThat(status.fetchSemanticsNode().boundsInRoot.top).isGreaterThan(identity.fetchSemanticsNode().boundsInRoot.top)
         runOnIdle {
             assertThat(touchable.keys).containsExactly(DotPart.Controls, DotPart.Transcript)
@@ -202,7 +206,7 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
         val avatarBounds = dot.fetchSemanticsNode().boundsInWindow
         val nameBounds = identity.fetchSemanticsNode().boundsInWindow
         val statusBounds = status.fetchSemanticsNode().boundsInWindow
-        assertThat(nameBounds.top).isAtLeast(avatarBounds.bottom)
+        assertThat(nameBounds.bottom).isAtMost(avatarBounds.top)
         assertThat(statusBounds.top).isAtLeast(nameBounds.bottom)
         assertThat(nameBounds.center.x).isWithin(1f).of(avatarBounds.center.x)
         assertThat(statusBounds.center.x).isWithin(1f).of(avatarBounds.center.x)
