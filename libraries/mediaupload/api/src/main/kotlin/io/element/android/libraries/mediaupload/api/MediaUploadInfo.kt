@@ -52,6 +52,7 @@ fun MediaUploadInfo.toGalleryItemInfo(): GalleryItemInfo {
         is MediaUploadInfo.VoiceMessage -> GalleryItemInfo.Audio(
             file = file,
             audioInfo = audioInfo,
+            isVoiceMessage = true,
         )
         is MediaUploadInfo.AnyFile -> GalleryItemInfo.MediaFile(
             file = file,

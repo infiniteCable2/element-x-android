@@ -106,6 +106,7 @@ data class GalleryMessageType(
     val body: String,
     val formatted: FormattedBody?,
     val items: List<GalleryItemType>,
+    val orderedParts: List<io.element.android.libraries.matrix.api.media.OrderedMessagePart>? = null,
 ) : MessageType
 
 @Immutable

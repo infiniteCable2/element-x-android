@@ -126,6 +126,7 @@ interface MediaSender {
         caption: String?,
         formattedCaption: String?,
         inReplyToEventId: EventId?,
+        orderedParts: List<io.element.android.libraries.matrix.api.media.OrderedMessagePart>? = null,
     ): Result<Unit>
 
     /** Deletes the temporary files produced by pre-processing; must be called even when nothing was ultimately sent. */

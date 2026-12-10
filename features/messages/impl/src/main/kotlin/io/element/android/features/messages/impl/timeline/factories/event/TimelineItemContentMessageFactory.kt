@@ -361,7 +361,7 @@ class TimelineItemContentMessageFactory(
                 val isOnlyVisualMedia = galleryItems.all { item ->
                     item.type.isVisualMedia()
                 }
-                if (isOnlyVisualMedia && hasPreviews) {
+                if (isOnlyVisualMedia && hasPreviews && messageType.orderedParts == null) {
                     TimelineItemGalleryContent(
                         body = messageType.body,
                         caption = messageType.body.trimEnd().takeIf { it.isNotEmpty() },
@@ -422,8 +422,9 @@ class TimelineItemContentMessageFactory(
                         }
                     }
                     TimelineItemAttachmentsContent(
+                        orderedParts = messageType.orderedParts?.toImmutableList(),
                         body = messageType.body,
-                        caption = messageType.body.trimEnd().takeIf { it.isNotEmpty() },
+                        caption = messageType.body.trimEnd().takeIf { it.isNotEmpty() && messageType.orderedParts == null },
                         formattedCaption = formattedCaption,
                         htmlCaption = messageType.formatted?.body?.takeIf { messageType.formatted?.format == MessageFormat.HTML },
                         captionTree = captionTree,

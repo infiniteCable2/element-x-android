@@ -62,11 +62,15 @@ class AssistantChatCapability(
 
     suspend fun confirm(target: AssistantChat): AssistantChat? = identify(target)?.chat
 
-    internal suspend fun identify(target: AssistantChat): ConfirmedAgent? = withTimeoutOrNull(12.seconds) {
+    internal data class Capabilities(val agent: ConfirmedAgent, val orderedInput: Boolean)
+
+    internal suspend fun identify(target: AssistantChat): ConfirmedAgent? = inspect(target)?.agent
+
+    internal suspend fun inspect(target: AssistantChat): Capabilities? = withTimeoutOrNull(12.seconds) {
         runCatchingExceptions { request(target) }.getOrNull()
     }
 
-    private suspend fun request(target: AssistantChat): ConfirmedAgent? {
+    private suspend fun request(target: AssistantChat): Capabilities? {
         val client = clients.getOrRestore(target.sessionId).getOrNull() ?: return null
         val peer = client.verifiedAssistantPeer(target.sessionId, target.roomId) ?: return null
         val bound = bindings.load().getOrThrow()?.takeIf {
@@ -89,7 +93,11 @@ class AssistantChatCapability(
         }
         if (response.eventType != AssistantCapabilityEvent.TYPE || client.verifiedAssistantPeer(target.sessionId, target.roomId) != peer) return null
         val agentId = AssistantCapabilityEvent.agentId(response.contentJson)
-        return ConfirmedAgent(target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value), agentId)
+        val chat = target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value)
+        return Capabilities(
+            agent = ConfirmedAgent(chat, agentId),
+            orderedInput = agentId != null && AssistantCapabilityEvent.supportsOrderedInput(response.contentJson),
+        )
     }
 
     private suspend fun roomDeviceHint(target: AssistantChat, peer: UserId): String? {
@@ -159,6 +167,8 @@ internal object AssistantCapabilityEvent {
             event["room_id"] == JsonPrimitive(room.value) && event["request_id"] == JsonPrimitive(requestId) &&
             event["assistant"] == JsonPrimitive(true) && ("agent_id" !in event || agentId(json) != null)
     }
+
+    fun supportsOrderedInput(json: String): Boolean = parse(json)?.get("ordered_input_v1") == JsonPrimitive(true)
 
     fun agentId(json: String): String? =
         (parse(json)?.get("agent_id") as? JsonPrimitive)?.takeIf { it.isString }?.content

@@ -311,6 +311,7 @@ class FakeTimeline(
         caption: String?,
         formattedCaption: String?,
         inReplyToEventId: EventId?,
+        orderedParts: List<io.element.android.libraries.matrix.api.media.OrderedMessagePart>?,
     ): Result<MediaUploadHandler> = simulateLongTask {
         sendGalleryLambda(
             items,

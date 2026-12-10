@@ -180,6 +180,7 @@ class DefaultMediaSender(
         caption: String?,
         formattedCaption: String?,
         inReplyToEventId: EventId?,
+        orderedParts: List<io.element.android.libraries.matrix.api.media.OrderedMessagePart>?,
     ): Result<Unit> {
         val galleryLogId = "gallery[${mediaUploadInfos.size} items]"
         Timber.d("Sending $galleryLogId")
@@ -187,6 +188,7 @@ class DefaultMediaSender(
             val galleryItems = mediaUploadInfos.map { it.toGalleryItemInfo() }
             timeline.sendGallery(
                 items = galleryItems,
+                orderedParts = orderedParts,
                 caption = caption,
                 formattedCaption = formattedCaption,
                 inReplyToEventId = inReplyToEventId,

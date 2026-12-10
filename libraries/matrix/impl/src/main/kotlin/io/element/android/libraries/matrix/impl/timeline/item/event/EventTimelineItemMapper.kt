@@ -38,11 +38,25 @@ import org.matrix.rustcomponents.sdk.EventTimelineItemDebugInfo as RustEventTime
 import org.matrix.rustcomponents.sdk.ProfileDetails as RustProfileDetails
 import org.matrix.rustcomponents.sdk.Receipt as RustReceipt
 import uniffi.matrix_sdk_ui.EventItemOrigin as RustEventItemOrigin
+import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
+import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.GalleryItemType
+import io.element.android.libraries.matrix.api.media.orderedPartsFromEvent
 
 class EventTimelineItemMapper(
     private val contentMapper: TimelineEventContentMapper = TimelineEventContentMapper(),
 ) {
     fun map(eventTimelineItem: RustEventTimelineItem): EventTimelineItem = eventTimelineItem.run {
+        val mapped = contentMapper.map(content)
+        val gallery = (mapped as? MessageContent)?.type
+        val enriched = if (mapped is MessageContent &&
+            gallery is GalleryMessageType &&
+            gallery.items.none { it is GalleryItemType.Other }
+        ) {
+            val debug = lazyProvider.debugInfo()
+            val parts = orderedPartsFromEvent(debug.latestEditJson ?: debug.originalJson, gallery.items.size)
+            if (parts == null) mapped else mapped.copy(type = gallery.copy(orderedParts = parts))
+        } else mapped
         EventTimelineItem(
             eventId = eventOrTransactionId.eventId(),
             transactionId = eventOrTransactionId.transactionId(),
@@ -58,7 +72,7 @@ class EventTimelineItemMapper(
             sender = UserId(sender),
             senderProfile = senderProfile.map(),
             timestamp = timestamp.toLong(),
-            content = contentMapper.map(content),
+            content = enriched,
             origin = origin?.map(),
             timelineItemDebugInfoProvider = { lazyProvider.debugInfo().map() },
             messageShieldProvider = { strict -> lazyProvider.getShields(strict).map() },

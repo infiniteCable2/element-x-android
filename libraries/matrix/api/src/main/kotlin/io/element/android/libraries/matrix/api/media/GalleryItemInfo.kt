@@ -27,6 +27,7 @@ sealed interface GalleryItemInfo {
     data class Audio(
         override val file: File,
         val audioInfo: AudioInfo,
+        val isVoiceMessage: Boolean = false,
     ) : GalleryItemInfo
 
     data class MediaFile(

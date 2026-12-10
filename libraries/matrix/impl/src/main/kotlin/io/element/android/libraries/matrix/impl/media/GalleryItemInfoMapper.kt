@@ -33,6 +33,7 @@ fun GalleryItemInfo.map(): RustGalleryItemInfo = when (this) {
     is GalleryItemInfo.Audio -> {
         RustGalleryItemInfo.Audio(
             audioInfo = audioInfo.map(),
+            extraContentJson = if (isVoiceMessage) """{"org.matrix.msc3245.voice":{}}""" else null,
             source = RustUploadSource.File(file.path),
             caption = null,
             formattedCaption = null,

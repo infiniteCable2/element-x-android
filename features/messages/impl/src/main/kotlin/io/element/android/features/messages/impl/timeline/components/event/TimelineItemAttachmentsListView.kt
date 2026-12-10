@@ -57,6 +57,7 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.rememberEv
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlin.math.max
+import io.element.android.libraries.matrix.api.media.OrderedMessagePart
 
 @Composable
 fun TimelineItemAttachmentsListView(
@@ -78,7 +79,14 @@ fun TimelineItemAttachmentsListView(
                 }
             }.toMutableStateList()
         }
-        content.attachments.forEachIndexed { index, attachment ->
+        val order = content.orderedParts ?: content.attachments.indices.map { OrderedMessagePart.Media(it) }
+        order.forEach { part ->
+            if (part is OrderedMessagePart.Text) {
+                Text(text = part.text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                return@forEach
+            }
+            val index = (part as OrderedMessagePart.Media).index
+            val attachment = content.attachments[index]
             Column(modifier = Modifier.fillMaxWidth()) {
                 val thumbnailContentValidationState by contentValidationState.collectMediaState(attachment.thumbnailSource?.safeUrl)
                 val mediaContentValidationState by contentValidationState.collectMediaState(attachment.mediaSource.safeUrl)

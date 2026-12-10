@@ -16,6 +16,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.AudioInfo
 import io.element.android.libraries.matrix.api.media.FileInfo
 import io.element.android.libraries.matrix.api.media.GalleryItemInfo
+import io.element.android.libraries.matrix.api.media.toGalleryExtraContent
 import io.element.android.libraries.matrix.api.media.ImageInfo
 import io.element.android.libraries.matrix.api.media.MediaUploadHandler
 import io.element.android.libraries.matrix.api.media.VideoInfo
@@ -545,6 +546,7 @@ class RustTimeline(
         caption: String?,
         formattedCaption: String?,
         inReplyToEventId: EventId?,
+        orderedParts: List<io.element.android.libraries.matrix.api.media.OrderedMessagePart>?,
     ): Result<MediaUploadHandler> {
         Timber.d("Sending gallery with ${items.size} items")
         val allFiles = items.flatMap { item ->
@@ -558,6 +560,7 @@ class RustTimeline(
         return sendGalleryAttachment(allFiles) {
             inner.sendGallery(
                 params = GalleryUploadParameters(
+                    extraContentJson = orderedParts?.toGalleryExtraContent(items.size),
                     caption = caption,
                     formattedCaption = formattedCaption?.let {
                         FormattedBody(body = it, format = MessageFormat.Html)

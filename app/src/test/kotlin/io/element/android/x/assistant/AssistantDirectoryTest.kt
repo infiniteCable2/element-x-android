@@ -107,6 +107,11 @@ class AssistantDirectoryTest : RobolectricTest() {
         assertThat(AssistantCapabilityEvent.isResponse(response, second.chat.roomId, "n")).isFalse()
         assertThat(AssistantCapabilityEvent.isResponse(response, chat.roomId, "other")).isFalse()
         assertThat(AssistantCapabilityEvent.agentId(response)).isEqualTo("first")
+        assertThat(AssistantCapabilityEvent.supportsOrderedInput(response)).isFalse()
+        val capable = response.trimEnd().dropLast(1) + ""","ordered_input_v1":true}"""
+        assertThat(AssistantCapabilityEvent.supportsOrderedInput(capable)).isTrue()
+        assertThat(AssistantCapabilityEvent.supportsOrderedInput(capable.replace(":true}", ":\"true\"}"))).isFalse()
+        assertThat(AssistantCapabilityEvent.isResponse(capable, second.chat.roomId, "n")).isFalse()
         assertThat(AssistantCapabilityEvent.isResponse(response.replace("\"first\"", "\"First\""), chat.roomId, "n")).isFalse()
     }
 }
