@@ -696,7 +696,7 @@ private fun ComposerToolbar(
         val trailing = children[2].measure(loose.copy(maxWidth = actionsWidth - leading.width))
         val actionsHeight = maxOf(leading.height, trailing.height)
         val editorWidth = if (compact) actionsWidth - leading.width - trailing.width else width
-        val editorHeightLimit = if (compact) constraints.maxHeight else (constraints.maxHeight - actionsHeight).coerceAtLeast(0)
+        val editorHeightLimit = if (compact || !constraints.hasBoundedHeight) constraints.maxHeight else (constraints.maxHeight - actionsHeight).coerceAtLeast(0)
         val input = children[1].measure(constraints.copy(minWidth = editorWidth, maxWidth = editorWidth, minHeight = 0, maxHeight = editorHeightLimit))
         val height = if (compact) maxOf(actionsHeight, input.height) else actionsHeight + input.height
         layout(width, height.coerceAtLeast(constraints.minHeight)) {

@@ -11,6 +11,9 @@
 package io.element.android.libraries.textcomposer
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -140,6 +143,7 @@ class TextComposerEndButtonTest : RobolectricTest() {
     ) {
         setContent {
             TextComposer(
+                modifier = if (draftContent == null) Modifier else Modifier.height(IntrinsicSize.Min),
                 state = state,
                 voiceMessageState = VoiceMessageState.Idle,
                 composerMode = composerMode,
