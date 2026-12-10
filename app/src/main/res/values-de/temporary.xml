@@ -324,4 +324,6 @@
     <string name="assistant_review_targets">Bisherige Einrichtung prüfen</string>
     <string name="assistant_review_targets_detail">Telefon oder Gateway waren einem anderen Chat zugeordnet. Wähle den Assistenten, dessen Funktionen du verwenden möchtest.</string>
     <string name="assistant_for_target">Für %1$s</string>
+    <string name="assistant_check_named">%1$s prüfen und übernehmen</string>
+    <string name="assistant_phone_unpaired">Dieses Telefon ist noch nicht gekoppelt. Mit deinem Assistenten kannst du bereits chatten.</string>
 </resources>

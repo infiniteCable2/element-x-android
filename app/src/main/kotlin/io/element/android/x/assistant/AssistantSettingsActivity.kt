@@ -18,6 +18,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,6 +55,10 @@ import io.element.android.features.assistant.impl.AssistantConsoleNavigation
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.handleSecureFlag
 import io.element.android.libraries.architecture.bindings
+import io.element.android.libraries.designsystem.components.avatar.Avatar
+import io.element.android.libraries.designsystem.components.avatar.AvatarData
+import io.element.android.libraries.designsystem.components.avatar.AvatarSize
+import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.components.list.ListItemContent
 import io.element.android.libraries.designsystem.components.preferences.PreferencePage
 import io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch
@@ -261,11 +270,11 @@ class AssistantSettingsActivity : ComponentActivity() {
                 savedAssistantRoom?.let { target ->
                     ListItem(
                         leadingContent = ListItemContent.Custom {
-                            io.element.android.libraries.designsystem.components.avatar.Avatar(
-                                io.element.android.libraries.designsystem.components.avatar.AvatarData(
+                            Avatar(
+                                AvatarData(
                                     target.roomId.value, target.label, currentAssistantInfo?.avatarUrl ?: currentAssistantInfo?.heroes?.firstOrNull()?.avatarUrl,
-                                    io.element.android.libraries.designsystem.components.avatar.AvatarSize.RoomSelectRoomListItem,
-                                ), io.element.android.libraries.designsystem.components.avatar.AvatarType.User,
+                                    AvatarSize.RoomSelectRoomListItem,
+                                ), AvatarType.User,
                             )
                         },
                     ) { Text(stringResource(R.string.assistant_for_target, target.label)) }
@@ -348,7 +357,9 @@ class AssistantSettingsActivity : ComponentActivity() {
                         val chat = selectedNode?.takeIf { paired && main != null && it.hasSameTargetAs(main) }
                         if (main != null) {
                             if (chat == null) {
-                                Button(text = stringResource(R.string.assistant_pair_phone), onClick = { pairPhone = true })
+                                Text(stringResource(R.string.assistant_phone_unpaired), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                Button(text = stringResource(R.string.assistant_pair_phone), modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    onClick = { pairPhone = true })
                             } else {
                                 NodeConnection(app, chat.copy(confirmedAssistantUserId = main.confirmedAssistantUserId,
                                     confirmedAssistantDeviceId = main.confirmedAssistantDeviceId))
@@ -664,21 +675,50 @@ internal fun AssistantRoomPicker(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        PreferencePage(stringResource(pickerTitle), onBackClick = onDismiss) {
-            TextField(value = query, onValueChange = { query = it }, label = stringResource(CommonStrings.action_search), singleLine = true)
-            if (filtered.isEmpty()) Text(stringResource(R.string.screen_assistant_settings_no_matches))
-            filtered.forEach { room ->
-                val isSelected = room == choice
-                ListItem(
-                    modifier = Modifier.semantics { selected = isSelected },
-                    trailingContent = if (isSelected) ListItemContent.Icon(IconSource.Vector(CompoundIcons.Check())) else null,
-                    onClick = { selectedId = room.roomId.value },
-                ) { Text(room.settingsName()) }
+        io.element.android.libraries.designsystem.theme.components.Scaffold(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            topBar = {
+                io.element.android.libraries.designsystem.theme.components.TopAppBar(
+                    titleStr = stringResource(pickerTitle),
+                    navigationIcon = { io.element.android.libraries.designsystem.components.button.BackButton(onClick = onDismiss) },
+                )
+            },
+            bottomBar = {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                    if (choice != null && replacingMain) {
+                        Text(stringResource(R.string.assistant_replace_permissions, choice.settingsName()), Modifier.padding(bottom = 12.dp))
+                    }
+                    Button(
+                        text = choice?.let { stringResource(R.string.assistant_check_named, it.settingsName()) }
+                            ?: stringResource(R.string.assistant_check_apply),
+                        modifier = Modifier.fillMaxWidth(), enabled = choice != null, onClick = { choice?.let(onSelect) },
+                    )
+                }
+            },
+        ) { padding ->
+            LazyColumn(Modifier.fillMaxWidth().padding(padding)) {
+                item {
+                    Text(stringResource(R.string.assistant_primary_hint), Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                    TextField(value = query, onValueChange = { query = it }, label = stringResource(CommonStrings.action_search),
+                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                }
+                if (filtered.isEmpty()) item { Text(stringResource(R.string.screen_assistant_settings_no_matches), Modifier.padding(16.dp)) }
+                items(filtered, key = { it.roomId.value }) { room ->
+                    val isSelected = room == choice
+                    ListItem(
+                        modifier = Modifier.semantics { selected = isSelected },
+                        leadingContent = ListItemContent.Custom {
+                            Avatar(AvatarData(room.roomId.value, room.settingsName(), room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl,
+                                AvatarSize.RoomSelectRoomListItem), AvatarType.User)
+                        },
+                        trailingContent = ListItemContent.Custom { androidx.compose.material3.RadioButton(
+                            selected = isSelected, onClick = null,
+                            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = ElementTheme.colors.iconAccentPrimary),
+                        ) },
+                        onClick = { selectedId = room.roomId.value },
+                    ) { Text(room.settingsName()) }
+                }
             }
-            if (choice != null) {
-                Text(stringResource(if (replacingMain) R.string.assistant_replace_permissions else R.string.assistant_confirm_room, choice.settingsName()))
-            }
-            Button(text = stringResource(R.string.assistant_check_apply), enabled = choice != null, onClick = { choice?.let(onSelect) })
         }
     }
 }

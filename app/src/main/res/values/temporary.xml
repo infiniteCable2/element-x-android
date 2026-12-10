@@ -324,4 +324,6 @@
     <string name="assistant_review_targets">Review previous setup</string>
     <string name="assistant_review_targets_detail">A device or gateway was assigned to another chat. Choose the assistant whose functions you want to use.</string>
     <string name="assistant_for_target">For %1$s</string>
+    <string name="assistant_check_named">Verify and use %1$s</string>
+    <string name="assistant_phone_unpaired">This phone is ready to pair. You can already chat with your assistant.</string>
 </resources>

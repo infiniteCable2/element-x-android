@@ -13,7 +13,6 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannel
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFactory
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
-import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -40,14 +39,13 @@ class AssistantAvatarViewports(
     private val clients: MatrixClientProvider,
     private val channels: EncryptedDeviceChannelFactory,
     private val directory: AssistantDirectory,
-    private val preferences: AppPreferencesStore,
 ) : CallAvatarViewports {
     override suspend fun open(scope: CoroutineScope, account: SessionId, room: RoomId, dot: Boolean): CallAvatarViewport? = withTimeoutOrNull(3_000) {
         runCatchingExceptions {
-            val targets = directory.agents(account).first().map { it.chat } + listOfNotNull(preferences.getAndroidAssistantChatFlow().first())
-            val devices = targets.filter { it.sessionId == account && it.roomId == room }
-                .mapNotNull { chat -> chat.confirmedAssistantDeviceId?.let { chat.confirmedAssistantUserId to it } }.distinct()
-            val (user, device) = devices.singleOrNull() ?: return@runCatchingExceptions null
+            val navigation = directory.navigation(account).first()
+            val chat = (if (dot) navigation.main?.takeIf { it.roomId == room } else navigation.chats[room]) ?: return@runCatchingExceptions null
+            val user = chat.confirmedAssistantUserId ?: return@runCatchingExceptions null
+            val device = chat.confirmedAssistantDeviceId ?: return@runCatchingExceptions null
             val client = clients.getOrRestore(account).getOrThrow()
             val peer = client.verifiedAssistantPeer(account, room)?.takeIf { it.value == user } ?: return@runCatchingExceptions null
             val channel = channels.create(client, MatrixDevicePeer(peer, DeviceId(device), requireVerified = true), setOf(MEDIA))

@@ -14,6 +14,10 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.features.announcement.api.Announcement
 import io.element.android.features.announcement.api.AnnouncementService
 import io.element.android.features.announcement.test.FakeAnnouncementService
+import io.element.android.features.home.impl.model.aRoomListRoomSummary
+import io.element.android.features.home.impl.roomlist.RoomListContentState
+import io.element.android.features.home.impl.roomlist.RoomListState
+import io.element.android.features.home.impl.roomlist.aRoomsContentState
 import io.element.android.features.home.impl.roomlist.aRoomListState
 import io.element.android.features.home.impl.spaces.HomeSpacesState
 import io.element.android.features.home.impl.spaces.aHomeSpacesState
@@ -43,6 +47,16 @@ import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.test.room.aRoomSummary
+import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
+import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
+import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantNavigation
+import io.element.android.libraries.preferences.api.store.AssistantNavigationState
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -88,6 +102,38 @@ class HomePresenterTest {
                 MatrixUser(A_USER_ID, A_USER_NAME, AN_AVATAR_URL)
             )
             assertThat(withUserState.showAvatarIndicator).isFalse()
+        }
+    }
+
+    @Test
+    fun `turning the assistant tab off restores confirmed DMs to Chats and keeps personal conversations visible`() = runTest {
+        val nova = RoomId("!nova:example.org")
+        val friend = RoomId("!friend:example.org")
+        val allRooms = FakeDynamicRoomList()
+        val client = FakeMatrixClient(roomListService = FakeRoomListService(allRooms = allRooms))
+        val chat = AssistantChat(client.sessionId, nova, confirmedAssistantUserId = "@nova:example.org", confirmedAssistantDeviceId = "NOVA")
+        val navigation = MutableStateFlow(AssistantNavigationState(visible = true, main = chat, chats = mapOf(nova to chat)))
+        allRooms.summaries.value = listOf(
+            aRoomSummary(roomId = nova, isEncrypted = true, isDirect = true, joinedMembersCount = 2L, notificationCount = 2),
+            aRoomSummary(roomId = friend),
+        )
+        val list = aRoomListState(contentState = aRoomsContentState(summaries = persistentListOf(
+            aRoomListRoomSummary(id = nova.value), aRoomListRoomSummary(id = friend.value),
+        )))
+        createHomePresenter(client = client, navigation = navigation, roomListPresenter = Presenter { list }).test {
+            runCurrent()
+            val active = expectMostRecentItem()
+            fun HomeState.roomIds() = (roomListState.contentState as RoomListContentState.Rooms).summaries.map { it.roomId }
+            assertThat(active.roomIds()).containsExactly(friend)
+            assertThat(active.assistantUnreadCount).isEqualTo(2)
+            active.eventSink(HomeEvent.SelectHomeNavigationBarItem(HomeNavigationBarItem.Assistants))
+            runCurrent()
+            assertThat(expectMostRecentItem().currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Assistants)
+            navigation.value = navigation.value.copy(visible = false)
+            runCurrent()
+            val hidden = expectMostRecentItem()
+            assertThat(hidden.currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Chats)
+            assertThat(hidden.roomIds()).containsExactly(nova, friend).inOrder()
         }
     }
 
@@ -324,17 +370,18 @@ internal fun TestScope.createHomePresenter(
     announcementService: AnnouncementService = FakeAnnouncementService(),
     featureFlagService: FeatureFlagService = FakeFeatureFlagService(),
     appCoroutineScope: CoroutineScope = backgroundScope,
+    navigation: MutableStateFlow<AssistantNavigationState> = MutableStateFlow(AssistantNavigationState()),
+    roomListPresenter: Presenter<RoomListState> = Presenter { aRoomListState() },
 ) = HomePresenter(
     client = client,
-    assistants = object : io.element.android.libraries.preferences.api.store.AssistantNavigation {
-        override fun navigation(account: io.element.android.libraries.matrix.api.core.SessionId) =
-            flowOf(io.element.android.libraries.preferences.api.store.AssistantNavigationState())
-        override suspend fun setVisible(account: io.element.android.libraries.matrix.api.core.SessionId, visible: Boolean) = Unit
+    assistants = object : AssistantNavigation {
+        override fun navigation(account: SessionId) = navigation
+        override suspend fun setVisible(account: SessionId, visible: Boolean) { navigation.value = navigation.value.copy(visible = visible) }
     },
     syncService = syncService,
     snackbarDispatcher = snackbarDispatcher,
     indicatorService = indicatorService,
-    roomListPresenter = { aRoomListState() },
+    roomListPresenter = roomListPresenter,
     homeSpacesPresenter = homeSpacesPresenter,
     rageshakeFeatureAvailability = rageshakeFeatureAvailability,
     sessionStore = sessionStore,

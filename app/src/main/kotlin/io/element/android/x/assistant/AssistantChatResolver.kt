@@ -30,9 +30,7 @@ internal class AssistantChatResolver(
 
     suspend fun resolveNode(): AssistantChatState = resolve(requireConfirmation = false) { preferences.getAssistantChatFlow().first() }
 
-    suspend fun resolveOperator(savedTarget: suspend () -> AssistantChat?): AssistantChatState = resolve(requireConfirmation = true) {
-        savedTarget() ?: preferences.getAndroidAssistantChatFlow().first()
-    }
+    suspend fun resolveOperator(savedTarget: suspend () -> AssistantChat?): AssistantChatState = resolve(requireConfirmation = true, selection = savedTarget)
 
     private suspend fun resolve(requireConfirmation: Boolean, selection: suspend () -> AssistantChat?): AssistantChatState = runCatchingExceptions {
         lockScreenService.awaitInitialLockCheck()

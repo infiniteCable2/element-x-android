@@ -46,8 +46,7 @@ class PersonalAssistantOperator(
     private val connections = Mutex()
 
     override suspend fun currentTarget(account: SessionId): OperatorTarget? {
-        val primary = directory.navigation(account).first().main ?: return null
-        val resolved = selection.resolveOperator { primary }
+        val resolved = selection.resolveOperator { directory.navigation(account).first().main }
         val chat = (resolved as? AssistantChatState.Ready)?.chat?.takeIf { it.sessionId == account } ?: return null
         val peer = chat.confirmedAssistantUserId ?: return null
         val device = chat.confirmedAssistantDeviceId ?: return null

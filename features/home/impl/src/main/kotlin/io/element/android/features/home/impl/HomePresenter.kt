@@ -100,9 +100,18 @@ class HomePresenter(
                     announcementService.onAnnouncementDismissed(Announcement.MultiAccount)
                 }
         }
-        val navigation by remember(client.sessionId) { assistants.navigation(client.sessionId) }.collectAsState(initial = null)
+        var currentHomeNavigationBarItemOrdinal by rememberSaveable { mutableIntStateOf(HomeNavigationBarItem.Chats.ordinal) }
+        var navigation by remember(client.sessionId) { androidx.compose.runtime.mutableStateOf(io.element.android.libraries.preferences.api.store.AssistantNavigationState()) }
+        LaunchedEffect(client.sessionId, assistants) {
+            assistants.navigation(client.sessionId).collect { updated ->
+                navigation = updated
+                if (!updated.visible && HomeNavigationBarItem.from(currentHomeNavigationBarItemOrdinal) == HomeNavigationBarItem.Assistants) {
+                    currentHomeNavigationBarItemOrdinal = HomeNavigationBarItem.Chats.ordinal
+                }
+            }
+        }
         val rooms by client.roomListService.allRooms.summaries.collectAsState(initial = emptyList())
-        val assistantRooms = remember(navigation, rooms) { rooms.filter { navigation?.contains(it) == true } }
+        val assistantRooms = remember(navigation, rooms) { rooms.filter { navigation.contains(it) } }
         val assistantIds = remember(assistantRooms) { assistantRooms.mapTo(mutableSetOf()) { it.roomId } }
         val roomListState = roomListPresenter.present()
         val content = roomListState.contentState
@@ -126,15 +135,9 @@ class HomePresenter(
             )
         } else roomListState
         val homeSpacesState = homeSpacesPresenter.present()
-        var currentHomeNavigationBarItemOrdinal by rememberSaveable { mutableIntStateOf(HomeNavigationBarItem.Chats.ordinal) }
         val currentHomeNavigationBarItem by remember {
             derivedStateOf {
                 HomeNavigationBarItem.from(currentHomeNavigationBarItemOrdinal)
-            }
-        }
-        LaunchedEffect(navigation?.visible) {
-            if (navigation?.visible == false && currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants) {
-                currentHomeNavigationBarItemOrdinal = HomeNavigationBarItem.Chats.ordinal
             }
         }
         LaunchedEffect(Unit) {
@@ -148,7 +151,7 @@ class HomePresenter(
         fun handleEvent(event: HomeEvent) {
             when (event) {
                 is HomeEvent.SelectHomeNavigationBarItem -> {
-                    if (event.item != HomeNavigationBarItem.Assistants || navigation?.visible == true) {
+                    if (event.item != HomeNavigationBarItem.Assistants || navigation.visible) {
                         currentHomeNavigationBarItemOrdinal = event.item.ordinal
                     }
                 }
@@ -174,8 +177,8 @@ class HomePresenter(
             snackbarMessage = snackbarMessage,
             canReportBug = canReportBug,
             showMultiAccountAnnouncement = showMultiAccountAnnouncement,
-            assistantVisible = navigation?.visible == true,
-            mainAssistant = navigation?.main,
+            assistantVisible = navigation.visible,
+            mainAssistant = navigation.main,
             assistantUnreadCount = assistantRooms.sumOf { it.info.notificationCount },
             totalUnreadCount = (totalUnreadCount - assistantRooms.sumOf { it.info.notificationCount }).coerceAtLeast(0L),
             eventSink = ::handleEvent,
