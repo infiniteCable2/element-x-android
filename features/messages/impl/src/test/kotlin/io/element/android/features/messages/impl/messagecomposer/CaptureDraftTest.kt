@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.features.messages.impl.messagecomposer
 
+import android.net.Uri
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.messages.impl.attachments.Attachment
+import io.element.android.libraries.mediaviewer.test.viewer.aLocalMedia
+import io.element.android.libraries.mediaupload.api.MediaOptimizationConfig
+import io.element.android.libraries.preferences.api.store.VideoCompressionPreset
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -24,6 +29,25 @@ class CaptureDraftTest : RobolectricTest() {
         assertThat(restored.parts.value).isEqualTo(draft.parts.value)
         assertThat(restored.parts.value.map { it.text }).containsExactly("First", null).inOrder()
         assertThat(restored.file(restored.parts.value.last()).readText()).isEqualTo("audio")
+    }
+
+    @Test
+    fun `editing one picked item persists its caption and replaces just its content in order`() = runTest {
+        val draft = open()
+        val picked = aLocalMedia(Uri.fromFile(folder.newFile("photo.jpg").apply { writeText("original") }))
+        draft.appendFiles("Before", listOf(Attachment.Media(picked, sendAsFile = true)))
+        draft.appendText("After")
+        val original = draft.parts.value[1]
+        val edited = picked.copy(uri = Uri.fromFile(folder.newFile("edited.jpg").apply { writeText("edited") }))
+        draft.updateMedia(original.id, edited, "A caption", MediaOptimizationConfig(false, VideoCompressionPreset.HIGH))
+        val restored = open().apply { load() }
+        val result = restored.parts.value
+        assertThat(result.map { it.text }).containsExactly("Before", null, "After").inOrder()
+        assertThat(result[1].caption).isEqualTo("A caption")
+        assertThat(result[1].sendAsFile).isTrue()
+        assertThat(result[1].videoPreset).isEqualTo("HIGH")
+        assertThat(restored.file(result[1]).readText()).isEqualTo("edited")
+        assertThat(restored.file(original).exists()).isFalse()
     }
 
     @Test

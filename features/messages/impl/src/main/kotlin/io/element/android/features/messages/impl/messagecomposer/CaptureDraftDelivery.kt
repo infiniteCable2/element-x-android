@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.features.messages.impl.messagecomposer
 
-import java.io.File
-import java.util.UUID
 import io.element.android.libraries.matrix.api.core.EventId
-import io.element.android.libraries.preferences.api.store.VideoCompressionPreset
 import io.element.android.libraries.matrix.api.media.OrderedMessagePart
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProvider
 import io.element.android.libraries.mediaupload.api.MediaSender
 import io.element.android.libraries.mediaupload.api.MediaUploadInfo
+import io.element.android.libraries.mediaupload.api.allFiles
 import io.element.android.libraries.preferences.api.store.OrderedInputSupport
+import io.element.android.libraries.preferences.api.store.VideoCompressionPreset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 
 internal suspend fun CaptureDraft.deliver(
     route: OrderedInputSupport.Route,
@@ -20,7 +24,8 @@ internal suspend fun CaptureDraft.deliver(
 ) {
     val items = parts.value
     if (items.isEmpty()) return
-    val uploadCopies = mutableListOf<File>()
+    val preparedFiles = mutableSetOf<File>()
+    val directories = mutableSetOf<File>()
     suspend fun prepare(part: CapturePart): MediaUploadInfo {
         val defaults = optimization.get()
         val config = defaults.copy(
@@ -29,14 +34,18 @@ internal suspend fun CaptureDraft.deliver(
                 ?: if (part.sendAsFile) VideoCompressionPreset.HIGH else defaults.videoCompressionPreset,
         )
         val media = sender.preProcessMedia(uri(part), requireNotNull(part.mime), config).getOrThrow()
+        preparedFiles += media.allFiles()
         val name = part.displayName?.substringAfterLast('/')?.substringAfterLast('\\')?.filterNot(Char::isISOControl)?.take(160)
         val file = if (!name.isNullOrBlank() && name != "." && name != ".." && media.file.name != name) {
-            val parent = File(media.file.parentFile, "composer-upload-" + UUID.randomUUID())
-            check(parent.mkdir())
-            val named = File(parent, name)
-            uploadCopies += named
-            check(media.file.renameTo(named))
-            named
+            withContext(Dispatchers.IO) {
+                val parent = File(media.file.parentFile, "composer-upload-" + UUID.randomUUID())
+                check(parent.mkdir())
+                directories += parent
+                File(parent, name).also { named ->
+                    check(media.file.renameTo(named))
+                    preparedFiles += named
+                }
+            }
         } else media.file
         return when (media) {
             is MediaUploadInfo.Audio -> if (part.voice) MediaUploadInfo.VoiceMessage(file, media.audioInfo, part.waveform, part.caption)
@@ -73,6 +82,9 @@ internal suspend fun CaptureDraft.deliver(
             }
         }
     } finally {
-        uploadCopies.forEach { file -> file.delete(); file.parentFile?.delete() }
+        withContext(NonCancellable + Dispatchers.IO) {
+            preparedFiles.forEach { it.delete() }
+            directories.forEach { it.delete() }
+        }
     }
 }

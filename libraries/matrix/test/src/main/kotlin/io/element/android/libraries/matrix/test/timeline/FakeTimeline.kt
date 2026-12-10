@@ -288,6 +288,7 @@ class FakeTimeline(
         audioInfo: AudioInfo,
         waveform: List<Float>,
         inReplyToEventId: EventId?,
+        caption: String?,
     ): Result<MediaUploadHandler> = simulateLongTask {
         sendVoiceMessageLambda(
             file,

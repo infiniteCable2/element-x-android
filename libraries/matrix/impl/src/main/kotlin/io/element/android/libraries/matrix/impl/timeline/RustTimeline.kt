@@ -524,13 +524,13 @@ class RustTimeline(
         audioInfo: AudioInfo,
         waveform: List<Float>,
         inReplyToEventId: EventId?,
+        caption: String?,
     ): Result<MediaUploadHandler> {
         return sendAttachment(listOf(file)) {
             inner.sendVoiceMessage(
                 params = UploadParameters(
                     source = UploadSource.File(file.path),
-                    // Maybe allow a caption in the future?
-                    caption = null,
+                    caption = caption,
                     formattedCaption = null,
                     mentions = null,
                     inReplyTo = inReplyToEventId?.value,

@@ -282,6 +282,7 @@ interface Timeline : AutoCloseable {
         audioInfo: AudioInfo,
         waveform: List<Float>,
         inReplyToEventId: EventId?,
+        caption: String? = null,
     ): Result<MediaUploadHandler>
 
     /**

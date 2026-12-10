@@ -255,6 +255,7 @@ class DefaultMediaSender(
                     audioInfo = uploadInfo.audioInfo,
                     waveform = uploadInfo.waveform,
                     inReplyToEventId = inReplyToEventId,
+                    caption = caption,
                 )
             }
             is MediaUploadInfo.AnyFile -> {

@@ -377,6 +377,7 @@ class TimelineItemContentMessageFactory(
                             is GalleryItemType.File -> {
                                 AttachmentItem(
                                     filename = item.content.filename,
+                                    caption = item.content.caption.takeIf { messageType.orderedParts != null },
                                     mimeType = item.content.info?.mimetype ?: MimeTypes.OctetStream,
                                     mediaSource = item.content.source,
                                     thumbnailSource = item.content.info?.thumbnailSource,
@@ -388,6 +389,7 @@ class TimelineItemContentMessageFactory(
                             is GalleryItemType.Image -> {
                                 AttachmentItem(
                                     filename = item.content.filename,
+                                    caption = item.content.caption.takeIf { messageType.orderedParts != null },
                                     mimeType = item.content.info?.mimetype ?: MimeTypes.OctetStream,
                                     mediaSource = item.content.source,
                                     thumbnailSource = item.content.info?.thumbnailSource,
@@ -399,6 +401,7 @@ class TimelineItemContentMessageFactory(
                             is GalleryItemType.Video -> {
                                 AttachmentItem(
                                     filename = item.content.filename,
+                                    caption = item.content.caption.takeIf { messageType.orderedParts != null },
                                     mimeType = item.content.info?.mimetype ?: MimeTypes.OctetStream,
                                     mediaSource = item.content.source,
                                     thumbnailSource = item.content.info?.thumbnailSource,
@@ -410,6 +413,7 @@ class TimelineItemContentMessageFactory(
                             is GalleryItemType.Audio -> {
                                 AttachmentItem(
                                     filename = item.content.filename,
+                                    caption = item.content.caption.takeIf { messageType.orderedParts != null },
                                     mimeType = item.content.info?.mimetype ?: MimeTypes.OctetStream,
                                     mediaSource = item.content.source,
                                     thumbnailSource = null,
@@ -422,7 +426,7 @@ class TimelineItemContentMessageFactory(
                         }
                     }
                     TimelineItemAttachmentsContent(
-                        orderedParts = messageType.orderedParts?.toImmutableList(),
+                        orderedParts = messageType.orderedParts?.takeIf { attachments.size == messageType.items.size }?.toImmutableList(),
                         body = messageType.body,
                         caption = messageType.body.trimEnd().takeIf { it.isNotEmpty() && messageType.orderedParts == null },
                         formattedCaption = formattedCaption,

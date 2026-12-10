@@ -37,4 +37,5 @@ data class AttachmentItem(
     val fileSize: Long?,
     val formattedFileSize: String,
     val fileExtension: String,
+    val caption: String? = null,
 )

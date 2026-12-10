@@ -136,6 +136,9 @@ fun TimelineItemAttachmentsListView(
                             attachment = attachment,
                             onClick = { onGalleryItemClick(index) },
                         )
+                        attachment.caption?.let { caption ->
+                            Text(text = caption, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        }
                     }
                     else -> {
                         // TODO handle cases where either the content hasn't started validation or it failed to do so
