@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import io.element.android.compound.theme.ElementTheme
@@ -238,7 +239,18 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
             assertThat(region.contains(1, 1)).isFalse()
             region.setAssistantTouchablePanels(emptyList())
             assertThat(region.isEmpty).isTrue()
+            position.beginDrag()
+            position.drag(Offset(-75f, -70f), IntOffset(100, 100))
+            orientation.value = AssistantOverlayOptions.Orientation.Horizontal
         }
+        val interior = runOnIdle { touchable.getValue(DotPart.Dot).bounds }
+        dot.performClick()
+        assertThat(dot.fetchSemanticsNode().boundsInWindow.left).isWithin(1f).of(interior.left)
+        assertThat(identity.fetchSemanticsNode().boundsInWindow.left).isAtLeast(interior.right)
+        runOnIdle { orientation.value = AssistantOverlayOptions.Orientation.Vertical }
+        assertThat(identity.fetchSemanticsNode().boundsInWindow.top).isAtLeast(dot.fetchSemanticsNode().boundsInWindow.bottom)
+        dot.performClick()
+        runOnIdle { assertThat(touchable.getValue(DotPart.Dot).bounds).isEqualTo(interior) }
     }
 
     @Test

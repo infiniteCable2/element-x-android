@@ -113,6 +113,9 @@ private suspend fun Context.showDotWindow(
     ).apply {
         @Suppress("RtlHardcoded")
         gravity = Gravity.TOP or Gravity.LEFT
+        // applyPosition already accounts for bars and cutouts in physical display coordinates.
+        setFitInsetsTypes(0)
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
     fun applyPosition(offset: IntOffset) {
         params.x = safe.left + margin + offset.x
