@@ -51,7 +51,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -63,6 +68,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
@@ -687,19 +693,34 @@ private fun ComposerToolbar(
             }
             Box { trailingAction() }
         },
-    ) { children, constraints ->
+        measurePolicy = remember(compact) { ComposerToolbarMeasurePolicy(compact) },
+    )
+}
+
+private class ComposerToolbarMeasurePolicy(private val compact: Boolean) : MeasurePolicy {
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        val (leading, editor, trailing) = measurables
+        val actionsHeight = maxOf(leading.minIntrinsicHeight(width), trailing.minIntrinsicHeight(width))
+        if (!compact) return actionsHeight + editor.minIntrinsicHeight(width)
+        // The enclosing room sheet uses this height. Reserve only the actual widths of the two buttons.
+        val insets = 2 * 4.dp.roundToPx()
+        val editorWidth = (width - insets - leading.maxIntrinsicWidth(actionsHeight) - trailing.maxIntrinsicWidth(actionsHeight)).coerceAtLeast(0)
+        return maxOf(actionsHeight, editor.minIntrinsicHeight(editorWidth))
+    }
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): androidx.compose.ui.layout.MeasureResult {
         val width = constraints.maxWidth
         val inset = 4.dp.roundToPx().coerceAtMost(width / 2)
         val actionsWidth = width - 2 * inset
         val loose = constraints.copy(minWidth = 0, minHeight = 0, maxWidth = actionsWidth)
-        val leading = children[0].measure(loose)
-        val trailing = children[2].measure(loose.copy(maxWidth = actionsWidth - leading.width))
+        val leading = measurables[0].measure(loose)
+        val trailing = measurables[2].measure(loose.copy(maxWidth = actionsWidth - leading.width))
         val actionsHeight = maxOf(leading.height, trailing.height)
         val editorWidth = if (compact) actionsWidth - leading.width - trailing.width else width
         val editorHeightLimit = if (compact || !constraints.hasBoundedHeight) constraints.maxHeight else (constraints.maxHeight - actionsHeight).coerceAtLeast(0)
-        val input = children[1].measure(constraints.copy(minWidth = editorWidth, maxWidth = editorWidth, minHeight = 0, maxHeight = editorHeightLimit))
+        val input = measurables[1].measure(constraints.copy(minWidth = editorWidth, maxWidth = editorWidth, minHeight = 0, maxHeight = editorHeightLimit))
         val height = if (compact) maxOf(actionsHeight, input.height) else actionsHeight + input.height
-        layout(width, height.coerceAtLeast(constraints.minHeight)) {
+        return layout(width, height.coerceAtLeast(constraints.minHeight)) {
             val actionsTop = if (compact) (height - actionsHeight) / 2 else input.height
             leading.placeRelative(inset, actionsTop + (actionsHeight - leading.height) / 2)
             input.placeRelative(if (compact) inset + leading.width else 0, if (compact) (height - input.height) / 2 else 0)
