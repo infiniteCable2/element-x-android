@@ -328,4 +328,9 @@
     <string name="assistant_phone_unpaired">Dieses Telefon ist noch nicht gekoppelt. Mit deinem Assistenten kannst du bereits chatten.</string>
     <string name="assistant_android_target_hint">Android verwendet auf diesem Telefon einen Assistenten für Sprache, Wakeword und Assistenzpunkt. Du kannst dafür den Hauptassistenten dieses Kontos verwenden.</string>
     <string name="assistant_use_android_target">%1$s auf diesem Telefon verwenden</string>
+    <string name="assistant_add_title">Assistent hinzufügen</string>
+    <string name="assistant_connect_existing">Vorhandenen Chat verbinden</string>
+    <string name="assistant_wait_for_join">Warten auf den verschlüsselten Direktchat und den Beitritt des Gegenübers.</string>
+    <string name="assistant_connect_hint">Wähle einen verschlüsselten Direktchat.</string>
+    <string name="assistant_no_main">Noch kein Assistent ausgewählt</string>
 </resources>

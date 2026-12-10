@@ -8,6 +8,7 @@
 
 package io.element.android.features.home.impl.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +16,6 @@ import androidx.compose.foundation.layout.Arrangement.Absolute.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -44,19 +42,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
-import io.element.android.features.assistant.impl.LocalAssistantRoomAttention
-import io.element.android.features.home.api.RoomConnectionStatus
-import io.element.android.features.home.api.RoomConnectionStatus.Connection
 import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.model.LatestEvent
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.model.RoomListRoomSummaryPreviewParam
 import io.element.android.features.home.impl.model.RoomSummaryDisplayType
-import io.element.android.features.home.impl.model.aRoomListRoomSummary
 import io.element.android.features.home.impl.roomlist.RoomListEvent
 import io.element.android.libraries.core.extensions.orEmpty
 import io.element.android.libraries.core.extensions.toSafeLength
-import io.element.android.libraries.designsystem.atomic.atoms.RedIndicatorAtom
 import io.element.android.libraries.designsystem.atomic.atoms.UnreadIndicatorAtom
 import io.element.android.libraries.designsystem.atomic.molecules.InviteButtonsRowMolecule
 import io.element.android.libraries.designsystem.components.avatar.Avatar
@@ -77,7 +70,6 @@ import io.element.android.libraries.matrix.ui.components.InviteSenderView
 import io.element.android.libraries.matrix.ui.model.InviteSender
 import io.element.android.libraries.ui.strings.CommonStrings
 import timber.log.Timber
-import io.element.android.features.assistant.impl.R as AssistantStrings
 
 internal val minHeight = 84.dp
 
@@ -90,7 +82,6 @@ internal fun RoomSummaryRow(
     modifier: Modifier = Modifier,
     showUnreadCount: Boolean = false,
     showAllActivity: Boolean = false,
-    connections: RoomConnectionStatus? = null,
     eventSink: (RoomListEvent) -> Unit,
 ) {
     Box(modifier = modifier) {
@@ -141,19 +132,7 @@ internal fun RoomSummaryRow(
                         timestamp = room.timestamp,
                         isHighlighted = room.isHighlighted,
                         dmUserStatus = room.dmUserStatus,
-                        connections = connections,
                     )
-                    LocalAssistantRoomAttention.current?.takeIf { it.first == room.roomId }?.let { (_, count) ->
-                        Text(
-                            text = if (count == 1) {
-                                stringResource(AssistantStrings.string.screen_assistant_pending_one)
-                            } else {
-                                stringResource(AssistantStrings.string.screen_assistant_pending_many, count)
-                            },
-                            style = ElementTheme.typography.fontBodySmRegular,
-                            color = ElementTheme.colors.textActionAccent,
-                        )
-                    }
                     MessagePreviewAndIndicatorRow(room = room, showUnreadCount = showUnreadCount, showAllActivity = showAllActivity)
                 }
             }
@@ -198,12 +177,12 @@ internal fun RoomSummaryRow(
 private fun RoomSummaryScaffoldRow(
     room: RoomListRoomSummary,
     onClick: (RoomListRoomSummary) -> Unit,
-    onLongClick: (RoomListRoomSummary) -> Unit,
+    onLongClick: ((RoomListRoomSummary) -> Unit)? = null,
     modifier: Modifier = Modifier,
     hideAvatarImage: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val clickModifier = Modifier
+    val clickModifier = if (onLongClick == null) Modifier.clickable { onClick(room) } else Modifier
         .combinedClickable(
             onClick = { onClick(room) },
             onLongClick = { onLongClick(room) },
@@ -240,15 +219,22 @@ private fun RoomSummaryScaffoldRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AssistantConversationRow(room: RoomListRoomSummary, main: Boolean, onClick: () -> Unit) {
+    RoomSummaryScaffoldRow(room = room, onClick = { onClick() }) {
+        NameAndTimestampRow(room.name, room.timestamp, room.isHighlighted, room.dmUserStatus, mainAssistant = main)
+        MessagePreviewAndIndicatorRow(room, showUnreadCount = false, showAllActivity = true)
+    }
+}
+
 @Composable
 private fun NameAndTimestampRow(
     name: String?,
     timestamp: String?,
     isHighlighted: Boolean,
     dmUserStatus: DisplayedStatus?,
+    mainAssistant: Boolean = false,
     modifier: Modifier = Modifier,
-    connections: RoomConnectionStatus? = null,
 ) {
     @Composable
     fun RoomName(modifier: Modifier = Modifier) {
@@ -266,18 +252,19 @@ private fun NameAndTimestampRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = spacedBy(16.dp)
     ) {
-        if (connections == null) {
-            RoomName(Modifier.weight(1f))
-        } else {
-            FlowRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoomName()
-                connections.node?.let { ConnectionBadge(stringResource(R.string.screen_roomlist_node), it) }
-                connections.assistant?.let { ConnectionBadge(stringResource(R.string.screen_roomlist_assistant), it) }
+        if (mainAssistant) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                RoomName(Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    resourceId = io.element.android.libraries.designsystem.R.drawable.ic_assistant_selected,
+                    contentDescription = stringResource(R.string.a11y_main_assistant),
+                    modifier = Modifier.size(14.dp),
+                    tint = ElementTheme.colors.iconAccentPrimary,
+                )
             }
+        } else {
+            RoomName(Modifier.weight(1f))
         }
         // Timestamp
         Text(
@@ -497,52 +484,6 @@ private fun MentionIndicatorAtom() {
         imageVector = CompoundIcons.Mention(),
         tint = ElementTheme.colors.iconAccentPrimary,
     )
-}
-
-@Composable
-private fun ConnectionBadge(label: String, connection: Connection) {
-    val status = when (connection) {
-        Connection.Connected -> R.string.a11y_roomlist_connection_connected
-        Connection.Connecting -> R.string.a11y_roomlist_connection_connecting
-        Connection.Disconnected -> R.string.a11y_roomlist_connection_disconnected
-        Connection.Confirmed -> R.string.a11y_roomlist_connection_confirmed
-    }
-    val description = stringResource(status, label)
-    val dotColor = when (connection) {
-        Connection.Connected, Connection.Confirmed -> ElementTheme.colors.iconSuccessPrimary
-        Connection.Disconnected -> ElementTheme.colors.iconCriticalPrimary
-        Connection.Connecting -> ElementTheme.colors.iconSecondary
-    }
-    Row(
-        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RedIndicatorAtom(size = 7.dp, color = dotColor)
-        Text(text = label, style = ElementTheme.typography.fontBodySmMedium, color = ElementTheme.colors.textSecondary)
-    }
-}
-
-@PreviewsDayNight
-@Composable
-internal fun RoomConnectionsPreview() = ElementPreview {
-    Column {
-        listOf(
-            RoomConnectionStatus(node = Connection.Connected),
-            RoomConnectionStatus(assistant = Connection.Connecting),
-            RoomConnectionStatus(node = Connection.Disconnected, assistant = Connection.Connected),
-            RoomConnectionStatus(node = Connection.Connected, assistant = Connection.Confirmed),
-        ).forEach { status ->
-            RoomSummaryRow(
-                room = aRoomListRoomSummary(name = "Lumen"),
-                hideInviteAvatars = false,
-                isInviteSeen = false,
-                connections = status,
-                onClick = {},
-                eventSink = {},
-            )
-        }
-    }
 }
 
 @PreviewsDayNight

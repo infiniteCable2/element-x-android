@@ -38,6 +38,8 @@ class PreferencesRootNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val presenter: PreferencesRootPresenter,
+    private val client: io.element.android.libraries.matrix.api.MatrixClient,
+    private val setup: io.element.android.features.assistant.impl.AssistantSetupContent,
     private val assistants: AssistantNavigation,
     private val emojiPickerRenderer: EmojiPickerRenderer,
 ) : Node(buildContext, plugins = plugins) {
@@ -90,6 +92,7 @@ class PreferencesRootNode(
             onOpenDeveloperSettings = callback::navigateToDeveloperSettings,
             onOpenMediaSettings = callback::navigateToMediaSettings,
             assistantVisible = navigation?.visible,
+            mainAssistantPreference = { setup.MainPreference(client) },
             onAssistantVisibleChange = { show -> scope.launch { assistants.setVisible(account, show) } },
             onOpenLocationSettings = callback::navigateToLocationSettings,
             onOpenLabs = callback::navigateToLabs,

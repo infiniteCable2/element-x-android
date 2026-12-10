@@ -34,7 +34,8 @@ class DefaultHomeEntryPointTest : RobolectricTest() {
                 plugins = plugins,
                 matrixClient = FakeMatrixClient(),
                 presenter = createHomePresenter(),
-                assistantHome = io.element.android.features.assistant.impl.AssistantHomeContent { _, _, _ -> },
+                summaryFactory = io.element.android.features.home.impl.datasource.aRoomListRoomSummaryFactory(),
+                assistantHome = io.element.android.features.assistant.impl.AssistantHomeContent { _, _, _, _, _ -> },
                 inviteFriendsUseCase = { lambdaError() },
                 analyticsService = FakeAnalyticsService(),
                 acceptDeclineInviteView = { _, _, _, _ -> lambdaError() },
@@ -47,6 +48,7 @@ class DefaultHomeEntryPointTest : RobolectricTest() {
         }
         val callback = object : HomeEntryPoint.Callback {
             override fun navigateToRoom(roomId: RoomId, eventId: EventId?, joinedRoom: JoinedRoom?) = lambdaError()
+            override fun navigateToAddAssistant() = lambdaError()
             override fun navigateToCreateRoom() = lambdaError()
             override fun navigateToCreateSpace() = lambdaError()
             override fun navigateToSettings() = lambdaError()

@@ -328,4 +328,9 @@
     <string name="assistant_phone_unpaired">This phone is ready to pair. You can already chat with your assistant.</string>
     <string name="assistant_android_target_hint">Android uses one assistant on this phone for voice, wake word and the dot. Choose this account to use its primary assistant.</string>
     <string name="assistant_use_android_target">Use %1$s on this phone</string>
+    <string name="assistant_add_title">Add assistant</string>
+    <string name="assistant_connect_existing">Connect an existing chat</string>
+    <string name="assistant_wait_for_join">Waiting for the encrypted direct chat and the other participant to join.</string>
+    <string name="assistant_connect_hint">Choose an encrypted direct chat.</string>
+    <string name="assistant_no_main">No assistant selected</string>
 </resources>

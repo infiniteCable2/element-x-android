@@ -83,6 +83,7 @@ fun PreferencesRootView(
     onSignOutClick: () -> Unit,
     onDeactivateClick: () -> Unit,
     modifier: Modifier = Modifier,
+    mainAssistantPreference: @Composable () -> Unit = {},
     assistantVisible: Boolean? = null,
     onAssistantVisibleChange: ((Boolean) -> Unit)? = null,
 ) {
@@ -135,6 +136,7 @@ fun PreferencesRootView(
             // 'App settings' section
             AppSettingsSection(
                 state = state,
+                mainAssistantPreference = mainAssistantPreference,
                 assistantVisible = assistantVisible,
                 onAssistantVisibleChange = onAssistantVisibleChange,
                 onOpenLockScreenSettings = onOpenLockScreenSettings,
@@ -216,6 +218,7 @@ private fun ColumnScope.MultiAccountSection(
 @Composable
 private fun AppSettingsSection(
     state: PreferencesRootState,
+    mainAssistantPreference: @Composable () -> Unit,
     assistantVisible: Boolean?,
     onAssistantVisibleChange: ((Boolean) -> Unit)?,
     onOpenLockScreenSettings: () -> Unit,
@@ -257,6 +260,7 @@ private fun AppSettingsSection(
                 isChecked = assistantVisible,
                 onCheckedChange = onAssistantVisibleChange,
             )
+            if (assistantVisible) mainAssistantPreference()
         }
         ListItem(
             content = { Text(stringResource(id = CommonStrings.common_screen_lock)) },

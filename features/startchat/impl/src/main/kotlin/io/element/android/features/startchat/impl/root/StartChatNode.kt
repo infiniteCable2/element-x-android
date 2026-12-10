@@ -36,6 +36,11 @@ class StartChatNode(
     private val analyticsService: AnalyticsService,
     private val inviteFriendsUseCase: InviteFriendsUseCase,
 ) : Node(buildContext, plugins = plugins) {
+    fun interface AssistantResult : Plugin {
+        fun accept(room: io.element.android.libraries.matrix.api.core.RoomId)
+    }
+
+    private val assistant = plugins<AssistantResult>().firstOrNull()
     private val navigator = plugins<StartChatNavigator>().first()
 
     init {
@@ -53,8 +58,9 @@ class StartChatNode(
             modifier = modifier,
             onCloseClick = this::navigateUp,
             onNewRoomClick = navigator::onCreateNewRoom,
+            assistantSearch = assistant != null,
             onOpenDM = {
-                navigator.onRoomCreated(roomIdOrAlias = it.toRoomIdOrAlias(), serverNames = emptyList())
+                if (assistant != null) assistant.accept(it) else navigator.onRoomCreated(roomIdOrAlias = it.toRoomIdOrAlias(), serverNames = emptyList())
             },
             onJoinByAddressClick = navigator::onShowJoinRoomByAddress,
             onInviteFriendsClick = { invitePeople(activity) },

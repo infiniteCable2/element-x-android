@@ -63,6 +63,7 @@ fun StartChatView(
     onJoinByAddressClick: () -> Unit,
     onRoomDirectorySearchClick: () -> Unit,
     modifier: Modifier = Modifier,
+    assistantSearch: Boolean = false,
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -70,7 +71,7 @@ fun StartChatView(
         modifier = modifier.fillMaxWidth(),
         topBar = {
             if (!state.userListState.isSearchActive) {
-                CreateRoomRootViewTopBar(onCloseClick = onCloseClick)
+                CreateRoomRootViewTopBar(onCloseClick, assistantSearch)
             }
         },
         contentWindowInsets = scaffoldScrollableContentInsets,
@@ -99,7 +100,7 @@ fun StartChatView(
                 onDeselectUser = { },
             )
 
-            if (!state.userListState.isSearchActive) {
+            if (!assistantSearch && !state.userListState.isSearchActive) {
                 CreateRoomActionButtonsList(
                     state = state,
                     onNewRoomClick = onNewRoomClick,
@@ -148,12 +149,13 @@ fun StartChatView(
 @Composable
 private fun CreateRoomRootViewTopBar(
     onCloseClick: () -> Unit,
+    assistantSearch: Boolean,
 ) {
     TopAppBar(
-        titleStr = stringResource(id = CommonStrings.action_start_chat),
+        titleStr = stringResource(if (assistantSearch) R.string.screen_assistant_new_chat else CommonStrings.action_start_chat),
         navigationIcon = {
             BackButton(
-                imageVector = CompoundIcons.Close(),
+                imageVector = if (assistantSearch) CompoundIcons.ArrowLeft() else CompoundIcons.Close(),
                 onClick = onCloseClick,
             )
         }
@@ -224,7 +226,7 @@ private fun CreateRoomActionButtonsList(
 }
 
 @Composable
-private fun CreateRoomActionButton(
+internal fun CreateRoomActionButton(
     @DrawableRes iconRes: Int,
     text: String,
     onClick: () -> Unit,

@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="screen_roomlist_node">Node</string>
-    <string name="screen_roomlist_assistant">Assistant</string>
-    <string name="a11y_roomlist_connection_connected">%1$s connected</string>
-    <string name="a11y_roomlist_connection_connecting">%1$s connecting</string>
-    <string name="a11y_roomlist_connection_disconnected">%1$s disconnected</string>
-    <string name="a11y_roomlist_connection_confirmed">%1$s is confirmed for this chat</string>
     <string name="screen_home_tab_assistants">Assistants</string>
-    <string name="screen_home_connect_assistant">Connect an agent</string>
+    <string name="screen_home_connect_assistant">Add assistant</string>
+    <string name="a11y_main_assistant">Main assistant</string>
 </resources>

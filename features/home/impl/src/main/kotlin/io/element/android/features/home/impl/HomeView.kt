@@ -96,6 +96,7 @@ fun HomeView(
     onDeclineInviteAndBlockUser: (roomSummary: RoomListRoomSummary) -> Unit,
     acceptDeclineInviteView: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onAddAssistant: () -> Unit = {},
     attentionBanner: @Composable () -> Unit = {},
     assistantContent: @Composable (LazyListState) -> Unit = {},
     leaveRoomView: @Composable () -> Unit,
@@ -135,6 +136,7 @@ fun HomeView(
             state = homeState,
             attentionBanner = attentionBanner,
             assistantContent = assistantContent,
+            onAddAssistant = { if (firstThrottler.canHandle()) onAddAssistant() },
             onSetUpRecoveryClick = onSetUpRecoveryClick,
             onConfirmRecoveryKeyClick = onConfirmRecoveryKeyClick,
             onRoomClick = { roomId -> if (firstThrottler.canHandle()) onRoomClick(roomId, null) },
@@ -173,6 +175,7 @@ fun HomeView(
 @Composable
 private fun HomeScaffold(
     state: HomeState,
+    onAddAssistant: () -> Unit,
     attentionBanner: @Composable () -> Unit,
     assistantContent: @Composable (LazyListState) -> Unit,
     onSetUpRecoveryClick: () -> Unit,
@@ -275,7 +278,7 @@ private fun HomeScaffold(
                 },
                 floatingActionButton = {
                     when (state.currentHomeNavigationBarItem) {
-                        HomeNavigationBarItem.Assistants -> Unit
+                        HomeNavigationBarItem.Assistants -> HomeFloatingActionButton(onAddAssistant, R.string.screen_home_connect_assistant)
                         HomeNavigationBarItem.Chats -> {
                             HomeFloatingActionButton(onStartChatClick, CommonStrings.action_create_room)
                         }
@@ -381,7 +384,7 @@ private fun HomeBottomBar(
     floatingActionButton: (@Composable () -> Unit)?,
 ) {
     HorizontalFloatingToolbar(
-        floatingActionButton = floatingActionButton.takeUnless { currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants },
+        floatingActionButton = floatingActionButton,
         modifier = modifier
             .zIndex(1f),
     ) {

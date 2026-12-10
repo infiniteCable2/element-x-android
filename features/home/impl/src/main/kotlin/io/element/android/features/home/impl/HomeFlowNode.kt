@@ -81,6 +81,7 @@ class HomeFlowNode(
     @Assisted plugins: List<Plugin>,
     private val matrixClient: MatrixClient,
     private val presenter: HomePresenter,
+    private val summaryFactory: io.element.android.features.home.impl.datasource.RoomListRoomSummaryFactory,
     private val assistantHome: io.element.android.features.assistant.impl.AssistantHomeContent,
     private val inviteFriendsUseCase: InviteFriendsUseCase,
     private val analyticsService: AnalyticsService,
@@ -225,13 +226,19 @@ class HomeFlowNode(
                     homeState = state,
                     attentionBanner = { AssistantInboxShortcut(matrixClient.sessionId) },
                     assistantContent = { list ->
-                        assistantHome.Render(matrixClient, list) { room -> navigateToRoom(room, null) }
+                        assistantHome.Render(matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings) { room, main ->
+                            val summary = androidx.compose.runtime.remember(room) { summaryFactory.create(room) }
+                            io.element.android.features.home.impl.components.AssistantConversationRow(summary, main) {
+                                navigateToRoom(room.roomId, null)
+                            }
+                        }
                     },
                     onRoomClick = ::navigateToRoom,
                     onSettingsClick = callback::navigateToSettings,
                     onAddAccountClick = callback::navigateToAddAccount,
                     onSwitchToAccount = callback::navigateToSession,
                     onStartChatClick = callback::navigateToCreateRoom,
+                    onAddAssistant = callback::navigateToAddAssistant,
                     onCreateSpaceClick = callback::navigateToCreateSpace,
                     onSetUpRecoveryClick = callback::navigateToSetUpRecovery,
                     onConfirmRecoveryKeyClick = callback::navigateToEnterRecoveryKey,

@@ -695,60 +695,56 @@ internal fun AssistantRoomPicker(
     replacingMain: Boolean,
     onDismiss: () -> Unit,
     onSelect: (RoomSummary) -> Unit,
+    hint: Int = R.string.assistant_primary_hint,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val filtered = remember(rooms, query) { rooms.filter { it.settingsName().contains(query.trim(), ignoreCase = true) } }
     val choice = filtered.firstOrNull { it.roomId.value == selectedId }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        io.element.android.libraries.designsystem.theme.components.Scaffold(
-            modifier = Modifier.fillMaxSize().imePadding(),
-            topBar = {
-                io.element.android.libraries.designsystem.theme.components.TopAppBar(
-                    titleStr = stringResource(pickerTitle),
-                    navigationIcon = { io.element.android.libraries.designsystem.components.button.BackButton(onClick = onDismiss) },
+    io.element.android.libraries.designsystem.theme.components.Scaffold(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        topBar = {
+            io.element.android.libraries.designsystem.theme.components.TopAppBar(
+                titleStr = stringResource(pickerTitle),
+                navigationIcon = { io.element.android.libraries.designsystem.components.button.BackButton(onClick = onDismiss) },
+            )
+        },
+        bottomBar = {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                if (choice != null && replacingMain) {
+                    Text(stringResource(R.string.assistant_replace_permissions, choice.settingsName()), Modifier.padding(bottom = 12.dp))
+                }
+                AssistantSetupButton(
+                    text = choice?.let { stringResource(R.string.assistant_check_named, it.settingsName()) }
+                        ?: stringResource(R.string.assistant_check_apply),
+                    modifier = Modifier.fillMaxWidth(), enabled = choice != null, onClick = { choice?.let(onSelect) },
                 )
-            },
-            bottomBar = {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
-                    if (choice != null && replacingMain) {
-                        Text(stringResource(R.string.assistant_replace_permissions, choice.settingsName()), Modifier.padding(bottom = 12.dp))
-                    }
-                    AssistantSetupButton(
-                        text = choice?.let { stringResource(R.string.assistant_check_named, it.settingsName()) }
-                            ?: stringResource(R.string.assistant_check_apply),
-                        modifier = Modifier.fillMaxWidth(), enabled = choice != null, onClick = { choice?.let(onSelect) },
-                    )
-                }
-            },
-        ) { padding ->
-            LazyColumn(Modifier.fillMaxWidth().padding(padding)) {
-                item {
-                    Text(stringResource(R.string.assistant_primary_hint), Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                    TextField(value = query, onValueChange = { query = it }, label = stringResource(CommonStrings.action_search),
-                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                }
-                if (filtered.isEmpty()) item { Text(stringResource(R.string.screen_assistant_settings_no_matches), Modifier.padding(16.dp)) }
-                items(filtered, key = { it.roomId.value }) { room ->
-                    val isSelected = room == choice
-                    ListItem(
-                        modifier = Modifier
-                            .background(if (isSelected) ElementTheme.colors.iconAccentPrimary.copy(alpha = 0.1f) else androidx.compose.ui.graphics.Color.Transparent)
-                            .semantics { selected = isSelected },
-                        leadingContent = ListItemContent.Custom {
-                            Avatar(AvatarData(room.roomId.value, room.settingsName(), room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl,
-                                AvatarSize.RoomSelectRoomListItem), AvatarType.User)
-                        },
-                        trailingContent = ListItemContent.Custom { androidx.compose.material3.RadioButton(
-                            selected = isSelected, onClick = null,
-                            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = ElementTheme.colors.iconAccentPrimary),
-                        ) },
-                        onClick = { selectedId = room.roomId.value },
-                    ) { Text(room.settingsName()) }
-                }
+            }
+        },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxWidth().padding(padding)) {
+            item {
+                Text(stringResource(hint), Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                TextField(value = query, onValueChange = { query = it }, label = stringResource(CommonStrings.action_search),
+                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            }
+            if (filtered.isEmpty()) item { Text(stringResource(R.string.screen_assistant_settings_no_matches), Modifier.padding(16.dp)) }
+            items(filtered, key = { it.roomId.value }) { room ->
+                val isSelected = room == choice
+                ListItem(
+                    modifier = Modifier
+                        .background(if (isSelected) ElementTheme.colors.iconAccentPrimary.copy(alpha = 0.1f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .semantics { selected = isSelected },
+                    leadingContent = ListItemContent.Custom {
+                        Avatar(AvatarData(room.roomId.value, room.settingsName(), room.info.avatarUrl ?: room.info.heroes.firstOrNull()?.avatarUrl,
+                            AvatarSize.RoomSelectRoomListItem), AvatarType.User)
+                    },
+                    trailingContent = ListItemContent.Custom { androidx.compose.material3.RadioButton(
+                        selected = isSelected, onClick = null,
+                        colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = ElementTheme.colors.iconAccentPrimary),
+                    ) },
+                    onClick = { selectedId = room.roomId.value },
+                ) { Text(room.settingsName()) }
             }
         }
     }

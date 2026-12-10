@@ -33,6 +33,8 @@ import io.element.android.libraries.architecture.createNode
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
+import com.bumble.appyx.navmodel.backstack.operation.push
+import com.bumble.appyx.navmodel.backstack.operation.replace
 import kotlinx.parcelize.Parcelize
 
 @ContributesNode(SessionScope::class)
@@ -43,15 +45,27 @@ class StartChatFlowNode(
     private val createRoomEntryPoint: CreateRoomEntryPoint,
 ) : BaseFlowNode<StartChatFlowNode.NavTarget>(
     backstack = BackStack(
-        initialElement = NavTarget.Root,
+        initialElement = if (plugins.filterIsInstance<Inputs>().firstOrNull()?.assistant == true) NavTarget.AssistantAdd else NavTarget.Root,
         savedStateMap = buildContext.savedStateMap,
     ),
     buildContext = buildContext,
     plugins = plugins
 ) {
+    @Parcelize
+    data class Inputs(val assistant: Boolean) : io.element.android.libraries.architecture.NodeInputs, Parcelable
+
     sealed interface NavTarget : Parcelable {
         @Parcelize
         data object Root : NavTarget
+
+        @Parcelize
+        data object AssistantAdd : NavTarget
+
+        @Parcelize
+        data object AssistantSearch : NavTarget
+
+        @Parcelize
+        data class AssistantConnect(val room: RoomId? = null) : NavTarget
 
         @Parcelize
         data object NewRoom : NavTarget
@@ -70,6 +84,20 @@ class StartChatFlowNode(
 
     override fun resolve(navTarget: NavTarget, buildContext: BuildContext): Node {
         return when (navTarget) {
+            NavTarget.AssistantAdd, is NavTarget.AssistantConnect -> {
+                val actions = object : AssistantSetupNode.Actions {
+                    override val connecting = navTarget is NavTarget.AssistantConnect
+                    override val room = (navTarget as? NavTarget.AssistantConnect)?.room
+                    override fun search() { backstack.push(NavTarget.AssistantSearch) }
+                    override fun connect() { backstack.push(NavTarget.AssistantConnect()) }
+                    override fun open(id: RoomId) = callback.onRoomCreated(id.toRoomIdOrAlias(), emptyList())
+                }
+                createNode<AssistantSetupNode>(buildContext, plugins = listOf(actions))
+            }
+            NavTarget.AssistantSearch -> {
+                val selected = StartChatNode.AssistantResult { room -> backstack.replace(NavTarget.AssistantConnect(room)) }
+                createNode<StartChatNode>(buildContext, plugins = listOf(navigator, selected))
+            }
             NavTarget.Root -> {
                 createNode<StartChatNode>(buildContext = buildContext, plugins = listOf(navigator))
             }

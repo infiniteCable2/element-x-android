@@ -24,7 +24,6 @@ import io.element.android.features.callnative.impl.AssistantVoicePeer
 import io.element.android.features.callnative.impl.AssistantVoicePresentation
 import io.element.android.features.callnative.impl.TalkActivity
 import io.element.android.features.callnative.impl.TalkSessionState
-import io.element.android.features.home.api.RoomConnectionStatus.Connection
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.RoomId as ChatRoomId
 import io.element.android.libraries.preferences.api.store.AssistantChat
@@ -57,28 +56,6 @@ class AssistantVoiceStateTest {
         assertThat(video.copy(roster = roster(peer.copy(hasVideo = false))).toVoiceState(ready).videoMemberId).isNull()
         assertThat(video.copy(frameEncryption = persistentMapOf(peer.id.memberId to MatrixRtcFrameEncryptionState.MISSING_KEY))
             .toVoiceState(ready).videoMemberId).isNull()
-    }
-
-    @Test
-    fun `room indicator follows only the active session in the confirmed chat`() {
-        val account = SessionId("@caller:example.org")
-        val room = ChatRoomId("!assistant:example.org")
-        val chat = AssistantChat(account, room, confirmedAssistantUserId = "@assistant:example.org", confirmedAssistantDeviceId = "REMOTE")
-        val connecting = AssistantVoiceOverlayState.Presentation(
-            "attempt", sessionId = account, roomId = room,
-            confirmedAssistantUserId = chat.confirmedAssistantUserId, confirmedAssistantDeviceId = chat.confirmedAssistantDeviceId,
-        )
-        val ready = connecting.copy(voice = AssistantVoiceState(AssistantVoicePhase.Muted, activity = activity))
-        assertThat(assistantConnection(chat, "attempt", connecting)).isEqualTo(Connection.Connecting)
-        assertThat(assistantConnection(chat, "attempt", ready.copy(voice = ready.voice.copy(openingAudioPending = true))))
-            .isEqualTo(Connection.Connecting)
-        assertThat(assistantConnection(chat, "attempt", ready)).isEqualTo(Connection.Connected)
-        assertThat(assistantConnection(chat, null, ready)).isEqualTo(Connection.Confirmed)
-        assertThat(assistantConnection(chat, "redial", ready)).isEqualTo(Connection.Confirmed)
-        assertThat(assistantConnection(chat.copy(roomId = ChatRoomId("!other:example.org")), "attempt", ready)).isEqualTo(Connection.Confirmed)
-        assertThat(assistantConnection(chat.copy(sessionId = SessionId("@other:example.org")), "attempt", ready)).isEqualTo(Connection.Confirmed)
-        assertThat(assistantConnection(chat.copy(confirmedAssistantDeviceId = "REPLACEMENT"), "attempt", ready)).isEqualTo(Connection.Confirmed)
-        assertThat(assistantConnection(chat.copy(confirmedAssistantDeviceId = null), "attempt", ready)).isEqualTo(Connection.Disconnected)
     }
 
     @Test

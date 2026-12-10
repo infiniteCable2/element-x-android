@@ -1,0 +1,6 @@
+<resources>
+    <string name="screen_assistant_new_chat">Neuer Assistenzchat</string>
+    <string name="screen_assistant_add">Assistent hinzufügen</string>
+    <string name="screen_assistant_start">Neuen Assistenzchat starten</string>
+    <string name="screen_assistant_connect">Vorhandenen Chat verbinden</string>
+</resources>

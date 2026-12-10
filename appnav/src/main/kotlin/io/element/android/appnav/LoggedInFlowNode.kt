@@ -273,6 +273,9 @@ class LoggedInFlowNode(
         ) : NavTarget
 
         @Parcelize
+        data object AddAssistant : NavTarget
+
+        @Parcelize
         data object CreateRoom : NavTarget
 
         @Parcelize
@@ -323,6 +326,10 @@ class LoggedInFlowNode(
 
                     override fun navigateToSettings() {
                         backstack.push(NavTarget.Settings())
+                    }
+
+                    override fun navigateToAddAssistant() {
+                        backstack.push(NavTarget.AddAssistant)
                     }
 
                     override fun navigateToCreateRoom() {
@@ -497,7 +504,7 @@ class LoggedInFlowNode(
                     callback = callback,
                 )
             }
-            NavTarget.CreateRoom -> {
+            NavTarget.CreateRoom, NavTarget.AddAssistant -> {
                 val callback = object : StartChatEntryPoint.Callback {
                     override fun onRoomCreated(roomIdOrAlias: RoomIdOrAlias, serverNames: List<String>) {
                         backstack.replace(NavTarget.Room(roomIdOrAlias = roomIdOrAlias, serverNames = serverNames))
@@ -509,6 +516,7 @@ class LoggedInFlowNode(
                 }
 
                 startChatEntryPoint.createNode(
+                    assistant = navTarget == NavTarget.AddAssistant,
                     parentNode = this,
                     buildContext = buildContext,
                     callback = callback,
