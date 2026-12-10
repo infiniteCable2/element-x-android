@@ -529,6 +529,13 @@ private fun AttachmentsPreviewBottomActions(
         state = state.textEditorState,
         voiceMessageState = VoiceMessageState.Idle,
         composerMode = MessageComposerMode.Attachment,
+        captureControls = if ((state.attachments.singleOrNull() as? Attachment.Media)?.draftPartId != null) {
+            {
+                androidx.compose.material3.TextButton(onClick = onSendClick, enabled = !state.displayFileTooLargeError && !state.isApplyingImageEdits) {
+                    androidx.compose.material3.Text(stringResource(io.element.android.libraries.ui.strings.CommonStrings.action_done))
+                }
+            }
+        } else null,
         onRequestFocus = {},
         onSendMessage = onSendClick,
         showTextFormatting = false,

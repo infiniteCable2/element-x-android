@@ -10,7 +10,6 @@
     <string name="error_capture_draft">Could not update the draft. Check the conversation before retrying a send.</string>
     <string name="error_capture_gateway">The assistant has not confirmed support for a combined message. Your draft is saved.</string>
     <string name="common_capture_draft">Draft</string>
-    <string name="action_attach_to_draft">Add files to draft</string>
     <string name="capture_check_delivery">Check whether the interrupted message appears in the chat.</string>
     <string name="capture_already_sent">Already in chat</string>
     <string name="capture_still_unsent">Keep as draft</string>

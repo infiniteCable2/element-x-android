@@ -23,7 +23,7 @@ sealed interface MessageComposerEvent {
     data object CloseSpecialMode : MessageComposerEvent
     data class SetMode(val composerMode: MessageComposerMode) : MessageComposerEvent
     data object AddAttachment : MessageComposerEvent
-    data object AddFilesToDraft : MessageComposerEvent
+    data class OpenDraftMedia(val id: String) : MessageComposerEvent
     data object DismissAttachmentMenu : MessageComposerEvent
     sealed interface PickAttachmentSource : MessageComposerEvent {
         data object FromGallery : PickAttachmentSource

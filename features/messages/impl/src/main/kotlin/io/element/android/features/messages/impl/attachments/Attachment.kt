@@ -23,5 +23,9 @@ sealed interface Attachment : Parcelable {
         // / best-fit preset rather than an additional size-reduction optimization pass.
         // See https://github.com/element-hq/element-x-android/issues/6365
         val sendAsFile: Boolean = false,
+        val draftPartId: String? = null,
+        val draftThread: String? = null,
+        val compressImages: Boolean? = null,
+        val videoPreset: io.element.android.libraries.preferences.api.store.VideoCompressionPreset? = null,
     ) : Attachment
 }

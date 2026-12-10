@@ -58,6 +58,33 @@ class CaptureDraftDeliveryTest : RobolectricTest() {
     }
 
     @Test
+    fun `ordinary recipients receive standard text voice and audio messages in order with the original reply target`() = runTest {
+        val draft = draft()
+        val media = MediaUploadInfo.Audio(folder.newFile(), AudioInfo(null, null, "audio/mp4"))
+        val delivered = mutableListOf<String>()
+        val reply = EventId("\$parent")
+        val sender = object : MediaSender by FakeMediaSender(preProcessMediaResult = { Result.success(media) }) {
+            override suspend fun sendPreProcessedMedia(
+                mediaUploadInfo: MediaUploadInfo,
+                caption: String?,
+                formattedCaption: String?,
+                inReplyToEventId: EventId?,
+            ): Result<Unit> {
+                assertThat(inReplyToEventId).isEqualTo(reply)
+                delivered += when (mediaUploadInfo) {
+                    is MediaUploadInfo.VoiceMessage -> "voice"
+                    is MediaUploadInfo.Audio -> "audio"
+                    else -> error("Unexpected attachment")
+                }
+                return Result.success(Unit)
+            }
+        }
+        draft.deliver(OrderedInputSupport.Route.OrdinaryChat, sender, optimization, reply) { delivered += it }
+        assertThat(delivered).containsExactly("Before", "voice", "Between", "audio", "After").inOrder()
+        assertThat(draft.parts.value).isEmpty()
+    }
+
+    @Test
     fun `a missing capability preserves the complete draft before uploading anything`() = runTest {
         val draft = draft()
         val before = draft.parts.value

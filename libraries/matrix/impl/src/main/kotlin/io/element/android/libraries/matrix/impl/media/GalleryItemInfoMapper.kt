@@ -16,7 +16,7 @@ fun GalleryItemInfo.map(): RustGalleryItemInfo = when (this) {
         RustGalleryItemInfo.Image(
             imageInfo = imageInfo.map(),
             source = RustUploadSource.File(file.path),
-            caption = null,
+            caption = caption,
             formattedCaption = null,
             thumbnailSource = thumbnailFile?.path?.let(RustUploadSource::File),
         )
@@ -25,7 +25,7 @@ fun GalleryItemInfo.map(): RustGalleryItemInfo = when (this) {
         RustGalleryItemInfo.Video(
             videoInfo = videoInfo.map(),
             source = RustUploadSource.File(file.path),
-            caption = null,
+            caption = caption,
             formattedCaption = null,
             thumbnailSource = thumbnailFile?.path?.let(RustUploadSource::File),
         )
@@ -35,7 +35,7 @@ fun GalleryItemInfo.map(): RustGalleryItemInfo = when (this) {
             audioInfo = audioInfo.map(),
             extraContentJson = if (isVoiceMessage) """{"org.matrix.msc3245.voice":{}}""" else null,
             source = RustUploadSource.File(file.path),
-            caption = null,
+            caption = caption,
             formattedCaption = null,
         )
     }
@@ -43,7 +43,7 @@ fun GalleryItemInfo.map(): RustGalleryItemInfo = when (this) {
         RustGalleryItemInfo.File(
             fileInfo = fileInfo.map(),
             source = RustUploadSource.File(file.path),
-            caption = null,
+            caption = caption,
             formattedCaption = null,
         )
     }

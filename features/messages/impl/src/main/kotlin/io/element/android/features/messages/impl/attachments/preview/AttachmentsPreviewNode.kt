@@ -38,6 +38,7 @@ class AttachmentsPreviewNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     presenterFactory: AttachmentsPreviewPresenter.Factory,
+    private val drafts: io.element.android.features.messages.impl.messagecomposer.CaptureDrafts,
     private val localMediaRenderer: LocalMediaRenderer,
     private val sessionId: SessionId,
     private val enterpriseService: EnterpriseService,
@@ -50,8 +51,19 @@ class AttachmentsPreviewNode(
 
     private val inputs: Inputs = inputs()
 
-    private val onDoneListener = OnDoneListener {
-        navigateUp()
+    private val onDoneListener = object : OnDoneListener {
+        override fun invoke() {
+            navigateUp()
+        }
+
+        override suspend fun saveDraft(
+            media: io.element.android.libraries.mediaviewer.api.local.LocalMedia,
+            caption: String?,
+            config: io.element.android.libraries.mediaupload.api.MediaOptimizationConfig,
+        ) {
+            val item = inputs.attachments.single() as Attachment.Media
+            drafts.forThread(item.draftThread).updateMedia(requireNotNull(item.draftPartId), media, caption, config)
+        }
     }
 
     private val presenter = presenterFactory.create(

@@ -19,7 +19,9 @@ import java.io.File
 import java.util.UUID
 import android.content.Context
 import android.content.ContentResolver
-import android.provider.OpenableColumns
+import io.element.android.features.messages.impl.attachments.Attachment
+import io.element.android.libraries.mediaviewer.api.local.LocalMedia
+import io.element.android.libraries.mediaupload.api.MediaOptimizationConfig
 import io.element.android.libraries.di.annotations.ApplicationContext
 
 @Serializable
@@ -28,6 +30,10 @@ data class CapturePart(
     val text: String? = null,
     val mime: String? = null,
     val displayName: String? = null,
+    val caption: String? = null,
+    val sendAsFile: Boolean = false,
+    val compressImages: Boolean? = null,
+    val videoPreset: String? = null,
     val voice: Boolean = false,
     val durationMs: Long = 0,
     val waveform: List<Float> = emptyList(),
@@ -103,27 +109,25 @@ internal class CaptureDraft(private val dir: File, private val resolver: Content
         }
     }
 
-    suspend fun appendFiles(text: String, uris: List<Uri>) {
+    suspend fun appendFiles(text: String, media: List<Attachment.Media>) {
         load()
         lock.withLock {
             withContext(Dispatchers.IO) {
                 val before = parts.value
                 val additions = mutableListOf<CapturePart>()
                 if (text.isNotBlank()) additions += CapturePart(UUID.randomUUID().toString(), text = text)
-                require(uris.isNotEmpty() && before.size + additions.size + uris.size <= 32)
-                require(before.count { it.mime != null } + uris.size <= 16)
+                require(media.isNotEmpty() && before.size + additions.size + media.size <= 32)
+                require(before.count { it.mime != null } + media.size <= 16)
                 check(dir.isDirectory || dir.mkdirs())
                 try {
-                    for (uri in uris) {
-                        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
-                        val column = OpenableColumns.DISPLAY_NAME
-                        val name = resolver.query(uri, arrayOf(column), null, null, null)?.use {
-                            if (it.moveToFirst() && it.columnCount > 0) it.getString(0)?.take(255) else null
-                        }
+                    for (attachment in media) {
+                        val uri = attachment.localMedia.uri
+                        require(uri.scheme == ContentResolver.SCHEME_CONTENT || uri.scheme == ContentResolver.SCHEME_FILE)
                         val part = CapturePart(
                             id = UUID.randomUUID().toString(),
-                            mime = resolver.getType(uri) ?: "application/octet-stream",
-                            displayName = name,
+                            mime = attachment.localMedia.info.mimeType,
+                            displayName = attachment.localMedia.info.filename,
+                            sendAsFile = attachment.sendAsFile,
                         )
                         additions += part
                         requireNotNull(resolver.openInputStream(uri)).use { input ->
@@ -135,6 +139,39 @@ internal class CaptureDraft(private val dir: File, private val resolver: Content
                     additions.filter { it.mime != null }.forEach { file(it).delete() }
                     throw error
                 }
+            }
+        }
+    }
+
+    suspend fun updateMedia(id: String, media: LocalMedia, caption: String?, config: MediaOptimizationConfig) {
+        load()
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                check(!busy.value && uncertainParts.value.isEmpty())
+                val items = parts.value.toMutableList()
+                val index = items.indexOfFirst { it.id == id }
+                require(index >= 0)
+                val old = items[index]
+                val replaceBytes = uri(old) != media.uri
+                val next = old.copy(
+                    id = if (replaceBytes) UUID.randomUUID().toString() else old.id,
+                    displayName = if (replaceBytes) media.info.filename else old.displayName,
+                    mime = media.info.mimeType,
+                    caption = caption?.takeIf { it.isNotBlank() },
+                    compressImages = config.compressImages,
+                    videoPreset = config.videoCompressionPreset.name,
+                )
+                try {
+                    if (replaceBytes) requireNotNull(resolver.openInputStream(media.uri)).use { input ->
+                        file(next).outputStream().use { output -> input.copyTo(output) }
+                    }
+                    items[index] = next
+                    save(items)
+                } catch (error: Throwable) {
+                    if (replaceBytes) file(next).delete()
+                    throw error
+                }
+                if (replaceBytes) file(old).delete()
             }
         }
     }

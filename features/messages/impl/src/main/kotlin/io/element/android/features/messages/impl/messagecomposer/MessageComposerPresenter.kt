@@ -208,23 +208,55 @@ class MessageComposerPresenter(
         val isSendGalleryMessagesEnabled by featureFlagService.isFeatureEnabledFlow(FeatureFlags.SendGalleryMessages)
             .collectAsState(initial = false)
 
+        val textEditorState by rememberUpdatedState(
+            if (showTextFormatting) {
+                TextEditorState.Rich(richTextEditorState, roomInfo.isEncrypted == true)
+            } else {
+                TextEditorState.Markdown(markdownTextEditorState, roomInfo.isEncrypted == true)
+            }
+        )
+
+        fun addPicked(uris: List<Uri>, mime: String? = null, asFile: Boolean = false) {
+            if (uris.isEmpty()) return
+            if (messageComposerContext.composerMode.isEditing) {
+                if (uris.size == 1) localCoroutineScope.handlePickedMedia(uris.first(), mime, asFile)
+                else localCoroutineScope.handlePickedMediaList(uris, asFile)
+                return
+            }
+            if (!captureDraft.busy.compareAndSet(false, true)) return
+            val lead = textEditorState.messageMarkdown(permalinkBuilder)
+            sessionCoroutineScope.launch {
+                try {
+                    val attachments = uris.map { Attachment.Media(createLocalMedia(it, mime), sendAsFile = asFile) }
+                    captureDraft.appendFiles(lead, attachments)
+                    if (lead.isNotEmpty() && textEditorState.messageMarkdown(permalinkBuilder) == lead) textEditorState.reset()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_draft))
+                } finally {
+                    captureDraft.busy.value = false
+                }
+            }
+        }
+
         val galleryMediaPicker = mediaPickerProvider.registerGalleryPicker { uri, mimeType ->
-            localCoroutineScope.handlePickedMedia(uri, mimeType)
+            addPicked(listOfNotNull(uri), mimeType)
         }
         val galleryMultiMediaPicker = mediaPickerProvider.registerGalleryMultiPicker { uris ->
-            localCoroutineScope.handlePickedMediaList(uris)
+            addPicked(uris)
         }
         val filesPicker = mediaPickerProvider.registerFileMultiPicker(AnyMimeTypes) { uris ->
-            localCoroutineScope.handlePickedMediaList(uris, sendAsFile = true)
+            addPicked(uris, asFile = true)
         }
         val fileSinglePicker = mediaPickerProvider.registerFilePicker(AnyMimeTypes) { uri, mimeType ->
-            localCoroutineScope.handlePickedMedia(uri, mimeType ?: MimeTypes.OctetStream, sendAsFile = true)
+            addPicked(listOfNotNull(uri), mimeType, asFile = true)
         }
         val cameraPhotoPicker = mediaPickerProvider.registerCameraPhotoPicker { uri ->
-            localCoroutineScope.handlePickedMedia(uri, MimeTypes.Jpeg)
+            addPicked(listOfNotNull(uri), MimeTypes.Jpeg)
         }
         val cameraVideoPicker = mediaPickerProvider.registerCameraVideoPicker { uri ->
-            localCoroutineScope.handlePickedMedia(uri, MimeTypes.Mp4)
+            addPicked(listOfNotNull(uri), MimeTypes.Mp4)
         }
         val isFullScreen = rememberSaveable {
             mutableStateOf(false)
@@ -260,33 +292,6 @@ class MessageComposerPresenter(
             }
         }
 
-        val textEditorState by rememberUpdatedState(
-            if (showTextFormatting) {
-                TextEditorState.Rich(richTextEditorState, roomInfo.isEncrypted == true)
-            } else {
-                TextEditorState.Markdown(markdownTextEditorState, roomInfo.isEncrypted == true)
-            }
-        )
-
-        val draftFilesPicker = captureDraft.let { draft ->
-            mediaPickerProvider.registerFileMultiPicker(AnyMimeTypes) { uris ->
-                if (uris.isNotEmpty() && draft.busy.compareAndSet(false, true)) {
-                    val text = textEditorState.messageMarkdown(permalinkBuilder)
-                    sessionCoroutineScope.launch {
-                        try {
-                            draft.appendFiles(text, uris)
-                            if (text.isNotEmpty() && textEditorState.messageMarkdown(permalinkBuilder) == text) textEditorState.reset()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_draft))
-                        } finally {
-                            draft.busy.value = false
-                        }
-                    }
-                }
-            }
-        }
         val slashCommandAction = remember { mutableStateOf<AsyncAction<Unit>>(AsyncAction.Uninitialized) }
 
         LaunchedEffect(Unit) {
@@ -348,8 +353,9 @@ class MessageComposerPresenter(
                 is MessageComposerEvent.SendMessage -> {
                     val draft = captureDraft
                     if (draft.busy.value || draft.uncertainParts.value.isNotEmpty()) return
-                    if (draft.parts.value.isNotEmpty()) {
+                    if (draft.parts.value.isNotEmpty() && !messageComposerContext.composerMode.isEditing) {
                         if (!draft.busy.compareAndSet(false, true)) return
+                        val reply = (messageComposerContext.composerMode as? MessageComposerMode.Reply)?.eventId
                         val tail = textEditorState.messageMarkdown(permalinkBuilder)
                         sessionCoroutineScope.launch {
                             try {
@@ -357,14 +363,20 @@ class MessageComposerPresenter(
                                     draft.appendText(tail)
                                     if (textEditorState.messageMarkdown(permalinkBuilder) == tail) textEditorState.reset()
                                 }
-                                val route = if (draft.parts.value.size > 1) {
+                                val route = if (draft.parts.value.size > 1 && draft.parts.value.any { it.mime != null }) {
                                     orderedInputSupport.forRoom(room.sessionId, room.roomId)
                                 } else OrderedInputSupport.Route.OrdinaryChat
                                 if (route == OrderedInputSupport.Route.Unavailable) {
                                     snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_gateway))
                                 } else {
-                                    draft.deliver(route, mediaSender, mediaOptimizationConfigProvider) { text ->
-                                        timelineController.invokeOnCurrentTimeline { sendMessage(text, null, emptyList()).getOrThrow() }
+                                    draft.deliver(route, mediaSender, mediaOptimizationConfigProvider, reply) { text ->
+                                        timelineController.invokeOnCurrentTimeline {
+                                            if (reply == null) sendMessage(text, null, emptyList()).getOrThrow()
+                                            else replyMessage(reply, text, null, emptyList()).getOrThrow()
+                                        }
+                                    }
+                                    if (reply != null && (messageComposerContext.composerMode as? MessageComposerMode.Reply)?.eventId == reply) {
+                                        messageComposerContext.composerMode = MessageComposerMode.Normal
                                     }
                                 }
                             } catch (e: CancellationException) {
@@ -404,9 +416,20 @@ class MessageComposerPresenter(
                 MessageComposerEvent.AddAttachment -> localCoroutineScope.launch {
                     showAttachmentSourcePicker = true
                 }
-                MessageComposerEvent.AddFilesToDraft -> {
-                    showAttachmentSourcePicker = false
-                    draftFilesPicker.launch()
+                is MessageComposerEvent.OpenDraftMedia -> localCoroutineScope.launch {
+                    val part = captureDraft.parts.value.firstOrNull { it.id == event.id && it.mime != null } ?: return@launch
+                    if (captureDraft.busy.value) return@launch
+                    val media = createLocalMedia(captureDraft.uri(part), part.mime)
+                    val info = media.info.copy(filename = part.displayName ?: media.info.filename, caption = part.caption)
+                    val attachment = Attachment.Media(
+                        localMedia = media.copy(info = info),
+                        sendAsFile = part.sendAsFile,
+                        draftPartId = part.id,
+                        draftThread = threadRoot?.value,
+                        compressImages = part.compressImages,
+                        videoPreset = part.videoPreset?.let(io.element.android.libraries.preferences.api.store.VideoCompressionPreset::valueOf),
+                    )
+                    navigator.navigateToPreviewAttachments(persistentListOf(attachment), null)
                 }
                 MessageComposerEvent.DismissAttachmentMenu -> showAttachmentSourcePicker = false
                 MessageComposerEvent.PickAttachmentSource.FromGallery -> localCoroutineScope.launch {

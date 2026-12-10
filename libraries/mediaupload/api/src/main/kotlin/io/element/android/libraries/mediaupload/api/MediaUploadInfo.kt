@@ -17,12 +17,13 @@ import java.io.File
 
 sealed interface MediaUploadInfo {
     val file: File
+    val caption: String?
 
-    data class Image(override val file: File, val imageInfo: ImageInfo, val thumbnailFile: File?) : MediaUploadInfo
-    data class Video(override val file: File, val videoInfo: VideoInfo, val thumbnailFile: File?) : MediaUploadInfo
-    data class Audio(override val file: File, val audioInfo: AudioInfo) : MediaUploadInfo
-    data class VoiceMessage(override val file: File, val audioInfo: AudioInfo, val waveform: List<Float>) : MediaUploadInfo
-    data class AnyFile(override val file: File, val fileInfo: FileInfo) : MediaUploadInfo
+    data class Image(override val file: File, val imageInfo: ImageInfo, val thumbnailFile: File?, override val caption: String? = null) : MediaUploadInfo
+    data class Video(override val file: File, val videoInfo: VideoInfo, val thumbnailFile: File?, override val caption: String? = null) : MediaUploadInfo
+    data class Audio(override val file: File, val audioInfo: AudioInfo, override val caption: String? = null) : MediaUploadInfo
+    data class VoiceMessage(override val file: File, val audioInfo: AudioInfo, val waveform: List<Float>, override val caption: String? = null) : MediaUploadInfo
+    data class AnyFile(override val file: File, val fileInfo: FileInfo, override val caption: String? = null) : MediaUploadInfo
 }
 
 fun MediaUploadInfo.allFiles(): List<File> {
@@ -37,25 +38,30 @@ fun MediaUploadInfo.toGalleryItemInfo(): GalleryItemInfo {
     return when (this) {
         is MediaUploadInfo.Image -> GalleryItemInfo.Image(
             file = file,
+            caption = caption,
             imageInfo = imageInfo,
             thumbnailFile = thumbnailFile,
         )
         is MediaUploadInfo.Video -> GalleryItemInfo.Video(
             file = file,
+            caption = caption,
             videoInfo = videoInfo,
             thumbnailFile = thumbnailFile,
         )
         is MediaUploadInfo.Audio -> GalleryItemInfo.Audio(
             file = file,
+            caption = caption,
             audioInfo = audioInfo,
         )
         is MediaUploadInfo.VoiceMessage -> GalleryItemInfo.Audio(
             file = file,
+            caption = caption,
             audioInfo = audioInfo,
             isVoiceMessage = true,
         )
         is MediaUploadInfo.AnyFile -> GalleryItemInfo.MediaFile(
             file = file,
+            caption = caption,
             fileInfo = fileInfo,
         )
     }
