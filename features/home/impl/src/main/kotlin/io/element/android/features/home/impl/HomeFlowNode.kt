@@ -224,8 +224,8 @@ class HomeFlowNode(
             HomeView(
                 homeState = state,
                 attentionBanner = { AssistantInboxShortcut(matrixClient) },
-                assistantContent = { list, connect, dismiss ->
-                    assistantHome.Render(matrixClient, list, connect, dismiss) { room -> navigateToRoom(room, null) }
+                assistantContent = { list ->
+                    assistantHome.Render(matrixClient, list) { room -> navigateToRoom(room, null) }
                 },
                 onRoomClick = ::navigateToRoom,
                 onSettingsClick = callback::navigateToSettings,

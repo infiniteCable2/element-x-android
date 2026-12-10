@@ -58,7 +58,7 @@
     <string name="screen_assistant_voice_disable_audio">Sprachausgabe des Assistenten stummschalten</string>
     <string name="screen_assistant_voice_enable_audio">Sprachausgabe des Assistenten einschalten</string>
     <string name="screen_assistant_voice_audio_unavailable">Die Sprachausgabe lässt sich derzeit nicht umschalten</string>
-    <string name="screen_network_settings_title">Ger�te im Netzwerk</string>
+    <string name="screen_network_settings_title">Geräte im Netzwerk</string>
     <string name="screen_network_settings_node">Netzwerk-Node</string>
     <string name="screen_network_settings_switch">Netzwerk-Node aktivieren</string>
     <string name="screen_network_settings_switch_description">Verbindet die gekoppelte Node, solange Element geöffnet ist. Bei Anfragen im Hintergrund weckt ein Push die Node.</string>
@@ -152,7 +152,7 @@
     <string name="screen_assistant_settings_clear">Chat-Auswahl entfernen</string>
     <string name="screen_assistant_settings_system">Element als Standardassistent auswählen</string>
     <string name="screen_assistant_settings_direct_voice">Sprachgespräch direkt starten</string>
-    <string name="screen_assistant_settings_tools_require_chat">Kopple dieses Telefon, um Apps und Ger�te freizugeben.</string>
+    <string name="screen_assistant_settings_tools_require_chat">Kopple dieses Telefon, um Apps und Geräte freizugeben.</string>
     <string name="screen_assistant_settings_maps_status">Google-Maps-Navigationsstatus freigeben</string>
     <string name="screen_assistant_settings_maps_status_android">Android-Benachrichtigungszugriff öffnen</string>
     <string name="screen_assistant_settings_maps_status_android_on">Der Benachrichtigungszugriff für Element ist erlaubt.</string>
@@ -320,4 +320,5 @@
     <string name="assistant_pair_phone">Telefon koppeln</string>
     <string name="assistant_phone_enabled">Zugriff auf dieses Telefon erlauben</string>
     <string name="assistant_apps_devices">Apps und Gerätefunktionen</string>
+    <string name="assistant_locked_pair_hint">Kopple dieses Telefon unter „Telefon und Netzwerk“, um Gespräche am Sperrbildschirm zu starten.</string>
 </resources>

@@ -64,7 +64,7 @@ class AssistantHomeScreen(
     private val preferences: AppPreferencesStore,
 ) : AssistantHomeContent {
     @Composable
-    override fun Render(client: MatrixClient, list: LazyListState, connect: Boolean, dismiss: () -> Unit, openChat: (RoomId) -> Unit) {
+    override fun Render(client: MatrixClient, list: LazyListState, openChat: (RoomId) -> Unit) {
         val account = client.sessionId
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -108,7 +108,7 @@ class AssistantHomeScreen(
 
         var picking by rememberSaveable(account.value) { mutableStateOf<AssistantSelection?>(null) }
         var purpose by rememberSaveable(account.value) { mutableStateOf(AssistantSelection.Primary) }
-        var selected by remember(account) { mutableStateOf<io.element.android.libraries.matrix.api.roomlist.RoomSummary?>(null) }
+        
 
         fun choose(room: RoomId, replacement: Pair<ConfirmedAgent, Set<ConfirmedAgent>>? = null) {
             if (pending) return
@@ -188,33 +188,17 @@ class AssistantHomeScreen(
                 dismissButton = { TextButton(text = stringResource(CommonStrings.action_cancel), onClick = { conflict = null }) },
             )
         }
-        if (picking != null || connect) {
-            val mode = picking ?: AssistantSelection.Additional
-            val close = { picking = null; dismiss() }
+        picking?.let { mode ->
             AssistantRoomPicker(
-                if (mode == AssistantSelection.Primary) R.string.assistant_primary_setup else R.string.assistant_add_chat,
-                candidates,
-                null,
-                close,
-            ) { room ->
-                purpose = mode
-                selected = room
-                close()
-            }
-        }
-        selected?.let { room ->
-            AlertDialog(
-                onDismissRequest = { selected = null },
-                title = { Text(stringResource(if (purpose == AssistantSelection.Primary) R.string.assistant_primary_setup else R.string.assistant_add_chat)) },
-                text = { Text(stringResource(
-                    if (primary != null && purpose == AssistantSelection.Primary) R.string.assistant_replace_permissions else R.string.assistant_confirm_room,
-                    room.settingsName(),
-                )) },
-                confirmButton = { TextButton(text = stringResource(R.string.assistant_check_apply), onClick = {
-                    selected = null
+                pickerTitle = if (mode == AssistantSelection.Primary) R.string.assistant_primary_setup else R.string.assistant_add_chat,
+                rooms = candidates,
+                replacingMain = mode == AssistantSelection.Primary && primary != null,
+                onDismiss = { picking = null },
+                onSelect = { room ->
+                    purpose = mode
+                    picking = null
                     choose(room.roomId)
-                }) },
-                dismissButton = { TextButton(text = stringResource(CommonStrings.action_cancel), onClick = { selected = null }) },
+                },
             )
         }
     }
@@ -252,8 +236,8 @@ internal fun AssistantHomeList(
             item {
                 Box {
                     ListItem(
-                        leadingContent = primary?.let { ListItemContent.Custom {
-                            Avatar(AvatarData(it.agent.chat.roomId.value, it.name, it.avatarUrl, AvatarSize.RoomSelectRoomListItem), AvatarType.User)
+                        leadingContent = primary?.let { row -> ListItemContent.Custom {
+                            Avatar(AvatarData(row.agent.chat.roomId.value, row.name, row.avatarUrl, AvatarSize.RoomSelectRoomListItem), AvatarType.User)
                         } },
                         supportingContent = { Text(stringResource(R.string.assistant_primary)) },
                         trailingContent = ListItemContent.Custom {

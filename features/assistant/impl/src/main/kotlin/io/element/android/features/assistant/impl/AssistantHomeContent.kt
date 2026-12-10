@@ -8,5 +8,5 @@ import io.element.android.libraries.matrix.api.core.RoomId
 
 fun interface AssistantHomeContent {
     @Composable
-    fun Render(client: MatrixClient, list: LazyListState, connect: Boolean, dismiss: () -> Unit, openChat: (RoomId) -> Unit)
+    fun Render(client: MatrixClient, list: LazyListState, openChat: (RoomId) -> Unit)
 }

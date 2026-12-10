@@ -200,6 +200,10 @@ class AssistantSettingsActivity : ComponentActivity() {
         val nav by remember(sessionId) { app.assistantDirectory().navigation(sessionId) }.collectAsState(initial = null)
         val main = nav?.main
         val selectedAssistant = main?.let { primary -> voiceSelection?.takeIf { it.hasSameConfirmedAssistantAs(primary) } ?: primary }
+        val binding by remember(main) {
+            main?.let { app.assistantNodeCoordinator().observeSavedBinding(it.sessionId, it.roomId) } ?: kotlinx.coroutines.flow.flowOf(null)
+        }.collectAsState(initial = null)
+        val paired = binding?.matchesMain(main) == true
         val selectedNode by remember { prefs.getAssistantChatFlow() }.collectAsState(initial = null)
         val wakeWordEnabled by remember { prefs.getAssistantWakeWordEnabledFlow() }.collectAsState(initial = false)
         val wakeStatus by AssistantWakeWord.status.collectAsState()
@@ -316,7 +320,8 @@ class AssistantSettingsActivity : ComponentActivity() {
                             if (chat != null && chat.sessionId == sessionId && canUseVoice && chat.voiceEnabled && wakeWordEnabled) {
                                 PreferenceSwitch(
                                     title = stringResource(R.string.screen_assistant_wake_word_lock_screen),
-                                    subtitle = stringResource(R.string.screen_assistant_wake_word_lock_screen_description),
+                                    subtitle = stringResource(if (paired) R.string.screen_assistant_wake_word_lock_screen_description else R.string.assistant_locked_pair_hint),
+                                    enabled = chat.wakeWordWhileLocked || paired,
                                     isChecked = chat.wakeWordWhileLocked,
                                     onCheckedChange = { scope.launch { prefs.setAndroidAssistantWakeWhileLocked(chat, it) } },
                                 )
@@ -652,50 +657,35 @@ private fun NodeTargetConfirmation(room: String, dismiss: () -> Unit, apply: () 
 internal fun AssistantRoomPicker(
     @StringRes pickerTitle: Int,
     rooms: List<RoomSummary>,
-    selectedRoom: AssistantSettingsRoom?,
+    replacingMain: Boolean,
     onDismiss: () -> Unit,
     onSelect: (RoomSummary) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val filtered = remember(rooms, query) { rooms.filter { it.settingsName().contains(query.trim(), ignoreCase = true) } }
-    val missing = selectedRoom?.takeIf { room ->
-        rooms.none { it.roomId == room.roomId } && room.label.contains(query.trim(), ignoreCase = true)
-    }
-    AlertDialog(
+    val choice = filtered.firstOrNull { it.roomId.value == selectedId }
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(stringResource(pickerTitle))
-        },
-        text = {
-            Column {
-                TextField(value = query, onValueChange = { query = it }, label = stringResource(CommonStrings.action_search), singleLine = true)
-                if (filtered.isEmpty() && missing == null) Text(stringResource(R.string.screen_assistant_settings_no_matches))
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    if (missing != null) {
-                        item(key = missing.roomId.value) {
-                            ListItem(
-                                modifier = Modifier.semantics { selected = true },
-                                supportingContent = { Text(stringResource(R.string.screen_assistant_settings_selected_chat_missing)) },
-                                trailingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Check())),
-                                enabled = false,
-                            ) { Text(missing.label) }
-                        }
-                    }
-                    items(items = filtered, key = { it.roomId.value }) { room ->
-                        val isSelected = room.roomId == selectedRoom?.roomId
-                        ListItem(
-                            modifier = Modifier.semantics { selected = isSelected },
-                            trailingContent = if (isSelected) ListItemContent.Icon(IconSource.Vector(CompoundIcons.Check())) else null,
-                            onClick = { onSelect(room) },
-                        ) {
-                            Text(room.settingsName())
-                        }
-                    }
-                }
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        PreferencePage(stringResource(pickerTitle), onBackClick = onDismiss) {
+            TextField(value = query, onValueChange = { query = it }, label = stringResource(CommonStrings.action_search), singleLine = true)
+            if (filtered.isEmpty()) Text(stringResource(R.string.screen_assistant_settings_no_matches))
+            filtered.forEach { room ->
+                val isSelected = room == choice
+                ListItem(
+                    modifier = Modifier.semantics { selected = isSelected },
+                    trailingContent = if (isSelected) ListItemContent.Icon(IconSource.Vector(CompoundIcons.Check())) else null,
+                    onClick = { selectedId = room.roomId.value },
+                ) { Text(room.settingsName()) }
             }
-        },
-        confirmButton = { TextButton(text = stringResource(CommonStrings.action_cancel), onClick = onDismiss) },
-    )
+            if (choice != null) {
+                Text(stringResource(if (replacingMain) R.string.assistant_replace_permissions else R.string.assistant_confirm_room, choice.settingsName()))
+            }
+            Button(text = stringResource(R.string.assistant_check_apply), enabled = choice != null, onClick = { choice?.let(onSelect) })
+        }
+    }
 }
 
 @PreviewsDayNight

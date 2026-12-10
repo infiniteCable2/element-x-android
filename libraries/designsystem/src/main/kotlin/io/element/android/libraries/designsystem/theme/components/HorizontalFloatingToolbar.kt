@@ -113,6 +113,7 @@ fun HorizontalFloatingToolbarItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     counter: Int? = null,
+    selectedContentColor: Color? = null,
     forceRenderingTooltip: Boolean = false,
 ) {
     TooltipBox(
@@ -129,7 +130,7 @@ fun HorizontalFloatingToolbarItem(
         val colors = if (isSelected) {
             IconButtonDefaults.filledIconButtonColors().copy(
                 containerColor = ElementTheme.colors.bgCanvasDefault,
-                contentColor = ElementTheme.colors.iconPrimary,
+                contentColor = selectedContentColor ?: ElementTheme.colors.iconPrimary,
             )
         } else {
             IconButtonDefaults.filledIconButtonColors().copy(

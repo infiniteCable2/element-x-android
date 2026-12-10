@@ -54,7 +54,12 @@ class AssistantNodeLifecycleTest {
             }
         }
         val clock = mockk<AssistantNodeClock> { every { elapsedRealtimeMs() } returns 100L }
-        val lifecycle = AssistantNodeLifecycle(backgroundScope, preferences, foreground, lock, nodes, clock)
+        val main = chat.copy(confirmedAssistantUserId = binding.peerUserId, confirmedAssistantDeviceId = binding.peerDeviceId)
+        val state = MutableStateFlow(io.element.android.libraries.preferences.api.store.AssistantNavigationState(main = main))
+        val navigation = mockk<io.element.android.libraries.preferences.api.store.AssistantNavigation> {
+            every { navigation(chat.sessionId) } returns state
+        }
+        val lifecycle = AssistantNodeLifecycle(backgroundScope, preferences, foreground, lock, nodes, clock, navigation)
         lifecycle.startObserving()
         runCurrent()
         assertThat(starts).isEqualTo(0)

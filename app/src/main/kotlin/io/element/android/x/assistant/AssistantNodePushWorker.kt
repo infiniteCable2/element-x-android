@@ -72,6 +72,7 @@ class DefaultAssistantNodePushHandler(
 
 @Inject
 class AssistantNodePushTarget(
+    private val navigation: io.element.android.libraries.preferences.api.store.AssistantNavigation,
     private val preferences: AppPreferencesStore,
     private val nodes: AssistantNodeCoordinator,
     private val clock: SystemClock,
@@ -89,7 +90,8 @@ class AssistantNodePushTarget(
         val chat = preferences.getAssistantChatFlow().first() ?: return null
         if (!chat.networkNodeEnabled || chat.sessionId != sessionId || chat.roomId != roomId) return null
         if (sessionStore.getSession(sessionId.value)?.deviceId != targetDeviceId) return null
-        return nodes.observeSavedBinding(sessionId, roomId).first()?.takeIf { it.peerUserId == sender }
+        val main = navigation.navigation(sessionId).first().main
+        return nodes.observeSavedBinding(sessionId, roomId).first()?.takeIf { it.peerUserId == sender && it.matchesMain(main) }
     }
 }
 

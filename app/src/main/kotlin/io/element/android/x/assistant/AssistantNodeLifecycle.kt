@@ -12,6 +12,8 @@ import io.element.android.features.androidtoolbox.api.OpenClawNodeBinding
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.libraries.di.annotations.AppCoroutineScope
+import io.element.android.libraries.preferences.api.store.AssistantNavigation
+import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.services.appnavstate.api.AppForegroundStateService
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,7 @@ class AssistantNodeLifecycle(
     private val lockScreen: LockScreenService,
     private val nodes: AssistantNodeCoordinator,
     private val clock: AssistantNodeClock,
+    navigation: AssistantNavigation,
 ) {
     private val wakes = MutableStateFlow(emptyMap<UUID, Wake>())
 
@@ -50,7 +53,10 @@ class AssistantNodeLifecycle(
         .map { chat -> chat?.takeIf { it.networkNodeEnabled }?.let { it.sessionId to it.roomId } }
         .distinctUntilChanged()
         .flatMapLatest { target ->
-            if (target == null) flowOf(null) else nodes.observeSavedBinding(target.first, target.second)
+            if (target == null) flowOf(null) else combine(
+                nodes.observeSavedBinding(target.first, target.second),
+                navigation.navigation(target.first),
+            ) { binding, state -> binding?.takeIf { it.matchesMain(state.main) } }
         }
 
     fun startObserving() {
@@ -93,3 +99,7 @@ class AssistantNodeLifecycle(
     internal data class Wake(val binding: OpenClawNodeBinding, val eventId: String, val expiresAtMs: Long)
     internal data class Availability(val binding: OpenClawNodeBinding, val foreground: Boolean, val wakes: List<Wake>)
 }
+
+internal fun OpenClawNodeBinding.matchesMain(chat: AssistantChat?): Boolean =
+    chat != null && sessionId == chat.sessionId.value && roomId == chat.roomId.value &&
+        peerUserId == chat.confirmedAssistantUserId && peerDeviceId == chat.confirmedAssistantDeviceId

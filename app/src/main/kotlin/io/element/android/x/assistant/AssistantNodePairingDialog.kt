@@ -147,5 +147,5 @@ private class PairingPreviewStates : PreviewParameterProvider<AssistantNodePairi
 @PreviewsDayNight
 @Composable
 private fun PairingPreview(@PreviewParameter(PairingPreviewStates::class) state: AssistantNodePairingState) = ElementPreview {
-    PairingContent(state, knownDevice = chat.confirmedAssistantDeviceId, onSubmit = { _, _ -> }, onDismiss = {})
+    PairingContent(state, onSubmit = { _, _ -> }, onDismiss = {})
 }

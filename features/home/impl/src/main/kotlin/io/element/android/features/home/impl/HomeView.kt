@@ -99,7 +99,7 @@ fun HomeView(
     acceptDeclineInviteView: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     attentionBanner: @Composable () -> Unit = {},
-    assistantContent: @Composable (LazyListState, Boolean, () -> Unit) -> Unit = { _, _, _ -> },
+    assistantContent: @Composable (LazyListState) -> Unit = {},
     leaveRoomView: @Composable () -> Unit,
 ) {
     val state: RoomListState = homeState.roomListState
@@ -176,7 +176,7 @@ fun HomeView(
 private fun HomeScaffold(
     state: HomeState,
     attentionBanner: @Composable () -> Unit,
-    assistantContent: @Composable (LazyListState, Boolean, () -> Unit) -> Unit,
+    assistantContent: @Composable (LazyListState) -> Unit,
     onSetUpRecoveryClick: () -> Unit,
     onConfirmRecoveryKeyClick: () -> Unit,
     onRoomClick: (RoomId) -> Unit,
@@ -210,7 +210,6 @@ private fun HomeScaffold(
     val roomsLazyListState = rememberLazyListState()
     val spacesLazyListState = rememberLazyListState()
     val assistantsListState = rememberLazyListState()
-    var connectAssistant by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier,
@@ -276,7 +275,7 @@ private fun HomeScaffold(
                         state.eventSink(HomeEvent.SelectHomeNavigationBarItem(item))
                     }
                 },
-                floatingActionButton = {
+                floatingActionButton = if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants) null else {
                     when (state.currentHomeNavigationBarItem) {
                         HomeNavigationBarItem.Assistants -> Unit
                         HomeNavigationBarItem.Chats -> {
@@ -333,7 +332,7 @@ private fun HomeScaffold(
                         SpaceFiltersView(roomListState.spaceFiltersState)
                     }
                     HomeNavigationBarItem.Assistants -> Box(Modifier.padding(outerPadding)) {
-                        assistantContent(assistantsListState, connectAssistant) { connectAssistant = false }
+                        assistantContent(assistantsListState)
                     }
                     HomeNavigationBarItem.Spaces -> {
                         HomeSpacesView(
@@ -395,6 +394,7 @@ private fun HomeBottomBar(
             val isSelected = currentHomeNavigationBarItem == item
             HorizontalFloatingToolbarItem(
                 icon = item.icon(isSelected),
+                selectedContentColor = ElementTheme.colors.iconAccentPrimary.takeIf { item == HomeNavigationBarItem.Assistants },
                 tooltipLabel = stringResource(item.labelRes),
                 isSelected = isSelected,
                 onClick = { onItemClick(item) },
