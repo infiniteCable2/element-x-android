@@ -139,7 +139,8 @@ private suspend fun Context.showDotWindow(
                     onTap = { dispatch(options.overlay.tap) },
                     onHold = { dispatch(options.overlay.hold) },
                     holdLabel = stringResource(options.overlay.hold.label()),
-                    onDrag = { controller.dotPosition.move(it, travel) },
+                    onDragStart = controller.dotPosition::beginDrag,
+                    onDrag = { controller.dotPosition.drag(it, travel) },
                 )
             }
         }

@@ -51,11 +51,15 @@ class AssistantOverlayPanelsTest {
         val position = AssistantDotPosition()
         val travel = IntOffset(200, 500)
         assertThat(position.offset(travel)).isEqualTo(IntOffset(200, 430))
-        position.move(Offset(-70f, -20f), travel)
+        position.beginDrag()
+        position.drag(Offset(-70f, -20f), travel)
         assertThat(position.offset(travel)).isEqualTo(IntOffset(130, 410))
-        position.move(Offset(-200f, -1000f), travel)
+        position.drag(Offset(-300f, -1000f), travel)
         assertThat(position.offset(travel)).isEqualTo(IntOffset.Zero)
-        position.move(Offset(300f, 250f), travel)
+        position.drag(Offset(-250f, -490f), travel)
+        assertThat(position.offset(travel)).isEqualTo(IntOffset.Zero)
+        position.beginDrag()
+        position.drag(Offset(300f, 250f), travel)
         assertThat(position.offset(IntOffset(300, 300))).isEqualTo(IntOffset(300, 150))
     }
 }

@@ -240,6 +240,29 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
     }
 
     @Test
+    fun `network master migrates prior grants and preserves saved choices while paused`() = runTest {
+        val store = createStore()
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val other = chat.copy(roomId = RoomId("!second:example.org"))
+        store.setAssistantChatEnabled(chat, true)
+        suspend fun current() = requireNotNull(store.getAssistantChatFlow().first())
+        assertThat(current().networkAccessAllowed).isFalse()
+        store.setAssistantToolEnabled(chat, "network", true)
+        assertThat(current().networkAccessAllowed).isTrue()
+        val point = "1".repeat(64)
+        store.setAssistantWifiAccessPoint(chat, point, "Home")
+        store.setAssistantNetworkAccessEnabled(chat, false)
+        store.setAssistantNetworkAccessEnabled(other, true)
+        assertThat(current().networkAccessAllowed).isFalse()
+        assertThat(current().toolCapabilities).contains("network")
+        assertThat(current().approvedWifiAccessPoints).containsEntry(point, "Home")
+        store.setAssistantNetworkAccessEnabled(chat, true)
+        assertThat(current().networkAccessAllowed).isTrue()
+        store.setAssistantChatEnabled(other, true)
+        assertThat(current().networkAccessAllowed).isFalse()
+    }
+
+    @Test
     fun `band observations preserve existing approvals and cannot approve or restore an access point`() = runTest {
         val store = createStore()
         val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))

@@ -103,9 +103,12 @@
     <string name="screen_network_settings_duplicate_device">Diese Wallbox ist bereits freigegeben.</string>
     <string name="screen_network_settings_add_charger">Wallbox hinzufügen</string>
     <string name="screen_network_settings_no_device">Seriennummer der Wallbox hinterlegen</string>
+    <string name="network_access_approved">Freigegeben</string>
+    <string name="network_access_empty">Noch keine Zugangspunkte freigegeben</string>
+    <string name="network_access_remove">%1$s entfernen</string>
     <string name="network_access_switch">Netzwerkfunktionen erlauben</string>
-    <string name="network_access_description">Dein Assistent darf freigegebene Geräte an zugelassenen WLAN-Zugangspunkten verwenden.</string>
-    <string name="network_access_saved">Gespeichert: %1$d</string>
+    <string name="network_access_description">Zugriff auf freigegebene Geräte im WLAN</string>
+    <string name="network_access_saved">%1$d gespeichert</string>
     <string name="network_access_paused">Netzwerkfunktionen pausiert</string>
     <string name="screen_network_settings_known_wifi">Freigegebene Zugangspunkte</string>
     <string name="screen_network_settings_wifi_help">Netzwerk-Plugins nutzen nur freigegebene Zugangspunkte. Gib im Mesh jeden gewünschten Zugangspunkt einzeln frei.</string>

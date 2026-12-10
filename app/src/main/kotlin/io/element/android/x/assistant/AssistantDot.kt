@@ -88,9 +88,15 @@ internal class AssistantDotPosition {
 
     val isBottom get() = vertical >= 0.5f
 
-    fun move(delta: Offset, travel: IntOffset) {
-        if (travel.x > 0) horizontal = (horizontal + delta.x / travel.x).coerceIn(0f, 1f)
-        if (travel.y > 0) vertical = (vertical + delta.y / travel.y).coerceIn(0f, 1f)
+    private var dragOrigin = Offset.Zero
+
+    fun beginDrag() {
+        dragOrigin = Offset(horizontal, vertical)
+    }
+
+    fun drag(displacement: Offset, travel: IntOffset) {
+        if (travel.x > 0) horizontal = (dragOrigin.x + displacement.x / travel.x).coerceIn(0f, 1f)
+        if (travel.y > 0) vertical = (dragOrigin.y + displacement.y / travel.y).coerceIn(0f, 1f)
     }
 
     fun offset(travel: IntOffset) = IntOffset(
@@ -105,14 +111,12 @@ internal data class AssistantTouchablePanel(val bounds: Rect, val cornerRadiusPx
 
 private class DotTouchGesture {
     private var start = Offset.Zero
-    private var previous = Offset.Zero
     var dragging = false
         private set
     var cancelled = false
 
     fun start(point: Offset) {
         start = point
-        previous = point
         dragging = false
         cancelled = false
     }
@@ -120,8 +124,7 @@ private class DotTouchGesture {
     fun update(point: Offset, slop: Float, move: (Offset) -> Unit) {
         if (!dragging && (point - start).getDistance() <= slop) return
         dragging = true
-        move(point - previous)
-        previous = point
+        move(point - start)
     }
 }
 
@@ -148,6 +151,7 @@ internal fun AssistantDot(
     onTap: () -> Unit,
     onDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
+    onDragStart: () -> Unit = {},
     signal: AssistantVoiceSignal? = null,
     repeatSpeech: Boolean = false,
     onHold: (() -> Unit)? = null,
@@ -175,7 +179,10 @@ internal fun AssistantDot(
             .pointerInteropFilter { event ->
                 val point = Offset(event.rawX, event.rawY)
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> gesture.start(point)
+                    MotionEvent.ACTION_DOWN -> {
+                        gesture.start(point)
+                        onDragStart()
+                    }
                     MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (!gesture.cancelled) {
                         gesture.update(point, config.touchSlop, move)
                         if (event.actionMasked == MotionEvent.ACTION_UP && !gesture.dragging) {
@@ -256,7 +263,8 @@ internal fun AssistantDotSession(
                 onTap = onToggleControls,
                 onHold = onOpenChat,
                 holdLabel = stringResource(R.string.assistant_dot_chat),
-                onDrag = { position.move(it, travel) },
+                onDragStart = position::beginDrag,
+                onDrag = { position.drag(it, travel) },
                 signal = signal,
                 repeatSpeech = compact && talkStatus == AssistantTalkStatus.RepeatSpeech,
                 modifier = dotModifier,

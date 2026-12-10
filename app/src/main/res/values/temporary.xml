@@ -108,8 +108,11 @@
     <string name="screen_network_settings_duplicate_device">This charger is already approved.</string>
     <string name="screen_network_settings_add_charger">Add charger</string>
     <string name="screen_network_settings_no_device">Add a charger serial number</string>
+    <string name="network_access_approved">Approved</string>
+    <string name="network_access_empty">No approved access points yet</string>
+    <string name="network_access_remove">Remove %1$s</string>
     <string name="network_access_switch">Allow network features</string>
-    <string name="network_access_description">Your assistant can use approved devices on allowed Wi-Fi access points.</string>
+    <string name="network_access_description">Access approved devices on Wi-Fi</string>
     <string name="network_access_saved">Saved: %1$d</string>
     <string name="network_access_paused">Network features paused</string>
     <string name="screen_network_settings_known_wifi">Approved Wi-Fi access points</string>

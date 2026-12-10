@@ -31,6 +31,9 @@ import io.element.android.libraries.designsystem.components.preferences.Preferen
 import io.element.android.libraries.designsystem.components.preferences.PreferenceSwitch
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.theme.components.Icon
+import io.element.android.libraries.designsystem.theme.components.IconButton
+import io.element.android.libraries.designsystem.theme.components.ListSectionHeader
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.Switch
@@ -144,16 +147,21 @@ internal fun AssistantNetworkSettings(
                 openAndroidLocationSettings = openAndroidLocationSettings,
             )
         } else if (page == NetworkSettingsPage.AccessPoints && supported && chat != null) {
-            ListItem(content = { Text(stringResource(R.string.screen_network_settings_wifi_help)) })
+            ListSectionHeader(title = stringResource(R.string.screen_network_settings_current_wifi), hasDivider = false)
+            ListItem(
+                content = { Text(currentPoint?.label ?: stringResource(R.string.screen_network_settings_waiting_for_wifi)) },
+                supportingContent = currentBand?.let { { Text(wifiBandLabel(it)) } },
+            )
             TextButton(
-                text = if (currentPoint == null) stringResource(R.string.screen_network_settings_add_wifi)
-                else stringResource(R.string.screen_network_settings_add_named_wifi, currentPoint.label),
+                text = stringResource(R.string.screen_network_settings_add_wifi),
                 enabled = currentPoint != null && currentPoint.key !in approved,
                 onClick = {
                     val point = wifi.current()?.accessPoint
                     if (point != null && point == currentPoint) scope.launch { prefs.setAssistantWifiAccessPoint(chat, point.key, point.label) }
                 },
             )
+            ListSectionHeader(title = stringResource(R.string.network_access_approved), hasDivider = true)
+            if (approved.isEmpty()) ListItem(content = { Text(stringResource(R.string.network_access_empty)) })
             for ((key, label) in approved.entries.sortedWith(compareBy({ it.value }, { it.key }))) {
                 val isCurrent = key == currentPoint?.key
                 val liveBand = currentBand.takeIf { isCurrent }
@@ -171,16 +179,17 @@ internal fun AssistantNetworkSettings(
                         Text(detail)
                     },
                     trailingContent = ListItemContent.Custom({
-                        TextButton(text = stringResource(CommonStrings.action_remove), onClick = {
-                            scope.launch { prefs.setAssistantWifiAccessPoint(chat, key, null) }
-                        })
+                        IconButton(onClick = { scope.launch { prefs.setAssistantWifiAccessPoint(chat, key, null) } }) {
+                            Icon(CompoundIcons.Minus(), contentDescription = stringResource(R.string.network_access_remove, label))
+                        }
                     }),
                 )
             }
+            ListItem(content = { Text(stringResource(R.string.screen_network_settings_wifi_help)) })
         } else {
             PreferenceSwitch(
                 title = stringResource(R.string.network_access_switch),
-                subtitle = stringResource(R.string.network_access_description),
+                subtitle = stringResource(if (chat?.networkAccessAllowed == true) R.string.network_access_description else R.string.network_access_paused),
                 enabled = supported && chat != null,
                 isChecked = chat?.networkAccessAllowed == true,
                 onCheckedChange = { enabled ->
@@ -206,6 +215,7 @@ internal fun AssistantNetworkSettings(
             ListItem(
                 enabled = supported,
                 onClick = { page = NetworkSettingsPage.Permissions },
+                trailingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.ChevronRight())),
             ) { Text(stringResource(R.string.screen_network_settings_permissions)) }
         }
     }
@@ -301,10 +311,11 @@ private fun NetworkSettingsMenu(
         supportingContent = {
             Column {
                 Text(
-                    if (chargerCount == 0) stringResource(R.string.screen_network_settings_no_device)
+                    if (status == R.string.network_access_paused) stringResource(status)
+                    else if (chargerCount == 0) stringResource(R.string.screen_network_settings_no_device)
                     else stringResource(R.string.screen_network_settings_devices_configured, chargerCount),
                 )
-                if (pluginEnabled || status == R.string.screen_network_settings_unsupported) Text(stringResource(status))
+                if (status != R.string.network_access_paused && (pluginEnabled || status == R.string.screen_network_settings_unsupported)) Text(stringResource(status))
             }
         },
         trailingContent = ListItemContent.Custom({
