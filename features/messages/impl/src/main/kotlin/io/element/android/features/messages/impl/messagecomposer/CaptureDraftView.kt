@@ -8,6 +8,16 @@ import android.provider.MediaStore
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,10 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +49,7 @@ import io.element.android.libraries.ui.strings.CommonStrings
 @Composable
 internal fun CaptureDraftView(state: MessageComposerState) {
     if (state.captureParts.isEmpty() || state.mode.isEditing) return
-    Column(Modifier.padding(horizontal = 12.dp).heightIn(max = 164.dp).verticalScroll(rememberScrollState())) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text(text = stringResource(R.string.common_capture_draft) + " · " + state.captureParts.size, style = ElementTheme.typography.fontBodySmMedium)
         if (state.interruptedSend) {
             Text(stringResource(R.string.capture_check_delivery))
@@ -55,34 +62,38 @@ internal fun CaptureDraftView(state: MessageComposerState) {
                 }
             }
         }
-        state.captureParts.forEach { part ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(state.captureParts, key = { _, part -> part.id }) { index, part ->
                 val label = when {
                     part.text != null -> part.text
-                    part.displayName != null -> part.displayName
+                    part.isVideoNote -> stringResource(R.string.common_capture_video)
                     part.voice -> stringResource(R.string.common_capture_voice)
-                    part.mime?.startsWith("video/") != true -> part.mime.orEmpty()
-                    else -> stringResource(R.string.common_capture_video)
+                    else -> part.displayName ?: part.mime.orEmpty()
                 }
-                if (part.mime?.startsWith("video/") == true) {
-                    DraftVideoThumbnail(state.captureUri(part), onClick = {
-                        if (!state.captureBusy) state.eventSink(MessageComposerEvent.OpenDraftMedia(part.id))
-                    })
-                }
-                Text(
-                    text = buildString {
-                        append(label)
-                        if (part.durationMs > 0) append(" · ").append(android.text.format.DateUtils.formatElapsedTime(part.durationMs / 1000))
-                        if (!part.caption.isNullOrBlank()) append('\n').append(part.caption)
-                    },
-                    modifier = Modifier.weight(1f).clickable(enabled = part.mime != null && !state.captureBusy) {
+                val remove = stringResource(R.string.capture_remove_part, index + 1, label)
+                val canChange = !state.captureBusy && !state.interruptedSend
+                Box(Modifier.size(width = 116.dp, height = 88.dp).clip(RoundedCornerShape(8.dp))
+                    .background(ElementTheme.colors.bgSubtleSecondary)) {
+                    val open = Modifier.fillMaxSize().clickable(enabled = part.mime != null && canChange) {
                         state.eventSink(MessageComposerEvent.OpenDraftMedia(part.id))
-                    }.padding(vertical = 6.dp),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton(onClick = { state.eventSink(MessageComposerEvent.RemoveCapture(part.id)) }, enabled = !state.captureBusy) {
-                    Icon(imageVector = CompoundIcons.Close(), contentDescription = stringResource(CommonStrings.action_remove))
+                    }.semantics { contentDescription = label }
+                    DraftMediaTile(
+                        state.captureUri(part).takeIf { part.mime != null }, part.mime, label, open,
+                        waveform = part.waveform,
+                    )
+                    if (part.durationMs > 0) {
+                        Text(
+                            android.text.format.DateUtils.formatElapsedTime(part.durationMs / 1000),
+                            modifier = Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 4.dp),
+                            color = Color.White, style = ElementTheme.typography.fontBodySmMedium,
+                        )
+                    }
+                    IconButton(onClick = { state.eventSink(MessageComposerEvent.RemoveCapture(part.id)) }, enabled = canChange,
+                        modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
+                        Icon(imageVector = CompoundIcons.Close(), contentDescription = remove, tint = Color.White,
+                            modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.72f), CircleShape).padding(3.dp))
+                    }
                 }
             }
         }
@@ -91,21 +102,43 @@ internal fun CaptureDraftView(state: MessageComposerState) {
 
 @Suppress("DEPRECATION")
 @Composable
-private fun DraftVideoThumbnail(uri: Uri?, onClick: () -> Unit) {
-    val frame by produceState<Bitmap?>(null, uri) {
-        val path = uri?.path ?: return@produceState
-        value = withContext(Dispatchers.IO) {
-            ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+internal fun DraftMediaTile(
+    uri: Uri?,
+    mime: String?,
+    label: String,
+    modifier: Modifier = Modifier,
+    waveform: List<Float> = emptyList(),
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        when {
+            mime?.startsWith("image/") == true -> AsyncImage(
+                model = uri, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            )
+            mime?.startsWith("video/") == true -> {
+                val frame by produceState<Bitmap?>(null, uri) {
+                    val path = uri?.path ?: return@produceState
+                    value = withContext(Dispatchers.IO) {
+                        ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+                    }
+                }
+                frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                Icon(imageVector = CompoundIcons.PlaySolid(), contentDescription = null, tint = Color.White,
+                    modifier = Modifier.size(28.dp).background(Color.Black.copy(alpha = 0.64f), CircleShape).padding(5.dp))
+            }
+            waveform.isNotEmpty() -> {
+                val color = ElementTheme.colors.iconPrimary
+                Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+                    val bars = minOf(waveform.size, 24)
+                    for (i in 0 until bars) {
+                        val x = size.width * (i + 0.5f) / bars
+                        val amplitude = size.height * waveform[i * waveform.size / bars].coerceIn(0.06f, 1f) / 2
+                        drawLine(color, Offset(x, center.y - amplitude), Offset(x, center.y + amplitude), strokeWidth = 2.dp.toPx())
+                    }
+                }
+            }
+            else -> Text(label, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = ElementTheme.typography.fontBodySmMedium)
         }
-    }
-    Box(
-        modifier = Modifier.padding(end = 8.dp).size(width = 64.dp, height = 48.dp)
-            .clip(RoundedCornerShape(6.dp)).background(Color.Black).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        frame?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Fit) }
-        Icon(imageVector = CompoundIcons.PlaySolid(), contentDescription = stringResource(CommonStrings.a11y_play),
-            tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

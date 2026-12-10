@@ -211,6 +211,7 @@ class FakeTimeline(
         caption: String?,
         formattedCaption: String?,
         inReplyToEventId: EventId?,
+        isVideoNote: Boolean,
     ): Result<MediaUploadHandler> = simulateLongTask {
         sendVideoLambda(
             file,

@@ -56,13 +56,9 @@ class AttachmentsPreviewNode(
             navigateUp()
         }
 
-        override suspend fun saveDraft(
-            media: io.element.android.libraries.mediaviewer.api.local.LocalMedia,
-            caption: String?,
-            config: io.element.android.libraries.mediaupload.api.MediaOptimizationConfig,
-        ) {
-            val item = inputs.attachments.single() as Attachment.Media
-            drafts.forThread(item.draftThread).updateMedia(requireNotNull(item.draftPartId), media, caption, config)
+        override suspend fun saveDraft(edits: List<io.element.android.features.messages.impl.messagecomposer.DraftMediaEdit>) {
+            val thread = (inputs.attachments.first() as Attachment.Media).draftThread
+            drafts.forThread(thread).updateMedia(edits)
         }
     }
 

@@ -29,6 +29,7 @@ data class AttachmentsPreviewState(
     val currentIndex: Int,
     val eventSink: (AttachmentsPreviewEvent) -> Unit,
 ) {
+    val isDraft: Boolean get() = (attachments.firstOrNull() as? Attachment.Media)?.draftPartId != null
     val isGallery: Boolean get() = attachments.size > 1
     val totalCount: Int get() = attachments.size
 }

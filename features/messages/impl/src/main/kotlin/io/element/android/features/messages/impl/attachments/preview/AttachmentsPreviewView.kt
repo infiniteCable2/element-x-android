@@ -13,6 +13,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +39,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import io.element.android.features.messages.impl.messagecomposer.DraftMediaTile
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -109,7 +120,7 @@ fun AttachmentsPreviewView(
     }
 
     fun postCancel() {
-        state.eventSink(AttachmentsPreviewEvent.CancelAndDismiss)
+        state.eventSink(if (state.isDraft) AttachmentsPreviewEvent.SendAttachment else AttachmentsPreviewEvent.CancelAndDismiss)
     }
 
     fun postClearSendState() {
@@ -173,6 +184,11 @@ fun AttachmentsPreviewView(
                         )
                     },
                     actions = {
+                        if (state.isDraft) {
+                            androidx.compose.material3.TextButton(onClick = ::postSendAttachment, enabled = !state.isApplyingImageEdits) {
+                                Text(stringResource(CommonStrings.action_done))
+                            }
+                        }
                         if (state.canEditImage && canShowEditAction) {
                             IconButton(
                                 onClick = ::postOpenImageEditor,
@@ -269,6 +285,8 @@ private fun AttachmentPreviewContent(
     onSendClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pagerState = rememberPagerState(initialPage = state.currentIndex, pageCount = { state.attachments.size })
+    val scope = rememberCoroutineScope()
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -280,10 +298,6 @@ private fun AttachmentPreviewContent(
             contentAlignment = Alignment.Center,
         ) {
             if (state.isGallery) {
-                val pagerState = rememberPagerState(
-                    initialPage = state.currentIndex,
-                    pageCount = { state.attachments.size },
-                )
                 var isPillVisible by remember { mutableStateOf(true) }
 
                 HorizontalPager(
@@ -344,6 +358,21 @@ private fun AttachmentPreviewContent(
                 }
             }
         }
+        if (state.isDraft && state.isGallery) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(state.attachments) { index, attachment ->
+                    val media = (attachment as Attachment.Media).localMedia
+                    val shape = RoundedCornerShape(6.dp)
+                    val selected = if (index == state.currentIndex) Modifier.border(2.dp, ElementTheme.colors.iconPrimary, shape) else Modifier
+                    DraftMediaTile(media.uri, media.info.mimeType, media.info.filename,
+                        Modifier.size(width = 64.dp, height = 48.dp).clip(shape).then(selected).clickable {
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                        }.semantics { contentDescription = media.info.filename },
+                        waveform = media.info.waveform.orEmpty(),
+                    )
+                }
+            }
+        }
         val mediaInfo = (state.attachments[state.currentIndex] as? Attachment.Media)?.localMedia?.info
         if (mediaInfo?.isImageAttachment() == true) {
             ImageOptimizationSelector(state.mediaOptimizationSelectorState)
@@ -364,7 +393,8 @@ private fun AttachmentPreviewContent(
             }
         }
 
-        AttachmentsPreviewBottomActions(
+        androidx.compose.runtime.key(if (state.isDraft) state.currentIndex else 0) {
+            AttachmentsPreviewBottomActions(
             state = state,
             onSendClick = onSendClick,
             modifier = Modifier
@@ -372,7 +402,8 @@ private fun AttachmentPreviewContent(
                 .background(ElementTheme.colors.bgCanvasDefault)
                 .height(IntrinsicSize.Min)
                 .imePadding(),
-        )
+            )
+        }
     }
 }
 
@@ -529,13 +560,7 @@ private fun AttachmentsPreviewBottomActions(
         state = state.textEditorState,
         voiceMessageState = VoiceMessageState.Idle,
         composerMode = MessageComposerMode.Attachment,
-        captureControls = if ((state.attachments.singleOrNull() as? Attachment.Media)?.draftPartId != null) {
-            {
-                androidx.compose.material3.TextButton(onClick = onSendClick, enabled = !state.displayFileTooLargeError && !state.isApplyingImageEdits) {
-                    androidx.compose.material3.Text(stringResource(io.element.android.libraries.ui.strings.CommonStrings.action_done))
-                }
-            }
-        } else null,
+        captureControls = if (state.isDraft) { { } } else null,
         onRequestFocus = {},
         onSendMessage = onSendClick,
         showTextFormatting = false,

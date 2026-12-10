@@ -14,4 +14,5 @@
     <string name="capture_already_sent">Already in chat</string>
     <string name="capture_still_unsent">Keep as draft</string>
     <string name="error_capture_video">Video could not be recorded. Please try again.</string>
+    <string name="capture_remove_part">Remove item %1$d, %2$s</string>
 </resources>

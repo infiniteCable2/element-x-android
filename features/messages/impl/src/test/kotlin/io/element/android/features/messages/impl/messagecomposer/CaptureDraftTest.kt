@@ -39,7 +39,7 @@ class CaptureDraftTest : RobolectricTest() {
         draft.appendText("After")
         val original = draft.parts.value[1]
         val edited = picked.copy(uri = Uri.fromFile(folder.newFile("edited.jpg").apply { writeText("edited") }))
-        draft.updateMedia(original.id, edited, "A caption", MediaOptimizationConfig(false, VideoCompressionPreset.HIGH))
+        draft.updateMedia(listOf(DraftMediaEdit(original.id, edited, "A caption", MediaOptimizationConfig(false, VideoCompressionPreset.HIGH))))
         val restored = open().apply { load() }
         val result = restored.parts.value
         assertThat(result.map { it.text }).containsExactly("Before", null, "After").inOrder()
@@ -59,10 +59,11 @@ class CaptureDraftTest : RobolectricTest() {
         assertThat(completion.send).isTrue()
         val draft = open()
         val finalized = folder.newFile("short-video.mp4").apply { writeText("finalized clip fixture") }
-        draft.append("", "video/mp4", 8_000, null) { finalized.copyTo(it) }
+        draft.append("", "video/mp4", 8_000, null, isVideoNote = true) { finalized.copyTo(it) }
         finalized.delete()
         val restored = open().apply { load() }
         val clip = restored.parts.value.single()
+        assertThat(clip.isVideoNote).isTrue()
         assertThat(clip.durationMs).isEqualTo(8_000)
         assertThat(restored.file(clip).readText()).isEqualTo("finalized clip fixture")
     }

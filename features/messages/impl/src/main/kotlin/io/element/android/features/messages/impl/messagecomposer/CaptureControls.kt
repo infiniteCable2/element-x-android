@@ -95,7 +95,7 @@ internal fun CaptureControls(
     }
     fun startVideo() {
         video.start(onClip = { file, duration, quick ->
-            state.eventSink(MessageComposerEvent.AddCapture(file, "video/mp4", duration, null) {
+            state.eventSink(MessageComposerEvent.AddCapture(file, "video/mp4", duration, null, isVideoNote = true) {
                 file.delete()
                 if (quick) send()
             })
@@ -110,7 +110,7 @@ internal fun CaptureControls(
     androidx.compose.runtime.LaunchedEffect(recording?.file, gather) {
         if (gather && recording != null) {
             gather = false
-            state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform, clearVoice))
+            state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform, onCopied = clearVoice))
         }
     }
     val canSend = hasText || state.captureParts.isNotEmpty() || voice is VoiceMessageState.Preview

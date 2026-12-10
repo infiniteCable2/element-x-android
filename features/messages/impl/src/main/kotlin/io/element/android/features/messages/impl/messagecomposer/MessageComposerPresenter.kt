@@ -217,6 +217,30 @@ class MessageComposerPresenter(
             }
         )
 
+        suspend fun openDraftPreview(selectedId: String) {
+            val mediaParts = captureDraft.parts.value.filter { it.mime != null }
+            if (mediaParts.none { it.id == selectedId }) return
+            val attachments = mediaParts.map { part ->
+                val media = createLocalMedia(captureDraft.uri(part), part.mime)
+                val info = media.info.copy(
+                    filename = part.displayName ?: media.info.filename, caption = part.caption,
+                    waveform = part.waveform.takeIf { part.voice },
+                )
+                Attachment.Media(
+                    localMedia = media.copy(info = info),
+                    sendAsFile = part.sendAsFile,
+                    draftPartId = part.id,
+                    draftThread = threadRoot?.value,
+                    initiallySelected = part.id == selectedId,
+                    compressImages = part.compressImages,
+                    videoPreset = part.videoPreset?.let(io.element.android.libraries.preferences.api.store.VideoCompressionPreset::valueOf),
+                )
+            }
+            if (localCoroutineScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true) {
+                navigator.navigateToPreviewAttachments(attachments.toImmutableList(), null)
+            }
+        }
+
         fun addPicked(uris: List<Uri>, mime: String? = null, asFile: Boolean = false) {
             if (uris.isEmpty()) return
             if (messageComposerContext.composerMode.isEditing) {
@@ -229,8 +253,9 @@ class MessageComposerPresenter(
             sessionCoroutineScope.launch {
                 try {
                     val attachments = uris.map { Attachment.Media(createLocalMedia(it, mime), sendAsFile = asFile) }
-                    captureDraft.appendFiles(lead, attachments)
+                    val firstNewId = captureDraft.appendFiles(lead, attachments)
                     if (lead.isNotEmpty() && textEditorState.messageMarkdown(permalinkBuilder) == lead) textEditorState.reset()
+                    openDraftPreview(firstNewId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -327,7 +352,7 @@ class MessageComposerPresenter(
                             while (!draft.busy.compareAndSet(false, true)) draft.busy.first { !it }
                         }
                         try {
-                            draft.append(text, event.mime, event.durationMs, event.waveform) { event.file.copyTo(it) }
+                            draft.append(text, event.mime, event.durationMs, event.waveform, isVideoNote = event.isVideoNote) { event.file.copyTo(it) }
                             if (text.isNotEmpty() && textEditorState.messageMarkdown(permalinkBuilder) == text) textEditorState.reset()
                         } catch (e: CancellationException) {
                             throw e
@@ -421,19 +446,7 @@ class MessageComposerPresenter(
                     showAttachmentSourcePicker = true
                 }
                 is MessageComposerEvent.OpenDraftMedia -> localCoroutineScope.launch {
-                    val part = captureDraft.parts.value.firstOrNull { it.id == event.id && it.mime != null } ?: return@launch
-                    if (captureDraft.busy.value) return@launch
-                    val media = createLocalMedia(captureDraft.uri(part), part.mime)
-                    val info = media.info.copy(filename = part.displayName ?: media.info.filename, caption = part.caption)
-                    val attachment = Attachment.Media(
-                        localMedia = media.copy(info = info),
-                        sendAsFile = part.sendAsFile,
-                        draftPartId = part.id,
-                        draftThread = threadRoot?.value,
-                        compressImages = part.compressImages,
-                        videoPreset = part.videoPreset?.let(io.element.android.libraries.preferences.api.store.VideoCompressionPreset::valueOf),
-                    )
-                    navigator.navigateToPreviewAttachments(persistentListOf(attachment), null)
+                    if (!captureDraft.busy.value) openDraftPreview(event.id)
                 }
                 MessageComposerEvent.DismissAttachmentMenu -> showAttachmentSourcePicker = false
                 MessageComposerEvent.PickAttachmentSource.FromGallery -> localCoroutineScope.launch {

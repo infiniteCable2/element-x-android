@@ -11,9 +11,5 @@ package io.element.android.features.messages.impl.attachments.preview
 fun interface OnDoneListener {
     operator fun invoke()
 
-    suspend fun saveDraft(
-        media: io.element.android.libraries.mediaviewer.api.local.LocalMedia,
-        caption: String?,
-        config: io.element.android.libraries.mediaupload.api.MediaOptimizationConfig,
-    ): Unit = error("Draft editor is unavailable")
+    suspend fun saveDraft(edits: List<io.element.android.features.messages.impl.messagecomposer.DraftMediaEdit>): Unit = error("Draft editor is unavailable")
 }

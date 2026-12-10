@@ -24,6 +24,8 @@ import io.element.android.libraries.mediaviewer.api.local.LocalMedia
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfig
 import io.element.android.libraries.di.annotations.ApplicationContext
 
+data class DraftMediaEdit(val id: String, val media: LocalMedia, val caption: String?, val config: MediaOptimizationConfig)
+
 @Serializable
 data class CapturePart(
     val id: String,
@@ -35,6 +37,7 @@ data class CapturePart(
     val compressImages: Boolean? = null,
     val videoPreset: String? = null,
     val voice: Boolean = false,
+    val isVideoNote: Boolean = false,
     val durationMs: Long = 0,
     val waveform: List<Float> = emptyList(),
 )
@@ -87,13 +90,13 @@ internal class CaptureDraft(private val dir: File, private val resolver: Content
         }
     }
 
-    suspend fun append(text: String, mime: String, duration: Long, waveform: List<Float>?, copy: (File) -> Unit) {
+    suspend fun append(text: String, mime: String, duration: Long, waveform: List<Float>?, isVideoNote: Boolean = false, copy: (File) -> Unit) {
         load()
         lock.withLock {
             withContext(Dispatchers.IO) {
                 val before = parts.value
                 require(before.size + (if (text.isBlank()) 1 else 2) <= 32 && before.count { it.mime != null } < 16)
-                val part = CapturePart(UUID.randomUUID().toString(), mime = mime, durationMs = duration, voice = waveform != null, waveform = waveform.orEmpty())
+                val part = CapturePart(UUID.randomUUID().toString(), mime = mime, durationMs = duration, isVideoNote = isVideoNote, voice = waveform != null, waveform = waveform.orEmpty())
                 check(dir.isDirectory || dir.mkdirs())
                 val media = file(part)
                 try {
@@ -109,9 +112,9 @@ internal class CaptureDraft(private val dir: File, private val resolver: Content
         }
     }
 
-    suspend fun appendFiles(text: String, media: List<Attachment.Media>) {
+    suspend fun appendFiles(text: String, media: List<Attachment.Media>): String {
         load()
-        lock.withLock {
+        return lock.withLock {
             withContext(Dispatchers.IO) {
                 val before = parts.value
                 val additions = mutableListOf<CapturePart>()
@@ -135,6 +138,7 @@ internal class CaptureDraft(private val dir: File, private val resolver: Content
                         }
                     }
                     save(before + additions)
+                    additions.first { it.mime != null }.id
                 } catch (error: Throwable) {
                     additions.filter { it.mime != null }.forEach { file(it).delete() }
                     throw error
@@ -143,35 +147,42 @@ internal class CaptureDraft(private val dir: File, private val resolver: Content
         }
     }
 
-    suspend fun updateMedia(id: String, media: LocalMedia, caption: String?, config: MediaOptimizationConfig) {
+    suspend fun updateMedia(edits: List<DraftMediaEdit>) {
         load()
         lock.withLock {
             withContext(Dispatchers.IO) {
                 check(!busy.value && uncertainParts.value.isEmpty())
-                val items = parts.value.toMutableList()
-                val index = items.indexOfFirst { it.id == id }
-                require(index >= 0)
-                val old = items[index]
-                val replaceBytes = uri(old) != media.uri
-                val next = old.copy(
-                    id = if (replaceBytes) UUID.randomUUID().toString() else old.id,
-                    displayName = if (replaceBytes) media.info.filename else old.displayName,
-                    mime = media.info.mimeType,
-                    caption = caption?.takeIf { it.isNotBlank() },
-                    compressImages = config.compressImages,
-                    videoPreset = config.videoCompressionPreset.name,
-                )
+                val changes = edits.associateBy { it.id }
+                require(changes.size == edits.size && parts.value.map { it.id }.containsAll(changes.keys))
+                val created = mutableListOf<File>()
+                val obsolete = mutableListOf<File>()
                 try {
-                    if (replaceBytes) requireNotNull(resolver.openInputStream(media.uri)).use { input ->
-                        file(next).outputStream().use { output -> input.copyTo(output) }
+                    val updated = parts.value.map { old ->
+                        val edit = changes[old.id] ?: return@map old
+                        val replace = uri(old) != edit.media.uri
+                        val next = old.copy(
+                            id = if (replace) UUID.randomUUID().toString() else old.id,
+                            displayName = if (replace) edit.media.info.filename else old.displayName,
+                            mime = edit.media.info.mimeType,
+                            caption = edit.caption?.takeIf { it.isNotBlank() },
+                            compressImages = edit.config.compressImages,
+                            videoPreset = edit.config.videoCompressionPreset.name,
+                        )
+                        if (replace) {
+                            created += file(next)
+                            requireNotNull(resolver.openInputStream(edit.media.uri)).use { input ->
+                                file(next).outputStream().use { output -> input.copyTo(output) }
+                            }
+                            obsolete += file(old)
+                        }
+                        next
                     }
-                    items[index] = next
-                    save(items)
+                    save(updated)
                 } catch (error: Throwable) {
-                    if (replaceBytes) file(next).delete()
+                    created.forEach { it.delete() }
                     throw error
                 }
-                if (replaceBytes) file(old).delete()
+                obsolete.forEach { it.delete() }
             }
         }
     }

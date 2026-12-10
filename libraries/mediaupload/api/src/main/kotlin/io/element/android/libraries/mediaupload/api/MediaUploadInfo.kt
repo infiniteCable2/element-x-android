@@ -20,7 +20,7 @@ sealed interface MediaUploadInfo {
     val caption: String?
 
     data class Image(override val file: File, val imageInfo: ImageInfo, val thumbnailFile: File?, override val caption: String? = null) : MediaUploadInfo
-    data class Video(override val file: File, val videoInfo: VideoInfo, val thumbnailFile: File?, override val caption: String? = null) : MediaUploadInfo
+    data class Video(override val file: File, val videoInfo: VideoInfo, val thumbnailFile: File?, override val caption: String? = null, val isVideoNote: Boolean = false) : MediaUploadInfo
     data class Audio(override val file: File, val audioInfo: AudioInfo, override val caption: String? = null) : MediaUploadInfo
     data class VoiceMessage(override val file: File, val audioInfo: AudioInfo, val waveform: List<Float>, override val caption: String? = null) : MediaUploadInfo
     data class AnyFile(override val file: File, val fileInfo: FileInfo, override val caption: String? = null) : MediaUploadInfo
@@ -46,6 +46,7 @@ fun MediaUploadInfo.toGalleryItemInfo(): GalleryItemInfo {
             file = file,
             caption = caption,
             videoInfo = videoInfo,
+            isVideoNote = isVideoNote,
             thumbnailFile = thumbnailFile,
         )
         is MediaUploadInfo.Audio -> GalleryItemInfo.Audio(

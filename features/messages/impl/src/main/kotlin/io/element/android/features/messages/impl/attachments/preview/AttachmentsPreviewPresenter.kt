@@ -92,7 +92,9 @@ class AttachmentsPreviewPresenter(
     )
 
     private val mediaSender = mediaSenderFactory.create(timelineMode)
-    private val draftItem = (attachments.singleOrNull() as? Attachment.Media)?.takeIf { it.draftPartId != null }
+    private val draftItems = attachments.filterIsInstance<Attachment.Media>().takeIf { items ->
+        items.isNotEmpty() && items.all { it.draftPartId != null }
+    }
 
     @Composable
     override fun present(): AttachmentsPreviewState {
@@ -107,14 +109,19 @@ class AttachmentsPreviewPresenter(
         var displayImageEditError by remember { mutableStateOf(false) }
         var editedTempFiles by remember { mutableStateOf<Map<Int, File>>(emptyMap()) }
 
-        val markdownTextEditorState = rememberMarkdownTextEditorState(initialText = draftItem?.localMedia?.info?.caption, initialFocus = false)
+        var currentIndex by androidx.compose.runtime.saveable.rememberSaveable {
+            mutableIntStateOf(draftItems?.indexOfFirst { it.initiallySelected }?.coerceAtLeast(0) ?: 0)
+        }
+        val captions = draftItems?.map { item ->
+            androidx.compose.runtime.key(item.draftPartId) { rememberMarkdownTextEditorState(initialText = item.localMedia.info.caption) }
+        }
+        val markdownTextEditorState = captions?.get(currentIndex) ?: rememberMarkdownTextEditorState()
         val textEditorState by rememberUpdatedState(
             TextEditorState.Markdown(markdownTextEditorState, isRoomEncrypted = null)
         )
 
         val ongoingSendAttachmentJob = remember { mutableStateOf<Job?>(null) }
 
-        var currentIndex by remember { mutableIntStateOf(0) }
 
         var attachmentsAndEdits by remember {
             mutableStateOf(
@@ -149,11 +156,12 @@ class AttachmentsPreviewPresenter(
             }.toImmutableList()
         )
 
-        LaunchedEffect(draftItem) {
-            val item = draftItem ?: return@LaunchedEffect
-            val sink = mediaOptimizationSelectorStates.single().eventSink
-            item.compressImages?.let { sink(io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorEvent.SelectImageOptimization(it)) }
-            item.videoPreset?.let { sink(io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorEvent.SelectVideoPreset(it)) }
+        LaunchedEffect(draftItems) {
+            draftItems?.forEachIndexed { index, item ->
+                val sink = mediaOptimizationSelectorStates[index].eventSink
+                item.compressImages?.let { sink(io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorEvent.SelectImageOptimization(it)) }
+                item.videoPreset?.let { sink(io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorEvent.SelectVideoPreset(it)) }
+            }
         }
 
         val observableSendState = snapshotFlow { sendActionState.value }
@@ -166,7 +174,7 @@ class AttachmentsPreviewPresenter(
             isApplyingImageEdits,
             editedAttachments,
         ) {
-            if (draftItem != null) return@LaunchedEffect
+            if (draftItems != null) return@LaunchedEffect
             if (mediaOptimizationSelectorStates.any { it.displayMediaSelectorViews == true } ||
                 imageEditorState != null ||
                 isApplyingImageEdits
@@ -237,19 +245,24 @@ class AttachmentsPreviewPresenter(
         fun handleEvent(event: AttachmentsPreviewEvent) {
             when (event) {
                 is AttachmentsPreviewEvent.SendAttachment -> {
-                    if (draftItem != null) {
+                    if (draftItems != null) {
                         if (ongoingSendAttachmentJob.value?.isActive == true) return
                         ongoingSendAttachmentJob.value = coroutineScope.launch {
-                            val item = editedAttachments.single() as Attachment.Media
-                            val selection = mediaOptimizationSelectorStates.single()
-                            val defaults = mediaOptimizationConfigProvider.get()
-                            val config = MediaOptimizationConfig(
-                                compressImages = selection.isImageOptimizationEnabled ?: draftItem.compressImages ?: (defaults.compressImages && !item.sendAsFile),
-                                videoCompressionPreset = selection.selectedVideoPreset ?: draftItem.videoPreset
-                                    ?: getAutoPreprocessMediaOptimizationConfig(item, selection).videoCompressionPreset,
-                            )
                             runCatchingExceptions {
-                                onDoneListener.saveDraft(item.localMedia, markdownTextEditorState.getMessageMarkdown(permalinkBuilder), config)
+                                val edits = editedAttachments.mapIndexed { index, attachment ->
+                                    val item = attachment as Attachment.Media
+                                    val selection = mediaOptimizationSelectorStates[index]
+                                    val defaults = getAutoPreprocessMediaOptimizationConfig(item, selection)
+                                    val config = MediaOptimizationConfig(
+                                        compressImages = selection.isImageOptimizationEnabled ?: item.compressImages ?: defaults.compressImages,
+                                        videoCompressionPreset = selection.selectedVideoPreset ?: item.videoPreset ?: defaults.videoCompressionPreset,
+                                    )
+                                    io.element.android.features.messages.impl.messagecomposer.DraftMediaEdit(
+                                        requireNotNull(item.draftPartId), item.localMedia,
+                                        requireNotNull(captions)[index].getMessageMarkdown(permalinkBuilder), config,
+                                    )
+                                }
+                                onDoneListener.saveDraft(edits)
                             }.onSuccess {
                                 editedTempFiles.values.forEach { it.safeDelete() }
                                 onDoneListener()
@@ -316,7 +329,7 @@ class AttachmentsPreviewPresenter(
                     preprocessMediaJob?.cancel()
                     preprocessMediaJob = null
                     // If we couldn't send the pre-processed media, remove it
-                    if (draftItem == null) mediaSender.cleanUp()
+                    if (draftItems == null) mediaSender.cleanUp()
                     ongoingSendAttachmentJob.value?.cancel()
 
                     // Dismiss the screen

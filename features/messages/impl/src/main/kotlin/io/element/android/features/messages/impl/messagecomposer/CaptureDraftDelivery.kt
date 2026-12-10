@@ -52,7 +52,7 @@ internal suspend fun CaptureDraft.deliver(
                 else media.copy(file = file, caption = part.caption)
             is MediaUploadInfo.VoiceMessage -> media.copy(file = file, caption = part.caption)
             is MediaUploadInfo.Image -> media.copy(file = file, caption = part.caption)
-            is MediaUploadInfo.Video -> media.copy(file = file, caption = part.caption)
+            is MediaUploadInfo.Video -> media.copy(file = file, caption = part.caption, isVideoNote = part.isVideoNote)
             is MediaUploadInfo.AnyFile -> media.copy(file = file, caption = part.caption)
         }
     }

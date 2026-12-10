@@ -33,6 +33,7 @@ import io.element.android.libraries.matrix.api.timeline.TimelineException
 import io.element.android.libraries.matrix.api.timeline.item.SendTarget
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
 import io.element.android.libraries.matrix.api.timeline.item.event.InReplyTo
+import io.element.android.libraries.matrix.impl.media.VIDEO_NOTE_EXTRA_CONTENT
 import io.element.android.libraries.matrix.impl.media.GalleryMediaUploadHandlerImpl
 import io.element.android.libraries.matrix.impl.media.MediaUploadHandlerImpl
 import io.element.android.libraries.matrix.impl.media.map
@@ -415,11 +416,13 @@ class RustTimeline(
         caption: String?,
         formattedCaption: String?,
         inReplyToEventId: EventId?,
+        isVideoNote: Boolean,
     ): Result<MediaUploadHandler> {
         Timber.tag(loggerTag).d("Sending video ${file.path.hash()}")
         return sendAttachment(listOfNotNull(file, thumbnailFile)) {
             inner.sendVideo(
                 params = UploadParameters(
+                    extraContentJson = VIDEO_NOTE_EXTRA_CONTENT.takeIf { isVideoNote },
                     source = UploadSource.File(file.path),
                     caption = caption,
                     formattedCaption = formattedCaption?.let {

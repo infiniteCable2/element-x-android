@@ -11,6 +11,8 @@ import io.element.android.libraries.matrix.api.media.GalleryItemInfo
 import org.matrix.rustcomponents.sdk.GalleryItemInfo as RustGalleryItemInfo
 import org.matrix.rustcomponents.sdk.UploadSource as RustUploadSource
 
+internal const val VIDEO_NOTE_EXTRA_CONTENT = """{"io.github.infinitecable2.video_note":{}}"""
+
 fun GalleryItemInfo.map(): RustGalleryItemInfo = when (this) {
     is GalleryItemInfo.Image -> {
         RustGalleryItemInfo.Image(
@@ -23,6 +25,7 @@ fun GalleryItemInfo.map(): RustGalleryItemInfo = when (this) {
     }
     is GalleryItemInfo.Video -> {
         RustGalleryItemInfo.Video(
+            extraContentJson = VIDEO_NOTE_EXTRA_CONTENT.takeIf { isVideoNote },
             videoInfo = videoInfo.map(),
             source = RustUploadSource.File(file.path),
             caption = caption,

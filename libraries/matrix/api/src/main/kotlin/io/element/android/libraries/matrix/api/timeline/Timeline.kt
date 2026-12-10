@@ -212,6 +212,7 @@ interface Timeline : AutoCloseable {
         caption: String?,
         formattedCaption: String?,
         inReplyToEventId: EventId?,
+        isVideoNote: Boolean = false,
     ): Result<MediaUploadHandler>
 
     /**

@@ -717,7 +717,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             initialState.eventSink(MessageComposerEvent.PickAttachmentSource.FromGallery)
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(false)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
         }
     }
 
@@ -740,7 +740,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             initialState.eventSink(MessageComposerEvent.PickAttachmentSource.FromGallery)
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(false)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
         }
     }
 
@@ -783,7 +783,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             state.eventSink(MessageComposerEvent.PickAttachmentSource.FromGallery)
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(false)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
             assertThat(withMedia.mode).isInstanceOf(MessageComposerMode.Reply::class.java)
         }
     }
@@ -838,7 +838,10 @@ class MessageComposerPresenterTest : RobolectricTest() {
         }
         // Initialise the default picker before overriding its selection.
         pickerProvider.givenMultipleResults(files)
-        createPresenter().test {
+        val preview = lambdaRecorder { items: ImmutableList<Attachment>, _: EventId? ->
+            assertThat(items.map { (it as Attachment.Media).initiallySelected }).containsExactly(true, false).inOrder()
+        }
+        createPresenter(navigator = FakeMessagesNavigator(onPreviewAttachmentLambda = preview)).test {
             awaitFirstItem().eventSink(MessageComposerEvent.PickAttachmentSource.FromFiles)
             val state = awaitDraftItem()
             assertThat(state.captureParts.map { it.sendAsFile }).containsExactly(true, true)
@@ -865,7 +868,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             initialState.eventSink(MessageComposerEvent.PickAttachmentSource.FromFiles)
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(true)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
         }
     }
 
@@ -923,7 +926,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             initialState.eventSink(MessageComposerEvent.PickAttachmentSource.PhotoFromCamera)
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(false)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
         }
     }
 
@@ -948,7 +951,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             permissionPresenter.setPermissionGranted()
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(false)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -973,7 +976,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             initialState.eventSink(MessageComposerEvent.PickAttachmentSource.VideoFromCamera)
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(false)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
         }
     }
 
@@ -1000,7 +1003,7 @@ class MessageComposerPresenterTest : RobolectricTest() {
             permissionPresenter.setPermissionGranted()
             val withMedia = awaitDraftItem()
             assertThat(withMedia.captureParts.single().sendAsFile).isEqualTo(false)
-            onPreviewAttachmentLambda.assertions().isNeverCalled()
+            onPreviewAttachmentLambda.assertions().isCalledOnce()
         }
     }
 

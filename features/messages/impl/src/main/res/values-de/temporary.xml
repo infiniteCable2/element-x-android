@@ -14,4 +14,5 @@
     <string name="capture_already_sent">Bereits im Chat</string>
     <string name="capture_still_unsent">Als Entwurf behalten</string>
     <string name="error_capture_video">Das Video konnte nicht aufgenommen werden. Bitte versuche es erneut.</string>
+    <string name="capture_remove_part">Teil %1$d entfernen, %2$s</string>
 </resources>

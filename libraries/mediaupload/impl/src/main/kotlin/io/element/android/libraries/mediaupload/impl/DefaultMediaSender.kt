@@ -235,6 +235,7 @@ class DefaultMediaSender(
                     file = uploadInfo.file,
                     thumbnailFile = uploadInfo.thumbnailFile,
                     videoInfo = uploadInfo.videoInfo,
+                    isVideoNote = uploadInfo.isVideoNote,
                     caption = caption,
                     formattedCaption = formattedCaption,
                     inReplyToEventId = inReplyToEventId,

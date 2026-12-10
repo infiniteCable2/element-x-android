@@ -25,6 +25,7 @@ sealed interface Attachment : Parcelable {
         val sendAsFile: Boolean = false,
         val draftPartId: String? = null,
         val draftThread: String? = null,
+        val initiallySelected: Boolean = false,
         val compressImages: Boolean? = null,
         val videoPreset: io.element.android.libraries.preferences.api.store.VideoCompressionPreset? = null,
     ) : Attachment

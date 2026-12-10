@@ -25,6 +25,7 @@ sealed interface GalleryItemInfo {
         val videoInfo: VideoInfo,
         val thumbnailFile: File?,
         override val caption: String? = null,
+        val isVideoNote: Boolean = false,
     ) : GalleryItemInfo
 
     data class Audio(
