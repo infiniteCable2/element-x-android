@@ -81,6 +81,7 @@ import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.api.watchers.AnalyticsColdStartWatcher
 import io.element.android.services.appnavstate.api.ROOM_OPENED_FROM_NOTIFICATION
+import io.element.android.services.appnavstate.api.ROOM_OPENED_FROM_ASSISTANT_DOT
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -576,7 +577,7 @@ class RootFlowNode(
                 if (openingRoomFromNotification && resolvedIntent.deeplinkData is DeeplinkData.Room) {
                     analyticsService.startLongRunningTransaction(AnalyticsLongRunningTransaction.NotificationToMessage)
                 }
-                navigateTo(resolvedIntent.deeplinkData)
+                navigateTo(resolvedIntent.deeplinkData, fromAssistantDot = intent.getBooleanExtra(ROOM_OPENED_FROM_ASSISTANT_DOT, false))
             }
             is ResolvedIntent.Login -> onLoginLink(resolvedIntent.params)
             is ResolvedIntent.OAuth -> onOAuthAction(resolvedIntent.oAuthAction)
@@ -723,7 +724,7 @@ class RootFlowNode(
         }
     }
 
-    private suspend fun navigateTo(deeplinkData: DeeplinkData) {
+    private suspend fun navigateTo(deeplinkData: DeeplinkData, fromAssistantDot: Boolean) {
         Timber.d("Navigating to $deeplinkData")
         attachSession(deeplinkData.sessionId).let { loggedInFlowNode ->
             when (deeplinkData) {
@@ -734,6 +735,7 @@ class RootFlowNode(
                         initialElement = RoomNavigationTarget.Root(eventId = deeplinkData.threadId?.asEventId() ?: deeplinkData.eventId),
                         clearBackstack = true,
                     ).maybeAttachThread(deeplinkData.threadId, deeplinkData.eventId)
+                    if (fromAssistantDot) loggedInFlowNode.onAssistantRoomOpened(deeplinkData.roomId)
                 }
             }
         }

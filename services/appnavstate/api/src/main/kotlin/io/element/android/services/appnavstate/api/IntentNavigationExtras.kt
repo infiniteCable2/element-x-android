@@ -8,3 +8,4 @@
 package io.element.android.services.appnavstate.api
 
 const val ROOM_OPENED_FROM_NOTIFICATION = "opened_from_notification"
+const val ROOM_OPENED_FROM_ASSISTANT_DOT = "opened_from_assistant_dot"

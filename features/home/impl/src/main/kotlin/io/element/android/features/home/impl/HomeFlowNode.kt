@@ -100,7 +100,7 @@ class HomeFlowNode(
     plugins = plugins
 ) {
     private val callback: HomeEntryPoint.Callback = callback()
-    private val stateFlow = launchMolecule { presenter.present() }
+    private val stateFlow = launchMolecule { presenter.present(callback.assistantRoomOpenings) }
 
     override fun onBuilt() {
         super.onBuilt()

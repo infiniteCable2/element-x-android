@@ -36,6 +36,8 @@ import io.element.android.libraries.designsystem.theme.components.IconButton
 import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ListSectionHeader
+import io.element.android.libraries.designsystem.theme.components.ListSupportingText
+import io.element.android.libraries.designsystem.theme.components.ListSupportingTextDefaults
 import io.element.android.libraries.designsystem.theme.components.Switch
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
@@ -160,7 +162,15 @@ internal fun AssistantNetworkSettings(
                     if (point != null && point == currentPoint) scope.launch { prefs.setAssistantWifiAccessPoint(chat, point.key, point.label) }
                 },
             )
-            ListSectionHeader(title = stringResource(R.string.network_access_approved), hasDivider = true)
+            ListSectionHeader(
+                title = stringResource(R.string.network_access_approved),
+                description = {
+                    ListSupportingText(
+                        text = stringResource(R.string.screen_network_settings_wifi_help),
+                        contentPadding = ListSupportingTextDefaults.Padding.None,
+                    )
+                },
+            )
             if (approved.isEmpty()) ListItem(content = { Text(stringResource(R.string.network_access_empty)) })
             for ((key, label) in approved.entries.sortedWith(compareBy({ it.value }, { it.key }))) {
                 val isCurrent = key == currentPoint?.key
@@ -185,7 +195,6 @@ internal fun AssistantNetworkSettings(
                     }),
                 )
             }
-            ListItem(content = { Text(stringResource(R.string.screen_network_settings_wifi_help)) })
         } else {
             PreferenceSwitch(
                 title = stringResource(R.string.network_access_switch),

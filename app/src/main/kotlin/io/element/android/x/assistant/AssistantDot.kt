@@ -36,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +78,9 @@ import io.element.android.libraries.designsystem.theme.components.IconToggleButt
 import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions.Orientation
 import io.element.android.x.R
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal val assistantDotSize = 52.dp
 private val assistantConfirmationCornerRadius = 16.dp
@@ -111,18 +115,29 @@ internal data class AssistantTouchablePanel(val bounds: Rect, val cornerRadiusPx
 
 private class DotTouchGesture {
     private var start = Offset.Zero
+    var pendingHold: Job? = null
     var dragging = false
         private set
-    var cancelled = false
+    var finished = false
+        private set
+
+    fun finish() {
+        finished = true
+        pendingHold?.cancel()
+        pendingHold = null
+    }
 
     fun start(point: Offset) {
+        finish()
         start = point
         dragging = false
-        cancelled = false
+        finished = false
     }
 
     fun update(point: Offset, slop: Float, move: (Offset) -> Unit) {
         if (!dragging && (point - start).getDistance() <= slop) return
+        pendingHold?.cancel()
+        pendingHold = null
         dragging = true
         move(point - start)
     }
@@ -160,6 +175,7 @@ internal fun AssistantDot(
     liveAvatar: (@Composable () -> Unit)? = null,
 ) {
     val config = LocalViewConfiguration.current
+    val scope = rememberCoroutineScope()
     val gesture = remember { DotTouchGesture() }
     val move by rememberUpdatedState(onDrag)
     val tap by rememberUpdatedState(onTap)
@@ -182,15 +198,25 @@ internal fun AssistantDot(
                     MotionEvent.ACTION_DOWN -> {
                         gesture.start(point)
                         onDragStart()
-                    }
-                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (!gesture.cancelled) {
-                        gesture.update(point, config.touchSlop, move)
-                        if (event.actionMasked == MotionEvent.ACTION_UP && !gesture.dragging) {
-                            val action = if (event.eventTime - event.downTime >= config.longPressTimeoutMillis) hold ?: tap else tap
-                            action()
+                        if (hold != null) {
+                            gesture.pendingHold = scope.launch {
+                                delay(config.longPressTimeoutMillis)
+                                val action = hold ?: return@launch
+                                gesture.finish()
+                                action()
+                            }
                         }
                     }
-                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> gesture.cancelled = true
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (!gesture.finished) {
+                        gesture.update(point, config.touchSlop, move)
+                        if (event.actionMasked == MotionEvent.ACTION_UP) {
+                            gesture.finish()
+                            if (!gesture.dragging) {
+                                if (event.eventTime - event.downTime >= config.longPressTimeoutMillis) hold?.invoke() else tap()
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> gesture.finish()
                 }
                 true
             }

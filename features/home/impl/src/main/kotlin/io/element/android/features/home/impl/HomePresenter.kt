@@ -43,6 +43,9 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.element.android.libraries.preferences.api.store.AssistantNavigationState
@@ -68,7 +71,10 @@ class HomePresenter(
     private val currentUserWithNeighborsBuilder = CurrentUserWithNeighborsBuilder()
 
     @Composable
-    override fun present(): HomeState {
+    override fun present(): HomeState = present(emptyFlow())
+
+    @Composable
+    internal fun present(assistantRoomOpenings: Flow<RoomId>): HomeState {
         val coroutineScope = rememberCoroutineScope()
         val matrixUser by client.userProfile.collectAsState()
         val totalUnreadCount by client.totalUnreadCountFlow.collectAsState()
@@ -107,6 +113,14 @@ class HomePresenter(
         }
         var currentHomeNavigationBarItemOrdinal by rememberSaveable { mutableIntStateOf(HomeNavigationBarItem.Chats.ordinal) }
         var navigation by remember(client.sessionId) { mutableStateOf(AssistantNavigationState()) }
+        LaunchedEffect(client.sessionId, assistantRoomOpenings) {
+            assistantRoomOpenings.collect { room ->
+                val current = assistants.navigation(client.sessionId).first()
+                if (current.visible && room in current.chats) {
+                    currentHomeNavigationBarItemOrdinal = HomeNavigationBarItem.Assistants.ordinal
+                }
+            }
+        }
         LaunchedEffect(client.sessionId, assistants) {
             assistants.navigation(client.sessionId).collect { updated ->
                 navigation = updated

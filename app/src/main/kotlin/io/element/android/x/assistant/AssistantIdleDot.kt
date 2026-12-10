@@ -140,7 +140,7 @@ private suspend fun Context.showDotWindow(
                     phase = null,
                     actionLabel = stringResource(options.overlay.tap.label()),
                     onTap = { dispatch(options.overlay.tap) },
-                    onHold = { dispatch(options.overlay.hold) },
+                    onHold = options.overlay.hold.takeUnless { it == Action.None }?.let { action -> { dispatch(action) } },
                     holdLabel = stringResource(options.overlay.hold.label()),
                     onDragStart = controller.dotPosition::beginDrag,
                     onDrag = { controller.dotPosition.drag(it, travel) },

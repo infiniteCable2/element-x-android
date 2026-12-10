@@ -54,7 +54,7 @@ import org.robolectric.annotation.GraphicsMode
 class AssistantVoiceBarLayoutTest : RobolectricTest() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `idle point separates tap hold and drag even after a long hold`() = runAndroidComposeUiTest {
+    fun `hold fires before release and dragging or cancellation cancels the pending hold`() = runAndroidComposeUiTest {
         var taps = 0
         var holds = 0
         var moved = false
@@ -76,17 +76,18 @@ class AssistantVoiceBarLayoutTest : RobolectricTest() {
             down(center)
             up()
         }
+        point.performTouchInput { down(center) }
+        mainClock.advanceTimeBy(1000)
+        runOnIdle { assertThat(holds).isEqualTo(1) }
+        point.performTouchInput { up() }
         point.performTouchInput {
             down(center)
-            advanceEventTime(900)
-            up()
-        }
-        point.performTouchInput {
-            down(center)
-            advanceEventTime(900)
             moveBy(Offset(40.dp.toPx(), 0f))
-            up()
         }
+        mainClock.advanceTimeBy(1000)
+        point.performTouchInput { up() }
+        point.performTouchInput { down(center); cancel() }
+        mainClock.advanceTimeBy(1000)
         runOnIdle {
             assertThat(taps).isEqualTo(1)
             assertThat(holds).isEqualTo(1)

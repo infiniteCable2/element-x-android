@@ -57,6 +57,8 @@ import io.element.android.libraries.preferences.api.store.AssistantNavigation
 import io.element.android.libraries.preferences.api.store.AssistantNavigationState
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -102,6 +104,35 @@ class HomePresenterTest {
                 MatrixUser(A_USER_ID, A_USER_NAME, AN_AVATAR_URL)
             )
             assertThat(withUserState.showAvatarIndicator).isFalse()
+        }
+    }
+
+    @Test
+    fun `a room opened from the dot returns to the visible assistant tab only for a known assistant`() = runTest {
+        val client = FakeMatrixClient()
+        val room = RoomId("!assistant:example.org")
+        val chat = AssistantChat(client.sessionId, room, confirmedAssistantUserId = "@assistant:example.org", confirmedAssistantDeviceId = "BOT")
+        val navigation = MutableStateFlow(AssistantNavigationState(visible = true, main = chat, chats = mapOf(room to chat)))
+        val requests = Channel<RoomId>(Channel.CONFLATED)
+        val openings = requests.receiveAsFlow()
+        val presenter = createHomePresenter(client = client, navigation = navigation)
+        requests.trySend(room)
+        Presenter { presenter.present(openings) }.test {
+            runCurrent()
+            val opened = expectMostRecentItem()
+            assertThat(opened.currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Assistants)
+            opened.eventSink(HomeEvent.SelectHomeNavigationBarItem(HomeNavigationBarItem.Chats))
+            runCurrent()
+            assertThat(expectMostRecentItem().currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Chats)
+            requests.trySend(RoomId("!friend:example.org"))
+            runCurrent()
+            expectNoEvents()
+            navigation.value = navigation.value.copy(visible = false)
+            runCurrent()
+            assertThat(expectMostRecentItem().assistantVisible).isFalse()
+            requests.trySend(room)
+            runCurrent()
+            expectNoEvents()
         }
     }
 

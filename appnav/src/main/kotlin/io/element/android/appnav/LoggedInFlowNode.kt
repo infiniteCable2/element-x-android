@@ -105,6 +105,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeout
 import kotlinx.parcelize.Parcelize
 import timber.log.Timber
@@ -175,6 +177,11 @@ class LoggedInFlowNode(
 
     private val callback: Callback = callback()
     private val loggedInFlowProcessor = loggedInEventProcessorFactory.create(snackbarDispatcher)
+    private val assistantRoomOpenings = Channel<RoomId>(Channel.CONFLATED)
+
+    internal fun onAssistantRoomOpened(roomId: RoomId) {
+        assistantRoomOpenings.trySend(roomId)
+    }
 
     /**
      * Display the incoming verification request, the app is expected to be in foreground.
@@ -314,6 +321,8 @@ class LoggedInFlowNode(
             }
             NavTarget.Home -> {
                 val callback = object : HomeEntryPoint.Callback {
+                    override val assistantRoomOpenings = this@LoggedInFlowNode.assistantRoomOpenings.receiveAsFlow()
+
                     override fun navigateToRoom(roomId: RoomId, eventId: EventId?, joinedRoom: JoinedRoom?) {
                         lifecycleScope.launch {
                             attachRoom(

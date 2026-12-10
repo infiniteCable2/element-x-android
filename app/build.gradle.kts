@@ -319,6 +319,7 @@ dependencies {
     implementation(projects.libraries.appupdater.impl)
     implementation(projects.libraries.uiStrings)
     implementation(projects.services.analytics.compose)
+    implementation(projects.services.appnavstate.api)
 
     if (ModulesConfig.pushProvidersConfig.includeFirebase) {
         "gplayImplementation"(projects.libraries.pushproviders.firebase)

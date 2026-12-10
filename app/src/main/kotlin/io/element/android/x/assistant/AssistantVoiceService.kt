@@ -66,6 +66,7 @@ import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.x.di.AppBindings
+import io.element.android.services.appnavstate.api.ROOM_OPENED_FROM_ASSISTANT_DOT
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -548,6 +549,7 @@ private class AssistantVoiceSession(
     private fun launchRoom(chat: AssistantChat) {
         val intent = service.bindings<AppBindings>().intentProvider()
             .getViewRoomIntent(chat.sessionId, chat.roomId, threadId = null, eventId = null)
+            .putExtra(ROOM_OPENED_FROM_ASSISTANT_DOT, true)
         startAssistantActivity(intent)
     }
 }

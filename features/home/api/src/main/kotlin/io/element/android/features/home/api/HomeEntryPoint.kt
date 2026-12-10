@@ -16,6 +16,8 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 interface HomeEntryPoint : FeatureEntryPoint {
     fun createNode(
@@ -25,6 +27,8 @@ interface HomeEntryPoint : FeatureEntryPoint {
     ): Node
 
     interface Callback : Plugin {
+        val assistantRoomOpenings: Flow<RoomId> get() = emptyFlow()
+
         fun navigateToRoom(roomId: RoomId, eventId: EventId?, joinedRoom: JoinedRoom?)
         fun navigateToAddAssistant()
         fun navigateToCreateRoom()
