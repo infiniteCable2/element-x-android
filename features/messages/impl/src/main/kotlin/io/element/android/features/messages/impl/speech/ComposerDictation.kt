@@ -4,7 +4,6 @@
 package io.element.android.features.messages.impl.speech
 
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -64,9 +63,9 @@ internal class ComposerDictation {
         reportTimeout = onError
         var accumulated = ""
         var partial = ""
-        var sessionSegments = ""
+        var sessionSegments = TranscriptSegments()
         fun words(vararg words: String) = words.filter(String::isNotBlank).joinToString(" ")
-        fun visibleText() = words(accumulated, sessionSegments, partial)
+        fun visibleText() = words(accumulated, sessionSegments.text, partial)
         fun render() {
             val text = visibleText()
             if (text.isNotBlank() && prepareEdit()) {
@@ -104,23 +103,13 @@ internal class ComposerDictation {
             }
             recognizer = service
             var source: DictationAudioSource? = null
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            val intent = localSpeechIntent(Locale.getDefault().toLanguageTag()).apply {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
             fun endSession(finalText: String?) {
                 if (recognizer !== service) return
-                if (finalText != null) {
-                    if (sessionSegments.isBlank() || finalText == sessionSegments || finalText.startsWith(sessionSegments + " ")) {
-                        sessionSegments = finalText
-                    } else if (!sessionSegments.endsWith(finalText)) {
-                        sessionSegments = words(sessionSegments, finalText)
-                    }
-                    partial = ""
-                }
-                accumulated = visibleText()
-                sessionSegments = ""
+                accumulated = if (finalText == null) visibleText() else words(accumulated, sessionSegments.finish(finalText))
+                sessionSegments = TranscriptSegments()
                 partial = ""
                 render()
                 if (finishing) {
@@ -163,7 +152,7 @@ internal class ComposerDictation {
                     }
                     override fun onSegmentResults(segmentResults: Bundle) {
                         if (recognizer !== service) return
-                        sessionSegments = words(sessionSegments, segmentResults.recognizedText() ?: return)
+                        sessionSegments.append(segmentResults.recognizedText() ?: return)
                         partial = ""
                         render()
                     }

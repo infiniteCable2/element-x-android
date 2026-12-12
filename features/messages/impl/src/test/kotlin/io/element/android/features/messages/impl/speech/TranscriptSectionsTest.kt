@@ -13,6 +13,19 @@ class TranscriptSectionsTest {
     @get:Rule val folder = TemporaryFolder()
 
     @Test
+    fun `formatting revisions replace only the matching final or cumulative result`() {
+        val parts = TranscriptSegments().apply {
+            append("Guten Morgen.")
+            append("kommst du mit")
+        }
+        assertThat(parts.finish("Kommst du mit?")).isEqualTo("Guten Morgen. Kommst du mit?")
+        assertThat(parts.finish("Guten Morgen! Kommst du mit?")).isEqualTo("Guten Morgen! Kommst du mit?")
+        assertThat(parts.finish("Guten Morgen! Kommst du mit? Ja.")).isEqualTo("Guten Morgen! Kommst du mit? Ja.")
+        val repeated = TranscriptSegments().apply { append("Ja."); append("Ja.") }
+        assertThat(repeated.finish(null)).isEqualTo("Ja. Ja.")
+    }
+
+    @Test
     fun `a recognizer's final callback cannot replace the preceding segments with its last sentence`() {
         val segments = TranscriptSegments().apply { append("Erster Satz."); append("Zweiter Satz.") }
         assertThat(segments.finish("Zweiter Satz.")).isEqualTo("Erster Satz. Zweiter Satz.")

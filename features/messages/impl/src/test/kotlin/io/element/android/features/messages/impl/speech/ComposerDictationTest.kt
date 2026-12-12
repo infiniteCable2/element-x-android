@@ -2,8 +2,10 @@
 package io.element.android.features.messages.impl.speech
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -23,6 +25,26 @@ import org.robolectric.Robolectric
 
 class ComposerDictationTest : RobolectricTest() {
     @Test
+    fun `file recognition requests quality formatting and preserves the selected language`() {
+        val request = localSpeechIntent("de-DE")
+        assertThat(request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)).isEqualTo("de-DE")
+        assertThat(request.getStringExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING)).isEqualTo(RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+        assertThat(request.hasExtra(RecognizerIntent.EXTRA_HIDE_PARTIAL_TRAILING_PUNCTUATION)).isFalse()
+        assertThat(request.hasExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS)).isFalse()
+    }
+
+    @Test
+    fun `select the formatted hypothesis without appending the raw one`() {
+        fun words(vararg alternatives: String) = Bundle().apply {
+            putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(*alternatives))
+        }.recognizedText()
+        assertThat(words("Hallo, wie geht es dir?", "hallo wie geht es dir")).isEqualTo("Hallo, wie geht es dir?")
+        assertThat(words("hallo")).isEqualTo("hallo")
+        assertThat(words(" ", "hallo")).isEqualTo("hallo")
+        assertThat(words()).isNull()
+    }
+
+    @Test
     fun `speech pauses retain editable text and only an explicit finish may send`() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val editor = EditText(activity)
@@ -40,12 +62,18 @@ class ComposerDictationTest : RobolectricTest() {
             every { SpeechRecognizer.createOnDeviceSpeechRecognizer(any()) } returns service
             every { service.setRecognitionListener(capture(listener)) } just Runs
             every { anyConstructed<DictationAudioSource>().start(any(), any()) } just Runs
+            val request = slot<Intent>()
+            every { service.startListening(capture(request)) } just Runs
             var sends = 0
             dictation.start(activity, editor) { error("Recognition failed") }
+            assertThat(request.captured.getStringExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING)).isEqualTo(RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+            assertThat(request.captured.hasExtra(RecognizerIntent.EXTRA_HIDE_PARTIAL_TRAILING_PUNCTUATION)).isFalse()
+            assertThat(request.captured.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)).isTrue()
             fun result(text: String) = Bundle().apply {
                 putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text))
             }
-            listener.captured.onPartialResults(result("zum"))
+            listener.captured.onPartialResults(result("zum?"))
+            assertThat(editor.text.toString()).isEqualTo("Route zum?")
             // An open keyboard can finish the shared composing span between recognizer callbacks.
             editor.onCreateInputConnection(EditorInfo())!!.finishComposingText()
             listener.captured.onSegmentResults(result("zum See"))

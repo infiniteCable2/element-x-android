@@ -55,9 +55,7 @@ class AudioTranscriptService(
                     }) { section, _ ->
                         ParcelFileDescriptor.open(section, ParcelFileDescriptor.MODE_READ_ONLY).use { audio ->
                             val length = section.length()
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                            val intent = localSpeechIntent(locale).apply {
                                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
                                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, format.channels)
                                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, format.rate)
@@ -114,8 +112,19 @@ class AudioTranscriptService(
     }
 }
 
+/** Same quality profile for live dictation and decoded voice/video notes. */
+internal fun localSpeechIntent(locale: String): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+    if (Build.VERSION.SDK_INT >= 33) {
+        putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+        // Leave trailing punctuation visible in partial results (Android default).
+    }
+}
+
+// With formatting enabled Android returns the formatted hypothesis first and the raw one second.
 internal fun Bundle.recognizedText(): String? =
-    getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.takeIf(String::isNotEmpty)
+    getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { it.isNotBlank() }?.trim()
 
 internal abstract class SpeechListener : RecognitionListener {
     override fun onReadyForSpeech(params: Bundle?) = Unit

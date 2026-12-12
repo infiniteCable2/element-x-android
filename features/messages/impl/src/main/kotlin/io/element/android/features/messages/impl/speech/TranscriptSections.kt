@@ -151,18 +151,36 @@ private fun peakLevel(bytes: ByteArray, count: Int, encoding: Int): Double {
 
 internal class TranscriptSegments {
     private val segments = mutableListOf<String>()
+    private var cachedText: String? = null
+
+    val text: String
+        get() = cachedText ?: segments.joinToString(" ").also { cachedText = it }
 
     fun append(text: String?) {
-        text?.takeIf(String::isNotBlank)?.let(segments::add)
+        if (!text.isNullOrBlank()) {
+            segments.add(text)
+            cachedText = null
+        }
     }
 
     fun finish(final: String?): String {
-        val full = segments.joinToString(" ")
+        if (final.isNullOrBlank()) return text
+        if (segments.isEmpty() || final == text || final.startsWith("$text ")) return final
+        if (final == segments.last()) return text
+        // Some providers revise case and punctuation only in their final callback.
+        // Match whole words here, never deduplicate independently spoken segments.
+        val revised = final.comparisonWords()
+        val previous = text.comparisonWords()
         return when {
-            final.isNullOrBlank() -> full
-            full.isEmpty() || final == full || final.startsWith("$full ") -> final
-            final == segments.last() -> full
-            else -> "$full $final"
+            previous.isNotEmpty() && (revised == previous || revised.startsWith("$previous ")) -> final
+            revised.isNotEmpty() && revised == segments.last().comparisonWords() -> text.dropLast(segments.last().length) + final
+            else -> "$text $final"
         }
+    }
+
+    private fun String.comparisonWords() = replace(SEPARATORS, " ").trim().lowercase()
+
+    private companion object {
+        val SEPARATORS = Regex("""[\p{P}\s]+""")
     }
 }
