@@ -17,6 +17,7 @@ import io.element.android.libraries.preferences.api.store.AssistantOverlayOption
 import io.element.android.libraries.preferences.api.store.AssistantToolApp
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
+import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.preferences.api.store.NotificationSoundChannelConfig
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +33,7 @@ class InMemoryAppPreferencesStore(
     hideInviteAvatars: Boolean? = null,
     timelineMediaPreviewValue: MediaPreviewValue? = null,
     theme: String? = null,
+    messageTextSize: Int = MessageTextSize.DEFAULT,
     liveLocationMinimumDistanceUpdate: Int = 10,
     logLevel: LogLevel = LogLevel.INFO,
     traceLogPacks: Set<TraceLogPack> = emptySet(),
@@ -52,6 +54,7 @@ class InMemoryAppPreferencesStore(
     private val isOtherAccountsExpanded = MutableStateFlow(isOtherAccountsExpanded)
     private val customElementCallBaseUrl = MutableStateFlow(customElementCallBaseUrl)
     private val theme = MutableStateFlow(theme)
+    private val messageTextSize = MutableStateFlow(messageTextSize)
     private val liveLocationMinimumDistanceUpdate = MutableStateFlow(liveLocationMinimumDistanceUpdate)
     private val logLevel = MutableStateFlow(logLevel)
     private val tracingLogPacks = MutableStateFlow(traceLogPacks)
@@ -300,6 +303,14 @@ class InMemoryAppPreferencesStore(
 
     override fun getThemeFlow(): Flow<String?> {
         return theme
+    }
+
+    override suspend fun setMessageTextSize(sizeSp: Int) {
+        messageTextSize.value = sizeSp
+    }
+
+    override fun getMessageTextSizeFlow(): Flow<Int> {
+        return messageTextSize
     }
 
     override suspend fun setLiveLocationMinimumDistanceInMetersUpdate(value: Int) {

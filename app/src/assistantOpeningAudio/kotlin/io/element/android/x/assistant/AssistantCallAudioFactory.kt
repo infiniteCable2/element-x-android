@@ -7,6 +7,7 @@ package io.element.android.x.assistant
 
 import io.element.android.call.api.ElementCallData
 import io.element.android.call.api.audio.OpeningMicrophoneBuffer
+import io.element.android.call.api.rtc.MatrixRtcCallIntent
 import io.element.android.call.api.rtc.id.RoomId
 import io.element.android.features.callnative.impl.AssistantOpeningAudioCommand
 import io.element.android.features.callnative.impl.AssistantOpeningCapture
@@ -15,7 +16,13 @@ import kotlinx.coroutines.flow.map
 
 internal fun createAssistantCallAudio(roomId: RoomId, allowOpeningCapture: Boolean): AssistantCallAudio {
     val buffer = if (allowOpeningCapture) OpeningMicrophoneBuffer() else null
-    val data = ElementCallData(roomId = roomId, isAudioCall = true, isStartingCall = true, openingMicrophone = buffer)
+    val data = ElementCallData(
+        roomId = roomId,
+        intent = MatrixRtcCallIntent.AUDIO,
+        isStartingCall = true,
+        isDm = true,
+        openingMicrophone = buffer,
+    )
     return AssistantCallAudio(
         callData = data,
         openingCapture = buffer?.let(::NativeOpeningCapture),

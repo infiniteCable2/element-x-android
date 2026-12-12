@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeightIn
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -152,6 +153,7 @@ fun TextComposer(
     draftContent: (@Composable () -> Unit)? = null,
     onCancelToolbarRecording: (() -> Unit)? = null,
     dictating: Boolean = false,
+    onAddEmoji: (() -> Unit)? = null,
 ) {
     val markdown = when (state) {
         is TextEditorState.Markdown -> state.state.text.value()
@@ -246,6 +248,9 @@ fun TextComposer(
                     onResetComposerMode = onResetComposerMode,
                     isTextEmpty = state.state.text.value().isEmpty(),
                     sharedSurface = sharedSurface,
+                    trailingContent = onAddEmoji?.takeIf { !sharedSurface }?.let { onClick ->
+                        @Composable { AddEmojiButton(onClick = onClick) }
+                    },
                 ) {
                     MarkdownTextInput(
                         state = state.state,
@@ -441,6 +446,7 @@ fun TextComposer(
         val recordingInToolbar = onCancelToolbarRecording != null
         val recordingEditor: @Composable () -> Unit = { if (markdown.isNotEmpty()) textInput() }
         StandardLayout(
+            onAddEmoji = onAddEmoji?.takeIf { state is TextEditorState.Markdown },
             onOpenEditor = {
                 scope.launch {
                     state.requestFocus()
@@ -506,6 +512,7 @@ private data class EndButtonParams(
 
 @Composable
 private fun StandardLayout(
+    onAddEmoji: (() -> Unit)?,
     onOpenEditor: () -> Unit,
     compactEditor: Boolean,
     draftContent: (@Composable () -> Unit)?,
@@ -545,7 +552,9 @@ private fun StandardLayout(
                 is MessageComposerMode.EditCaption -> {
                     Spacer(modifier = Modifier.width(19.dp))
                 }
-                else -> {
+                MessageComposerMode.Normal,
+                is MessageComposerMode.Edit,
+                is MessageComposerMode.Reply -> {
                     val endPadding = if (voiceMessageState is VoiceMessageState.Idle) 0.dp else 3.dp
                     // To avoid loosing keyboard focus, the IconButton has to be defined here and has to be always enabled.
                     IconButton(
@@ -671,7 +680,20 @@ private fun StandardLayout(
                 Column(Modifier.weight(1f, fill = false)) {
                     draftContent()
                 }
-                ComposerToolbar(compactEditor, onOpenEditor, editor, leadingAction, trailingAction)
+                ComposerToolbar(
+                    compactEditor,
+                    onOpenEditor,
+                    editor,
+                    leadingAction = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            leadingAction()
+                            if (onAddEmoji != null && voiceMessageState is VoiceMessageState.Idle && onCancelToolbarRecording == null) {
+                                AddEmojiButton(onClick = onAddEmoji)
+                            }
+                        }
+                    },
+                    trailingAction = trailingAction,
+                )
             }
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -827,6 +849,7 @@ private fun TextInputBox(
     isTextEmpty: Boolean,
     sharedSurface: Boolean = false,
     modifier: Modifier = Modifier,
+    trailingContent: (@Composable () -> Unit)? = null,
     textInput: @Composable () -> Unit,
 ) {
     val bgColor = ElementTheme.colors.bgSubtleSecondary
@@ -852,30 +875,58 @@ private fun TextInputBox(
             Spacer(Modifier.height(4.dp))
         }
 
-        Box(
-            modifier = Modifier
-                .padding(top = 1.dp, bottom = 4.dp, start = 12.dp, end = 12.dp)
-                .then(Modifier.testTag(TestTags.textEditor)),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            textInput()
-            if (isTextEmpty && composerMode.showCaptionCompatibilityWarning()) {
-                var showBottomSheet by remember { mutableStateOf(false) }
-                Icon(
-                    modifier = Modifier
-                        .clickable { showBottomSheet = true }
-                        .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
-                        .align(Alignment.CenterEnd),
-                    imageVector = CompoundIcons.InfoSolid(),
-                    tint = ElementTheme.colors.iconCriticalPrimary,
-                    contentDescription = stringResource(CommonStrings.a11y_info),
-                )
-                if (showBottomSheet) {
-                    CaptionWarningBottomSheet(
-                        onDismiss = { showBottomSheet = false },
+        Row(verticalAlignment = Alignment.Bottom) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 1.dp, bottom = 4.dp, start = 12.dp, end = if (trailingContent != null) 0.dp else 12.dp)
+                    .weight(1f)
+                    .then(Modifier.testTag(TestTags.textEditor)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                textInput()
+                if (isTextEmpty && composerMode.showCaptionCompatibilityWarning()) {
+                    var showBottomSheet by remember { mutableStateOf(false) }
+                    Icon(
+                        modifier = Modifier
+                            .clickable { showBottomSheet = true }
+                            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+                            .align(Alignment.CenterEnd),
+                        imageVector = CompoundIcons.InfoSolid(),
+                        tint = ElementTheme.colors.iconCriticalPrimary,
+                        contentDescription = stringResource(CommonStrings.a11y_info),
                     )
+                    if (showBottomSheet) {
+                        CaptionWarningBottomSheet(
+                            onDismiss = { showBottomSheet = false },
+                        )
+                    }
                 }
             }
+            trailingContent?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun AddEmojiButton(onClick: () -> Unit) {
+    // The box is sized exactly to one line of the text input (34 dp plus the 4 dp bottom padding), so the
+    // button neither expands the composer nor drifts off the centre line of the text. The 40 dp button
+    // overflows the box by equal margins top and bottom while retaining its full touch target.
+    Box(
+        modifier = Modifier
+            .padding(end = 2.dp, bottom = 4.dp)
+            .size(width = 40.dp, height = 34.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        IconButton(
+            modifier = Modifier.requiredSize(40.dp),
+            onClick = onClick,
+        ) {
+            Icon(
+                imageVector = CompoundIcons.Reaction(),
+                contentDescription = stringResource(R.string.rich_text_editor_a11y_add_emoji),
+                tint = ElementTheme.colors.iconSecondary,
+            )
         }
     }
 }
@@ -918,6 +969,21 @@ internal fun TextComposerSimplePreview() = ElementPreview {
             state = textEditorState,
             voiceMessageState = VoiceMessageState.Idle,
             composerMode = MessageComposerMode.Normal,
+        )
+    }
+}
+
+@PreviewsDayNight
+@Composable
+internal fun TextComposerWithEmojiButtonPreview() = ElementPreview {
+    PreviewColumn(
+        items = aTextEditorStateMarkdownList()
+    ) { textEditorState ->
+        ATextComposer(
+            state = textEditorState,
+            voiceMessageState = VoiceMessageState.Idle,
+            composerMode = MessageComposerMode.Normal,
+            onAddEmoji = {},
         )
     }
 }
@@ -1246,10 +1312,12 @@ private fun ATextComposer(
     voiceMessageState: VoiceMessageState,
     composerMode: MessageComposerMode,
     showTextFormatting: Boolean = false,
+    onAddEmoji: (() -> Unit)? = null,
 ) {
     TextComposer(
         state = state,
         showTextFormatting = showTextFormatting,
+        onAddEmoji = onAddEmoji,
         voiceMessageState = voiceMessageState,
         composerMode = composerMode,
         onRequestFocus = {},

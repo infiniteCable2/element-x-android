@@ -6,8 +6,10 @@
 package io.element.android.x.assistant
 
 import io.element.android.call.api.ElementCallData
+import io.element.android.call.api.rtc.MatrixRtcCallIntent
 import io.element.android.call.api.rtc.id.RoomId
 
 internal fun createAssistantCallAudio(roomId: RoomId, allowOpeningCapture: Boolean): AssistantCallAudio {
-    return AssistantCallAudio(ElementCallData(roomId = roomId, isAudioCall = true, isStartingCall = true))
+    // AssistantVoiceController verifies the encrypted direct chat and its peer before reaching this point.
+    return AssistantCallAudio(ElementCallData(roomId = roomId, intent = MatrixRtcCallIntent.AUDIO, isStartingCall = true, isDm = true))
 }

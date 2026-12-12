@@ -8,6 +8,7 @@
 
 package io.element.android.features.login.impl.screens.confirmaccountprovider
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.enterprise.api.EnterpriseService
@@ -56,7 +57,7 @@ class ConfirmAccountProviderPresenterTest {
             val initialState = awaitItem()
             assertThat(initialState.isAccountCreation).isFalse()
             assertThat(initialState.submitEnabled).isTrue()
-            assertThat(initialState.accountProviderInput).isEqualTo("matrix.org")
+            assertThat(initialState.accountProviderInput.text.toString()).isEqualTo("matrix.org")
             assertThat(initialState.loginModeState.loginMode).isEqualTo(AsyncData.Uninitialized)
         }
     }
@@ -73,10 +74,10 @@ class ConfirmAccountProviderPresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
-            assertThat(initialState.accountProviderInput).isEmpty()
+            assertThat(initialState.accountProviderInput.text.toString()).isEmpty()
             assertThat(initialState.submitEnabled).isFalse()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("pre"))
-            val editedState = awaitState { it.accountProviderInput == "pre" }
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("pre")
+            val editedState = awaitState { it.submitEnabled && it.accountProviderInput.text.toString() == "pre" }
             assertThat(editedState.accountProviderSuggestion).isNull()
         }
     }
@@ -341,8 +342,8 @@ class ConfirmAccountProviderPresenterTest {
         presenter.test {
             val initialState = awaitItem()
             assertThat(initialState.accountProviderSuggestion).isNull()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("random"))
-            val suggestionState = awaitState { it.accountProviderInput == "random" }
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("random")
+            val suggestionState = awaitState { it.accountProviderSuggestion != null }
             // Completion is offered without the https:// scheme, even though history stores the full URL.
             assertThat(suggestionState.accountProviderSuggestion).isEqualTo("randomcommunity.org")
         }
@@ -365,7 +366,7 @@ class ConfirmAccountProviderPresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("random"))
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("random")
             val suggestionState = awaitState { it.accountProviderSuggestion != null }
             suggestionState.eventSink(ConfirmAccountProviderEvent.Continue("randomcommunity.org"))
             awaitLoginMode { it is AsyncData.Success }
@@ -385,12 +386,12 @@ class ConfirmAccountProviderPresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("random"))
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("random")
             val suggestionState = awaitState { it.accountProviderSuggestion != null }
             suggestionState.eventSink(ConfirmAccountProviderEvent.Continue("randomcommunity.org"))
             // The field now renders the full accepted server rather than the typed prefix.
-            val appliedState = awaitState { it.accountProviderInput == "randomcommunity.org" }
-            assertThat(appliedState.accountProviderInput).isEqualTo("randomcommunity.org")
+            val appliedState = awaitState { it.accountProviderSuggestion == null }
+            assertThat(appliedState.accountProviderInput.text.toString()).isEqualTo("randomcommunity.org")
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -405,8 +406,8 @@ class ConfirmAccountProviderPresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("ele"))
-            val suggestionState = awaitState { it.accountProviderInput == "ele" }
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("ele")
+            val suggestionState = awaitState { it.accountProviderSuggestion != null }
             assertThat(suggestionState.accountProviderSuggestion).isEqualTo("element.io")
         }
     }
@@ -418,8 +419,8 @@ class ConfirmAccountProviderPresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("prev"))
-            val suggestionState = awaitState { it.accountProviderInput == "prev" }
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("prev")
+            val suggestionState = awaitState { it.accountProviderSuggestion != null }
             assertThat(suggestionState.accountProviderSuggestion).isEqualTo("previous.org")
         }
     }
@@ -431,8 +432,8 @@ class ConfirmAccountProviderPresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("matr"))
-            val suggestionState = awaitState { it.accountProviderInput == "matr" }
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("matr")
+            val suggestionState = awaitState { it.accountProviderSuggestion != null }
             assertThat(suggestionState.accountProviderSuggestion).isEqualTo("matrix.org")
         }
     }
@@ -446,10 +447,17 @@ class ConfirmAccountProviderPresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("https://mat"))
-            assertThat(awaitState { it.accountProviderInput == "https://mat" }.accountProviderSuggestion).isNull()
-            initialState.eventSink(ConfirmAccountProviderEvent.UserInputChanged("http://mat"))
-            assertThat(awaitState { it.accountProviderInput == "http://mat" }.accountProviderSuggestion).isNull()
+            // Typing the bare host offers the completion, so the state is known to follow the input.
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("mat")
+            awaitState { it.accountProviderSuggestion != null }
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("https://mat")
+            val httpsState = awaitState { it.accountProviderSuggestion == null }
+            assertThat(httpsState.accountProviderInput.text.toString()).isEqualTo("https://mat")
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("mat")
+            awaitState { it.accountProviderSuggestion != null }
+            initialState.accountProviderInput.setTextAndPlaceCursorAtEnd("http://mat")
+            val httpState = awaitState { it.accountProviderSuggestion == null }
+            assertThat(httpState.accountProviderInput.text.toString()).isEqualTo("http://mat")
         }
     }
 
@@ -610,7 +618,6 @@ class ConfirmAccountProviderPresenterTest {
                     isAllowedToConnectToAccountProviderResult = { true },
                     isElementProEnforcedResult = { false },
                 ),
-                isEnterpriseBuild = { false },
             ),
             localNetworkPermissionGate = LocalNetworkPermissionGate(
                 advisor = FakeLocalNetworkPermissionAdvisor(),

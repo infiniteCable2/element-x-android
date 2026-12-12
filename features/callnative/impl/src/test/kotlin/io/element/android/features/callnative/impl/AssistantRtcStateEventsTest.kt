@@ -8,6 +8,7 @@ package io.element.android.features.callnative.impl
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.call.api.ElementCallData
+import io.element.android.call.api.rtc.MatrixRtcCallIntent
 import io.element.android.call.api.rtc.id.RoomId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -43,7 +44,7 @@ class AssistantRtcStateEventsTest {
 
     @Test
     fun `a pending assistant request does not mark a different call in the same room`() {
-        val assistantCall = ElementCallData(roomId = RoomId(ROOM), isAudioCall = true, isStartingCall = true)
+        val assistantCall = ElementCallData(roomId = RoomId(ROOM), intent = MatrixRtcCallIntent.AUDIO, isDm = true, isStartingCall = true)
         var activeCall = assistantCall.copy()
         val state = AssistantRtcStateEvents(CALLER, activeCallData = { activeCall }) { NOW }
         val stateKey = "_${CALLER}_${CALLER_DEVICE}_m.call"
@@ -58,7 +59,7 @@ class AssistantRtcStateEventsTest {
 
     @Test
     fun `speaker preference belongs only to the active assistant call instance`() {
-        val call = ElementCallData(roomId = RoomId(ROOM), isAudioCall = true, isStartingCall = true)
+        val call = ElementCallData(roomId = RoomId(ROOM), intent = MatrixRtcCallIntent.AUDIO, isDm = true, isStartingCall = true)
         val redial = call.copy()
         val attempt = checkNotNull(events.begin(ROOM, PEER, callData = call))
 

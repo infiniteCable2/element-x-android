@@ -20,6 +20,7 @@ import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.element.android.libraries.preferences.api.store.PreferenceDataStoreFactory
+import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.preferences.test.FakePreferenceDataStoreFactory
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.flow.first
@@ -307,6 +308,31 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
         store.setLiveLocationMinimumDistanceInMetersUpdate(25)
 
         assertThat(store.getLiveLocationMinimumDistanceInMetersUpdateFlow().first()).isEqualTo(25)
+    }
+
+    @Test
+    fun `message text size defaults to 16`() = runTest {
+        val store = createStore()
+
+        assertThat(store.getMessageTextSizeFlow().first()).isEqualTo(MessageTextSize.DEFAULT)
+    }
+
+    @Test
+    fun `message text size persists updates`() = runTest {
+        val store = createStore()
+
+        store.setMessageTextSize(20)
+
+        assertThat(store.getMessageTextSizeFlow().first()).isEqualTo(20)
+    }
+
+    @Test
+    fun `message text size is coerced into the supported range`() = runTest {
+        val store = createStore()
+
+        store.setMessageTextSize(99)
+
+        assertThat(store.getMessageTextSizeFlow().first()).isEqualTo(MessageTextSize.MAX)
     }
 
     @Test

@@ -24,6 +24,7 @@ import io.element.android.features.messages.impl.link.aLinkState
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerEvent
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerState
 import io.element.android.features.messages.impl.messagecomposer.aMessageComposerState
+import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerState
 import io.element.android.features.messages.impl.pinned.banner.aLoadedPinnedMessagesBannerState
 import io.element.android.features.messages.impl.threads.list.aThreadListItem
 import io.element.android.features.messages.impl.timeline.FakeMarkAsFullyRead
@@ -68,6 +69,8 @@ import io.element.android.libraries.matrix.api.core.toThreadId
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
+import io.element.android.libraries.matrix.api.permalink.ShareableLinkBuilder
+import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.MessageEventType
 import io.element.android.libraries.matrix.api.room.RoomMembersState
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
@@ -95,6 +98,7 @@ import io.element.android.libraries.matrix.test.A_USER_ID_2
 import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.permalink.FakePermalinkParser
+import io.element.android.libraries.matrix.test.permalink.FakeShareableLinkBuilder
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
@@ -113,6 +117,7 @@ import io.element.android.tests.testutils.FakeLifecycleOwner
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.consumeItemsUntilTimeout
+import io.element.android.tests.testutils.lambda.any
 import io.element.android.tests.testutils.lambda.assert
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.lambda.lambdaRecorder
@@ -166,6 +171,28 @@ class MessagesPresenterTest {
         presenter.testWithLifecycleOwner {
             val state = consumeItemsUntilTimeout().last()
             assertThat(state.showLiveLocationShareBanner).isTrue()
+        }
+    }
+
+    @Test
+    fun `present - selection mode hides the live location and pinned messages banners`() = runTest {
+        val liveLocationShareManager = FakeActiveLiveLocationShareManager(
+            startShareLambda = { _, _ -> Result.success(Unit) },
+        )
+        liveLocationShareManager.startShare(A_ROOM_ID, 60.seconds)
+        val presenter = createMessagesPresenter(
+            liveLocationShareManager = liveLocationShareManager,
+            timelineState = aTimelineState(
+                selectionState = SelectionState.Active(SelectionAction.Forward, persistentSetOf(AN_EVENT_ID)),
+            ),
+        )
+
+        presenter.testWithLifecycleOwner {
+            val state = consumeItemsUntilTimeout().last()
+            assertThat(state.showLiveLocationShareBanner).isFalse()
+            // The banner presenter still reports pinned messages: only the derived visibility accounts for selection mode.
+            assertThat(state.pinnedMessagesBannerState).isInstanceOf(PinnedMessagesBannerState.Visible::class.java)
+            assertThat(state.showPinnedMessagesBanner).isFalse()
         }
     }
 
@@ -292,11 +319,10 @@ class MessagesPresenterTest {
     }
 
     @Test
-    fun `present - handle action forward enters selection mode when multi select is enabled`() = runTest {
+    fun `present - handle action forward enters selection mode`() = runTest {
         val timelineEventSink = lambdaRecorder<TimelineEvent, Unit> { }
         val presenter = createMessagesPresenter(
             timelineEventSink = timelineEventSink,
-            featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.MessageMultiSelect.key to true)),
         )
         presenter.testWithLifecycleOwner {
             val initialState = awaitItem()
@@ -305,24 +331,6 @@ class MessagesPresenterTest {
             timelineEventSink.assertions().isCalledOnce()
                 .with(value(TimelineEvent.EnterSelectionMode(SelectionAction.Forward, AN_EVENT_ID)))
             cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `present - handle action forward navigates directly when multi select is disabled`() = runTest {
-        val onForwardEventClickLambda = lambdaRecorder<List<EventId>, Unit> { _ -> }
-        val navigator = FakeMessagesNavigator(
-            onForwardEventClickLambda = onForwardEventClickLambda,
-        )
-        val presenter = createMessagesPresenter(
-            navigator = navigator,
-            featureFlagService = FakeFeatureFlagService(initialState = mapOf(FeatureFlags.MessageMultiSelect.key to false)),
-        )
-        presenter.testWithLifecycleOwner {
-            val initialState = awaitItem()
-            initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.Forward, aMessageEvent()))
-            assertThat(awaitItem().actionListState.target).isEqualTo(ActionListState.Target.None)
-            onForwardEventClickLambda.assertions().isCalledOnce().with(value(listOf(AN_EVENT_ID)))
         }
     }
 
@@ -343,22 +351,17 @@ class MessagesPresenterTest {
     fun `present - handle action copy link`() = runTest {
         val clipboardHelper = FakeClipboardHelper()
         val event = aMessageEvent()
-        val room = FakeJoinedRoom(
-            baseRoom = FakeBaseRoom(
-                roomPermissions = roomPermissions(),
-                eventPermalinkResult = { Result.success("a link") },
-            ),
-            typingNoticeResult = { Result.success(Unit) },
-        )
+        val forEventLambda = lambdaRecorder<BaseRoom, EventId, Result<String>> { _, _ -> Result.success("a link") }
         val presenter = createMessagesPresenter(
             clipboardHelper = clipboardHelper,
-            joinedRoom = room,
+            shareableLinkBuilder = FakeShareableLinkBuilder(forEventLambda = forEventLambda),
         )
         presenter.testWithLifecycleOwner {
             val initialState = awaitItem()
             initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.CopyLink, event))
             skipItems(2)
             assertThat(clipboardHelper.clipboardContents).isEqualTo("a link")
+            forEventLambda.assertions().isCalledOnce().with(any(), value(event.eventId))
         }
     }
 
@@ -655,7 +658,7 @@ class MessagesPresenterTest {
             val localEcho = aMessageEvent(
                 eventId = null,
                 transactionId = A_TRANSACTION_ID,
-                sendState = LocalEventSendState.Failed.Unknown("Error"),
+                sendState = LocalEventSendState.Failed.Unknown("Error", isRecoverable = false),
             )
             initialState.eventSink(MessagesEvent.HandleAction(TimelineItemAction.Redact, localEcho))
             advanceUntilIdle()
@@ -922,6 +925,88 @@ class MessagesPresenterTest {
     }
 
     @Test
+    fun `present - permission to post is updated when the power levels change, even if the room info does not change`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(canSendMessage = true),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+            baseRoom.givenRoomPermissions(roomPermissions(canSendMessage = false))
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isFalse()
+            baseRoom.givenRoomPermissions(roomPermissions(canSendMessage = true))
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+        }
+    }
+
+    @Test
+    fun `present - power levels updates are not observed for privileged creators`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(canSendMessage = true),
+            initialRoomInfo = aRoomInfo(
+                privilegedCreatorRole = true,
+                roomCreators = listOf(A_SESSION_ID),
+            ),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+            baseRoom.givenRoomPermissions(roomPermissions(canSendMessage = false))
+            // Permissions are not recomputed
+            assertThat(consumeItemsUntilTimeout().map { it.userEventPermissions.canSendMessage }).doesNotContain(false)
+        }
+    }
+
+    @Test
+    fun `present - encrypted room uses the m_room_encrypted power level to post`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(
+                canSendMessage = false,
+                canSendEncryptedMessage = true,
+            ),
+            initialRoomInfo = aRoomInfo(isEncrypted = true),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            val state = consumeItemsUntilTimeout().last()
+            assertThat(state.userEventPermissions.canSendMessage).isTrue()
+        }
+    }
+
+    @Test
+    fun `present - unencrypted room uses the m_room_message power level to post, and is updated when encryption is enabled`() = runTest {
+        val baseRoom = FakeBaseRoom(
+            roomPermissions = roomPermissions(
+                canSendMessage = false,
+                canSendEncryptedMessage = true,
+            ),
+            initialRoomInfo = aRoomInfo(isEncrypted = false),
+        )
+        val room = FakeJoinedRoom(
+            baseRoom = baseRoom,
+            typingNoticeResult = { Result.success(Unit) },
+        )
+        val presenter = createMessagesPresenter(joinedRoom = room)
+        presenter.testWithLifecycleOwner {
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isFalse()
+            baseRoom.givenRoomInfo(aRoomInfo(isEncrypted = true))
+            assertThat(consumeItemsUntilTimeout().last().userEventPermissions.canSendMessage).isTrue()
+        }
+    }
+
+    @Test
     fun `present - permission to redact own`() = runTest {
         val joinedRoom = FakeJoinedRoom(
             baseRoom = FakeBaseRoom(
@@ -1176,7 +1261,7 @@ class MessagesPresenterTest {
     fun `present - handle action retry sending`() = runTest {
         val retryLambda = lambdaRecorder { _: EventOrTransactionId -> Result.success(true) }
         val messageEvent = aMessageEvent(
-            sendState = LocalEventSendState.Failed.Unknown("Error"),
+            sendState = LocalEventSendState.Failed.Unknown("Error", isRecoverable = false),
         )
         val presenter = createMessagesPresenter(timeline = FakeTimeline(retrySendResult = retryLambda))
         presenter.testWithLifecycleOwner {
@@ -1192,7 +1277,7 @@ class MessagesPresenterTest {
     fun `present - handle action retry sending - failure is ignored`() = runTest {
         val retryLambda = lambdaRecorder { _: EventOrTransactionId -> Result.failure<Boolean>(AN_EXCEPTION) }
         val messageEvent = aMessageEvent(
-            sendState = LocalEventSendState.Failed.Unknown("Error"),
+            sendState = LocalEventSendState.Failed.Unknown("Error", isRecoverable = false),
         )
         val presenter = createMessagesPresenter(timeline = FakeTimeline(retrySendResult = retryLambda))
         presenter.testWithLifecycleOwner {
@@ -1494,11 +1579,14 @@ class MessagesPresenterTest {
         }
     }
 
+    // Only the event types used by the test are expected, any other type is an error
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
     private fun roomPermissions(
         canStartCall: Boolean = true,
         canRedactOther: Boolean = true,
         canRedactOwn: Boolean = true,
         canSendMessage: Boolean = true,
+        canSendEncryptedMessage: Boolean = false,
         canSendReaction: Boolean = true,
         canPinUnpin: Boolean = true,
     ) = FakeRoomPermissions(
@@ -1511,6 +1599,7 @@ class MessagesPresenterTest {
         canSendMessage = { type ->
             when (type) {
                 MessageEventType.RoomMessage -> canSendMessage
+                MessageEventType.RoomEncrypted -> canSendEncryptedMessage
                 MessageEventType.Reaction -> canSendReaction
                 else -> lambdaError()
             }
@@ -1588,6 +1677,7 @@ class MessagesPresenterTest {
         timelineEventSink: (TimelineEvent) -> Unit = {},
         timelineState: TimelineState = aTimelineState(eventSink = timelineEventSink),
         permalinkParser: PermalinkParser = FakePermalinkParser(),
+        shareableLinkBuilder: ShareableLinkBuilder = FakeShareableLinkBuilder(),
         messageComposerPresenter: Presenter<MessageComposerState> = Presenter {
             aMessageComposerState(
                 // Use TextEditorState.Markdown, so that we can request focus manually.
@@ -1632,6 +1722,7 @@ class MessagesPresenterTest {
                 dispatchers = coroutineDispatchers,
             ),
             permalinkParser = permalinkParser,
+            shareableLinkBuilder = shareableLinkBuilder,
             analyticsService = analyticsService,
             encryptionService = encryptionService,
             featureFlagService = featureFlagService,

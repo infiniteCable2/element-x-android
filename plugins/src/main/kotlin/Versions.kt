@@ -39,17 +39,17 @@ private const val versionYear = 26
  * Month of the version on 2 digits. Value must be in [1,12].
  * Do not update this value. it is updated by the release script.
  */
-private const val versionMonth = 11
+private const val versionMonth = 12
 
 /**
  * Monotonic Android version-code counter for this fork. Keep increasing it within the month,
  * independently of the upstream release number, so existing installations can update in place.
  */
-private const val versionReleaseNumber = 48
+private const val versionReleaseNumber = 49
 
-/** Upstream version 26.11.0, followed by the fork's release counter based on it. */
+/** Upstream version 26.12.0, followed by the fork's release counter based on it. */
 private const val upstreamReleaseNumber = 0
-private const val forkReleaseNumber = 48
+private const val forkReleaseNumber = 49
 
 object Versions {
     /**
@@ -66,6 +66,11 @@ object Versions {
      * When updating COMPILE_SDK, please also update BUILD_TOOLS_VERSION.
      */
     const val COMPILE_SDK = 37
+
+    /**
+     * Compile SDK minor version. Some AndroidX libraries require a minimum minor API level.
+     */
+    const val COMPILE_SDK_MINOR = 1
 
     /**
      * Build tools version. Must be kept in sync with COMPILE_SDK.
@@ -92,7 +97,7 @@ object Versions {
     /**
      * minSdkVersion that will be set in the Android Manifest.
      */
-    val minSdk = if (isEnterpriseBuild) MIN_SDK_ENTERPRISE else MIN_SDK_FOSS
+    fun minSdk(isEnterpriseBuild: Boolean) = if (isEnterpriseBuild) MIN_SDK_ENTERPRISE else MIN_SDK_FOSS
 
     /**
      * Java version used for compilation.

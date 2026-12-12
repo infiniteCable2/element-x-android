@@ -80,7 +80,7 @@ class HomeFlowNode(
     @Assisted buildContext: BuildContext,
     @Assisted plugins: List<Plugin>,
     private val matrixClient: MatrixClient,
-    private val presenter: HomePresenter,
+    presenter: HomePresenter,
     private val summaryFactory: io.element.android.features.home.impl.datasource.RoomListRoomSummaryFactory,
     private val assistantHome: io.element.android.features.assistant.impl.AssistantHomeContent,
     private val inviteFriendsUseCase: InviteFriendsUseCase,

@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,8 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,7 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Button
+import io.element.android.libraries.designsystem.theme.components.SecureTextField
 import io.element.android.libraries.designsystem.theme.components.Surface
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
@@ -75,8 +78,8 @@ internal fun AssistantNodePairingDialog(chat: AssistantChat, pairing: AssistantN
 @Composable
 private fun PairingContent(state: AssistantNodePairingState, knownDevice: String? = null, onSubmit: (String, String) -> Unit, onDismiss: () -> Unit) {
     // Deliberately not rememberSaveable: bootstrap credentials must never enter a saved instance or a screenshot.
-    var device by remember(knownDevice) { mutableStateOf(knownDevice.orEmpty()) }
-    var code by remember { mutableStateOf("") }
+    val device = remember(knownDevice) { TextFieldState(knownDevice.orEmpty()) }
+    val code = remember(knownDevice) { TextFieldState() }
     val working = state == AssistantNodePairingState.Working
     val paired = state == AssistantNodePairingState.Paired
     Surface(shape = RoundedCornerShape(24.dp), color = ElementTheme.colors.bgCanvasDefault) {
@@ -88,21 +91,18 @@ private fun PairingContent(state: AssistantNodePairingState, knownDevice: String
             Text(stringResource(R.string.screen_room_details_node_description))
             if (!paired) {
                 if (knownDevice == null) TextField(
-                    value = device,
-                    onValueChange = { if (it.length <= 255) device = it },
+                    state = device,
+                    inputTransformation = InputTransformation.maxLength(255),
                     label = stringResource(R.string.screen_room_details_node_device),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     enabled = !working,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextField(
-                    value = code,
-                    onValueChange = { if (it.length <= 16_384) code = it },
+                SecureTextField(
+                    state = code,
+                    inputTransformation = InputTransformation.maxLength(16_384),
                     label = stringResource(R.string.screen_room_details_node_code),
-                    singleLine = true,
                     enabled = !working,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -118,20 +118,20 @@ private fun PairingContent(state: AssistantNodePairingState, knownDevice: String
             if (!paired) {
                 Button(
                     text = stringResource(R.string.screen_room_details_node_pair),
-                    enabled = !working && device.isNotBlank() && code.isNotBlank(),
+                    enabled = !working && device.text.isNotBlank() && code.text.isNotBlank(),
                     showProgress = working,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
-                        val submitted = code
-                        code = ""
-                        onSubmit(device.trim(), submitted)
+                        val submitted = code.text.toString()
+                        code.clearText()
+                        onSubmit(device.text.toString().trim(), submitted)
                     },
                 )
             }
             TextButton(
                 text = stringResource(if (paired) CommonStrings.action_done else CommonStrings.action_cancel),
                 onClick = {
-                    code = ""
+                    code.clearText()
                     onDismiss()
                 },
                 modifier = Modifier.fillMaxWidth(),

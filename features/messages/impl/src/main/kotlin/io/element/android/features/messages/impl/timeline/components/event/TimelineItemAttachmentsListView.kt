@@ -159,7 +159,7 @@ fun TimelineItemAttachmentsListView(
                             Text(text = caption, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         }
                     }
-                    else -> {
+                    ContentValidationValue.Unknown -> {
                         // TODO handle cases where either the content hasn't started validation or it failed to do so
                     }
                 }

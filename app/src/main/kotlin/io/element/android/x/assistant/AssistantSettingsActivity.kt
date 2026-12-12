@@ -13,6 +13,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -698,7 +700,8 @@ internal fun AssistantRoomPicker(
     hint: Int = R.string.assistant_primary_hint,
     selectImmediately: Boolean = false,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    val search = rememberTextFieldState()
+    val query = search.text.toString()
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val filtered = remember(rooms, query) { rooms.filter { it.settingsName().contains(query.trim(), ignoreCase = true) } }
     val choice = filtered.firstOrNull { it.roomId.value == selectedId }
@@ -726,8 +729,8 @@ internal fun AssistantRoomPicker(
         LazyColumn(Modifier.fillMaxWidth().padding(padding)) {
             item {
                 if (!selectImmediately) Text(stringResource(hint), Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                TextField(value = query, onValueChange = { query = it }, label = stringResource(if (selectImmediately) R.string.assistant_search_chats else CommonStrings.action_search),
-                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                TextField(state = search, label = stringResource(if (selectImmediately) R.string.assistant_search_chats else CommonStrings.action_search),
+                    lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             }
             if (filtered.isEmpty()) item { Text(stringResource(R.string.screen_assistant_settings_no_matches), Modifier.padding(16.dp)) }
             items(filtered, key = { it.roomId.value }) { room ->
