@@ -51,6 +51,7 @@ internal fun List<TimelineItem>.withVirtualItemIdsBasedOnContent(): List<Timelin
             TimelineItemLastForwardIndicatorModel,
             TimelineItemReadMarkerModel,
             TimelineItemRoomBeginningModel,
+            is io.element.android.features.messages.impl.timeline.model.virtual.TimelineActivityModel,
             TimelineItemTypingNotificationModel -> null
         }
         // Keys must be unique: keep the original id of an item whose new id is already used

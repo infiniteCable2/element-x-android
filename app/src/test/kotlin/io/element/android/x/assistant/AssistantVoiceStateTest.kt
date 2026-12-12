@@ -10,6 +10,7 @@ import io.element.android.call.api.ElementCallConnection
 import io.element.android.call.api.ElementCallData
 import io.element.android.call.api.ElementCallSnapshot
 import io.element.android.call.api.rtc.MatrixRtcAudioLevel
+import io.element.android.call.api.rtc.MatrixRtcCallIntent
 import io.element.android.call.api.rtc.MatrixRtcConnectionState
 import io.element.android.call.api.rtc.MatrixRtcFrameEncryptionState
 import io.element.android.call.api.rtc.MatrixRtcTile
@@ -35,7 +36,7 @@ class AssistantVoiceStateTest {
     private val peer = tile("peer", "@assistant:example.org", "REMOTE")
     private val ready = setOf(AssistantVoicePeer(peer.userId.value, "REMOTE", peer.id.memberId))
     private val snapshot = ElementCallSnapshot(
-        callData = ElementCallData(RoomId("!assistant:example.org"), isAudioCall = true, isStartingCall = true),
+        callData = ElementCallData(RoomId("!assistant:example.org"), intent = MatrixRtcCallIntent.AUDIO, isDm = true, isStartingCall = true),
         connection = ElementCallConnection.Connected,
         ownTile = own,
         roster = roster(peer),

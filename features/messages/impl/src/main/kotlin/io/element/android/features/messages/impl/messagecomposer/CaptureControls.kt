@@ -20,7 +20,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import kotlin.math.abs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -41,6 +40,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import io.element.android.features.messages.impl.timeline.activity.LocalChatActivity
+import io.element.android.features.messages.impl.timeline.activity.StopFeedback
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import io.element.android.libraries.designsystem.components.media.drawWaveform
@@ -56,6 +59,7 @@ import io.element.android.features.messages.impl.speech.ComposerDictation
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.IconButton
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.textcomposer.model.TextEditorState
 import io.element.android.libraries.textcomposer.model.VoiceMessageRecorderEvent
 import io.element.android.libraries.textcomposer.model.VoiceMessageState
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -270,38 +274,65 @@ internal fun CaptureControls(
                 }
             }
         }
-        val sendEnabled = !state.captureBusy && (canSend || !idle) &&
-            !sendAfterCopy && !dictation.finishing && (video.camera == null || video.ready)
-        IconButton(
-            onClick = {
-                if (video.camera != null) video.stop(send = true)
-                else if (dictation.active) dictation.pause(send)
-                else if (voice is VoiceMessageState.Recording) {
-                    if (!sendAfterCopy) {
-                        sendAfterCopy = true
-                        gather = true
-                        record(VoiceMessageRecorderEvent.Stop)
-                    }
-                }
-                else if (voice is VoiceMessageState.Preview && recording != null && (hasText || state.captureParts.isNotEmpty())) {
-                    state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform) {
-                        clearVoice()
-                        send()
-                    })
-                } else if (voice is VoiceMessageState.Preview) sendVoice()
-                else send()
-            },
-            enabled = sendEnabled,
+        val activity = LocalChatActivity.current
+        val stop = activity?.quickStop
+        // Sendability ignores whitespace. A stop, however, requires an actually empty editor.
+        val emptyEditor = stop != null && when (val editor = state.textEditorState) {
+            is TextEditorState.Markdown -> editor.state.text.value().isEmpty()
+            is TextEditorState.Rich -> editor.richTextEditorState.messageMarkdown.isEmpty()
+        }
+        if (activity != null && stop != null && emptyEditor && idle && !canSend && !sendAfterCopy && !dictation.finishing &&
+            !state.captureBusy && pendingStart?.isActive != true && !menu
         ) {
-            Icon(
-                imageVector = CompoundIcons.SendSolid(),
-                contentDescription = stringResource(CommonStrings.action_send_message),
-                modifier = Modifier.size(36.dp).background(
-                    if (sendEnabled) ElementTheme.colors.bgAccentRest else ElementTheme.colors.bgSubtlePrimary,
-                    CircleShape,
-                ).padding(7.dp),
-                tint = if (sendEnabled) ElementTheme.colors.iconOnSolidPrimary else ElementTheme.colors.iconQuaternary,
-            )
+            val pending = activity.feedback(stop) == StopFeedback.PENDING
+            val label = stringResource(if (pending) R.string.nova_progress_stopping else R.string.nova_progress_stop)
+            IconButton(
+                onClick = { activity.stop(stop, quick = true) },
+                enabled = !pending,
+                modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+            ) {
+                val colors = ElementTheme.colors
+                Box(
+                    Modifier.size(36.dp).background(if (pending) colors.textSecondary else colors.textPrimary, CircleShape),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Box(Modifier.size(13.dp).background(colors.bgCanvasDefault, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
+                }
+            }
+        } else {
+            val sendEnabled = !state.captureBusy && (canSend || !idle) &&
+                !sendAfterCopy && !dictation.finishing && (video.camera == null || video.ready)
+            IconButton(
+                onClick = {
+                    if (video.camera != null) video.stop(send = true)
+                    else if (dictation.active) dictation.pause(send)
+                    else if (voice is VoiceMessageState.Recording) {
+                        if (!sendAfterCopy) {
+                            sendAfterCopy = true
+                            gather = true
+                            record(VoiceMessageRecorderEvent.Stop)
+                        }
+                    }
+                    else if (voice is VoiceMessageState.Preview && recording != null && (hasText || state.captureParts.isNotEmpty())) {
+                        state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform) {
+                            clearVoice()
+                            send()
+                        })
+                    } else if (voice is VoiceMessageState.Preview) sendVoice()
+                    else send()
+                },
+                enabled = sendEnabled,
+            ) {
+                Icon(
+                    imageVector = CompoundIcons.SendSolid(),
+                    contentDescription = stringResource(CommonStrings.action_send_message),
+                    modifier = Modifier.size(36.dp).background(
+                        if (sendEnabled) ElementTheme.colors.bgAccentRest else ElementTheme.colors.bgSubtlePrimary,
+                        CircleShape,
+                    ).padding(7.dp),
+                    tint = if (sendEnabled) ElementTheme.colors.iconOnSolidPrimary else ElementTheme.colors.iconQuaternary,
+                )
+            }
         }
     }
 }

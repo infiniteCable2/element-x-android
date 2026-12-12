@@ -13,6 +13,21 @@ fun interface AssistantProgressSource {
 class AssistantProgressRoute(
     val chat: AssistantChat,
     val snapshots: Flow<ProgressEnvelope>,
+    val stop: suspend (ProgressStop) -> Boolean = { false },
 )
 
-class ProgressEnvelope(val subscription: String, val json: String)
+class ProgressStop(
+    val subscription: String,
+    val request: String,
+    val turn: String,
+    val thread: String?,
+    val cancelId: String,
+)
+
+class ProgressEnvelope(
+    val subscription: String,
+    val json: String,
+    val receivedAt: Long? = null,
+    val version: Int = 1,
+    val disconnected: Boolean = false,
+)

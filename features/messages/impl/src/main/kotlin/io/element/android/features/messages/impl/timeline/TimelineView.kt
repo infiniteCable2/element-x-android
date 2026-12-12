@@ -88,8 +88,8 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureView
 import io.element.android.features.messages.impl.timeline.components.FloatingDateBadgeOverlay
-import io.element.android.features.messages.impl.timeline.activity.ActivityAroundEvent
-import io.element.android.features.messages.impl.timeline.activity.rememberChatActivity
+import io.element.android.features.messages.impl.timeline.activity.ActivityHistory
+import io.element.android.features.messages.impl.timeline.activity.LocalChatActivity
 import io.element.android.features.messages.impl.timeline.components.TimelineItemRow
 import io.element.android.features.messages.impl.timeline.components.toText
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
@@ -225,6 +225,9 @@ fun TimelineView(
         }
         // Must be a composition scope, see [animateTimelineItem]
         val itemAnimationScope = rememberCoroutineScope()
+        val activity = LocalChatActivity.current
+        val history = remember(activity) { ActivityHistory() }
+        val projection = history.project(activity, state.timelineItems)
         val timelineItemsInsertions = remember(itemAnimationScope) { TimelineItemsInsertions(itemAnimationScope) }
         val timelineItemResizes = rememberTimelineItemResizes(lazyListState)
         val timelineItemsInsertion = if (state.areTimelineAnimationsEnabled) {
@@ -236,11 +239,10 @@ fun TimelineView(
         if (timelineItemsInsertion != null) {
             // Runs once per insertion, before the new items are measured
             DisposableEffect(timelineItemsInsertion) {
-                lazyListState.keepScrollPositionIfNewestItemIsDisplayed(state.timelineItems, timelineItemsInsertion)
+                lazyListState.keepScrollPositionIfNewestItemIsDisplayed(projection.items, timelineItemsInsertion)
                 onDispose {}
             }
         }
-        val activity = rememberChatActivity(state.activitySource, state.timelineMode)
         ProvideTimelineEventRendererConfig(composeLocalTimelineEventRendererConfig) {
         Box(modifier) {
             LazyColumn(
@@ -258,64 +260,62 @@ fun TimelineView(
                     ).extendedAbove(timelineItemResizes),
             ) {
                 itemsIndexed(
-                    items = state.timelineItems,
+                    items = projection.items,
                     contentType = { _, timelineItem -> timelineItem.contentType() },
                     key = { _, timelineItem -> timelineItem.identifier() },
                 ) { index, timelineItem ->
-                    ActivityAroundEvent(activity, timelineItem,
-                        modifier = Modifier
-                            .then(
-                                if (state.areTimelineAnimationsEnabled) {
-                                    Modifier.animateTimelineItem(
-                                        scope = this,
-                                        animationScope = itemAnimationScope,
-                                        resizes = timelineItemResizes,
-                                        key = timelineItem.identifier(),
-                                        index = index,
-                                        insertion = timelineItemsInsertion?.takeIf { timelineItem.identifier() in it.keys },
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                    ) { rowModifier ->
-                        TimelineItemRow(
-                            modifier = rowModifier,
-                            // animateTimelineItem animates the resizes itself
-                            animateSizeChanges = !state.areTimelineAnimationsEnabled,
-                            timelineItem = timelineItem,
-                            timelineMode = state.timelineMode,
-                            timelineRoomInfo = state.timelineRoomInfo,
-                            timelineProtectionState = timelineProtectionState,
-                            isLastOutgoingMessage = state.isLastOutgoingMessage(timelineItem.identifier()),
-                            focusedEventId = state.focusedEventId,
-                            displayThreadSummaries = state.displayThreadSummaries,
-                            selectionData = TimelineItemSelectionData(
-                                isSelectionModeActive = isSelectionModeActive,
-                                progress = selectionProgressProvider,
-                                isSelected = state.isSelected(timelineItem),
-                                canBeSelected = state.canSelect(timelineItem),
-                            ),
-                            onUserDataClick = onUserDataClick,
-                            onLinkClick = onLinkClick,
-                            onLinkLongClick = ::onLinkLongClick,
-                            onContentClick = { event ->
-                                if (state.canSelect(event)) onToggleSelection(event) else onContentClick(event)
-                            },
-                            onGalleryItemClick = onGalleryItemClick,
-                            onLongClick = { event ->
-                                if (state.canSelect(event)) onToggleSelection(event) else onMessageLongClick(event)
-                            },
-                            inReplyToClick = ::inReplyToClick,
-                            onReactionClick = onReactionClick,
-                            onReactionLongClick = onReactionLongClick,
-                            onMoreReactionsClick = onMoreReactionsClick,
-                            onReadReceiptClick = onReadReceiptClick,
-                            onSwipeToReply = onSwipeToReply,
-                            onJoinCallClick = onJoinCallClick,
-                            eventSink = state.eventSink,
+                    history.Read(activity, timelineItem)
+                    val rowModifier = Modifier
+                        .then(
+                            if (state.areTimelineAnimationsEnabled) {
+                                Modifier.animateTimelineItem(
+                                    scope = this,
+                                    animationScope = itemAnimationScope,
+                                    resizes = timelineItemResizes,
+                                    key = timelineItem.identifier(),
+                                    index = index,
+                                    insertion = timelineItemsInsertion?.takeIf { timelineItem.identifier() in it.keys },
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
-                    }
+                    TimelineItemRow(
+                        modifier = rowModifier,
+                        // animateTimelineItem animates the resizes itself
+                        animateSizeChanges = !state.areTimelineAnimationsEnabled,
+                        timelineItem = timelineItem,
+                        timelineMode = state.timelineMode,
+                        timelineRoomInfo = state.timelineRoomInfo,
+                        timelineProtectionState = timelineProtectionState,
+                        isLastOutgoingMessage = state.isLastOutgoingMessage(timelineItem.identifier()),
+                        focusedEventId = state.focusedEventId,
+                        displayThreadSummaries = state.displayThreadSummaries,
+                        selectionData = TimelineItemSelectionData(
+                            isSelectionModeActive = isSelectionModeActive,
+                            progress = selectionProgressProvider,
+                            isSelected = state.isSelected(timelineItem),
+                            canBeSelected = state.canSelect(timelineItem),
+                        ),
+                        onUserDataClick = onUserDataClick,
+                        onLinkClick = onLinkClick,
+                        onLinkLongClick = ::onLinkLongClick,
+                        onContentClick = { event ->
+                            if (state.canSelect(event)) onToggleSelection(event) else onContentClick(event)
+                        },
+                        onGalleryItemClick = onGalleryItemClick,
+                        onLongClick = { event ->
+                            if (state.canSelect(event)) onToggleSelection(event) else onMessageLongClick(event)
+                        },
+                        inReplyToClick = ::inReplyToClick,
+                        onReactionClick = onReactionClick,
+                        onReactionLongClick = onReactionLongClick,
+                        onMoreReactionsClick = onMoreReactionsClick,
+                        onReadReceiptClick = onReadReceiptClick,
+                        onSwipeToReply = onSwipeToReply,
+                        onJoinCallClick = onJoinCallClick,
+                        eventSink = state.eventSink,
+                    )
                 }
             }
 
@@ -331,7 +331,7 @@ fun TimelineView(
 
             PaginateNearLoadingIndicators(
                 lazyListState = lazyListState,
-                timelineItems = state.timelineItems,
+                timelineItems = projection.items,
                 onPaginate = { direction -> state.eventSink(TimelineEvent.LoadMore(direction)) },
             )
 
@@ -342,11 +342,17 @@ fun TimelineView(
                 forceJumpToReadMarkerVisibility = forceJumpToReadMarkerVisibility,
                 newEventState = state.newEventState,
                 isLive = state.isLive,
-                focusRequestState = state.focusRequestState,
+                focusRequestState = when (val focus = state.focusRequestState) {
+                    is FocusRequestState.Success -> focus.copy(index = projection.displayIndex(focus.index))
+                    else -> focus
+                },
                 displayJumpToUnread = state.displayJumpToUnread,
-                jumpToUnread = state.jumpToUnread,
+                jumpToUnread = when (val jump = state.jumpToUnread) {
+                    is JumpToUnreadState.InWindow -> jump.copy(index = projection.displayIndex(jump.index))
+                    else -> jump
+                },
                 areTimelineAnimationsEnabled = state.areTimelineAnimationsEnabled,
-                onScrollFinishAt = ::onScrollFinishAt,
+                onScrollFinishAt = { onScrollFinishAt(projection.rawIndex(it)) },
                 onJumpToLive = ::onJumpToLive,
                 onFocusEventRender = ::onFocusEventRender,
                 onMarkAllAsRead = ::onMarkAllAsRead,
@@ -355,7 +361,7 @@ fun TimelineView(
 
             FloatingDateBadgeOverlay(
                 lazyListState = lazyListState,
-                timelineItems = state.timelineItems,
+                timelineItems = projection.items,
                 isLive = state.isLive,
                 topOffset = floatingDateTopOffset,
             )

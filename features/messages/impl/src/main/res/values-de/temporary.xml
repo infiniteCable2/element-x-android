@@ -82,4 +82,23 @@
     <string name="nova_progress_name_render">Videobotschaft</string>
     <string name="nova_progress_now_delivery">Sende die Antwort</string>
     <string name="nova_progress_name_delivery">Zustellung</string>
+    <string name="nova_progress_jobs">%1$d Aufträge aktiv</string>
+    <string name="nova_progress_stop">Auftrag stoppen</string>
+    <string name="nova_progress_stopping">Stopp angefordert …</string>
+    <string name="nova_progress_denied">Stopp nicht erlaubt</string>
+    <string name="nova_progress_uncertain">Stopp nicht bestätigt</string>
+    <string name="nova_progress_blocked">Blockiert</string>
+    <string name="nova_progress_unknown">Abschluss unbekannt</string>
+    <string name="nova_progress_more">Frühere Schritte anzeigen (%1$d)</string>
+    <string name="nova_progress_omitted">Nicht im Verlauf enthaltene Schritte · %1$d</string>
+    <string name="nova_progress_details">Schrittdetails öffnen</string>
+    <string name="nova_progress_close">Details schließen</string>
+    <string name="nova_progress_tool">Werkzeug</string>
+    <string name="nova_progress_order">Reihenfolge</string>
+    <string name="nova_progress_position">Schritt %1$d von %2$d</string>
+    <string name="nova_progress_code">Exit-Code</string>
+    <string name="nova_progress_safe">Geschützte Angaben sind ausgeblendet.</string>
+    <string name="nova_progress_excerpt">Auszug</string>
+    <string name="nova_progress_action">Aktion</string>
+    <string name="nova_progress_ask">Erneut versuchen</string>
 </resources>

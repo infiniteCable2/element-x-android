@@ -1,7 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.features.messages.impl.timeline.activity
 
+import android.animation.ValueAnimator
 import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -67,30 +86,33 @@ private fun WorkState.label(): Int = when (this) {
     WorkState.CANCELLED -> R.string.nova_progress_cancelled
     WorkState.REJECTED -> R.string.nova_progress_rejected
     WorkState.STALE -> R.string.nova_progress_stale
+    WorkState.UNKNOWN -> R.string.nova_progress_unknown
+    WorkState.BLOCKED -> R.string.nova_progress_blocked
 }
 
 @Composable
-private fun ProgressPhase.headline(): String {
+internal fun ProgressPhase.headline(): String {
     if (state == WorkState.RUNNING || state == WorkState.WAITING) {
-        val active = steps.count { !it.state.terminal }
+        val active = parallel
         val kind = current?.kind
         val title = when {
             kind == null -> stringResource(state.label())
             state == WorkState.WAITING && kind !in waitingKinds -> stringResource(state.label())
-            else -> stringResource(kind.label(true))
+            else -> current?.action ?: stringResource(kind.label(true))
         }
         return if (active > 1) stringResource(R.string.nova_progress_parallel, title, active) else title
     }
     if (steps.isEmpty() || (state != WorkState.SEALED && state != WorkState.COMPLETED)) return stringResource(state.label())
+    val work = steps.filter { it.operation }.ifEmpty { steps.filterNot { it.kind in waitingKinds || it.kind == WorkKind.DELIVERY }.ifEmpty { steps } }
     val label = when {
-        steps.size == 1 -> steps.first().kind.label(false)
-        steps.all { it.kind in research } -> R.string.nova_progress_research
-        steps.all { it.kind in media } -> R.string.nova_progress_media
-        steps.any { it.kind == WorkKind.TEST } -> R.string.nova_progress_name_test
+        work.size == 1 -> work.first().kind.label(false)
+        work.all { it.kind in research } -> R.string.nova_progress_research
+        work.all { it.kind in media } -> R.string.nova_progress_media
+        work.any { it.kind == WorkKind.TEST } -> R.string.nova_progress_name_test
         else -> R.string.nova_progress_name_work
     }
-    val title = stringResource(label)
-    return if (steps.size == 1) title else stringResource(R.string.nova_progress_steps, title, steps.size)
+    val title = work.singleOrNull()?.action ?: stringResource(label)
+    return if (work.size == 1) title else stringResource(R.string.nova_progress_steps, title, work.size)
 }
 
 private val waitingKinds = setOf(WorkKind.APPROVAL, WorkKind.QUESTION, WorkKind.MODEL, WorkKind.QUEUE, WorkKind.RETRY)
@@ -102,10 +124,14 @@ private fun StateIcon(state: WorkState, detail: Boolean = false) {
     val modifier = Modifier.size(if (detail) 16.dp else 18.dp).clearAndSetSemantics {}
     val colors = ElementTheme.colors
     when (state) {
-        WorkState.RUNNING -> CircularProgressIndicator(modifier, colors.textActionAccent, strokeWidth = 2.dp)
-        WorkState.STALE -> Icon(CompoundIcons.Time(), null, modifier, colors.textSecondary)
+        WorkState.RUNNING -> if (ValueAnimator.areAnimatorsEnabled()) {
+            CircularProgressIndicator(modifier, colors.textActionAccent, strokeWidth = 2.dp)
+        } else {
+            Icon(CompoundIcons.Time(), null, modifier, colors.textActionAccent)
+        }
+        WorkState.UNKNOWN, WorkState.STALE -> Icon(CompoundIcons.Time(), null, modifier, colors.textSecondary)
         WorkState.WAITING -> Icon(CompoundIcons.Time(), null, modifier, colors.textActionAccent)
-        WorkState.FAILED, WorkState.REJECTED -> Icon(CompoundIcons.ErrorSolid(), null, modifier, colors.textCriticalPrimary)
+        WorkState.BLOCKED, WorkState.FAILED, WorkState.REJECTED -> Icon(CompoundIcons.ErrorSolid(), null, modifier, colors.textCriticalPrimary)
         WorkState.CANCELLED -> Icon(CompoundIcons.Close(), null, modifier, colors.textSecondary)
         else -> if (detail) Icon(CompoundIcons.Check(), null, modifier, colors.textActionAccent)
         else Icon(CompoundIcons.CheckCircle(), null, modifier, colors.textSecondary)
@@ -132,9 +158,24 @@ private fun DurationText(ms: Long, observedAt: Long? = null) {
 }
 
 @Composable
-internal fun ActivityRow(phase: ProgressPhase, expanded: Boolean, toggle: () -> Unit) {
+internal fun ActivityRow(
+    phase: ProgressPhase,
+    expanded: Boolean,
+    feedback: StopFeedback? = null,
+    onStop: (() -> Unit)? = null,
+    toggle: () -> Unit,
+) {
+    var selected by remember(phase.id) { mutableStateOf<String?>(null) }
+    var limit by remember(phase.id) { mutableIntStateOf(8) }
+    val message = when (feedback) {
+        StopFeedback.PENDING -> R.string.nova_progress_stopping
+        StopFeedback.DENIED -> R.string.nova_progress_denied
+        StopFeedback.UNCONFIRMED -> R.string.nova_progress_uncertain
+        null -> null
+    }
     val colors = ElementTheme.colors
     val fonts = ElementTheme.typography
+    val largeText = LocalDensity.current.fontScale >= 1.5f
     val status = stringResource(phase.state.label())
     val action = stringResource(if (expanded) R.string.nova_progress_collapse else R.string.nova_progress_expand)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -143,7 +184,7 @@ internal fun ActivityRow(phase: ProgressPhase, expanded: Boolean, toggle: () -> 
                 .clickable(onClickLabel = action, role = Role.Button, onClick = toggle)
                 .semantics(mergeDescendants = true) {
                     stateDescription = status
-                    if (phase.state == WorkState.WAITING || phase.state == WorkState.FAILED || phase.state == WorkState.STALE) {
+                    if (feedback != null || phase.state == WorkState.WAITING || phase.state == WorkState.FAILED || phase.state == WorkState.STALE) {
                         liveRegion = LiveRegionMode.Polite
                     }
                 }
@@ -153,7 +194,7 @@ internal fun ActivityRow(phase: ProgressPhase, expanded: Boolean, toggle: () -> 
         ) {
             StateIcon(phase.state)
             Text(
-                phase.headline(),
+                message?.let { stringResource(it) } ?: phase.headline(),
                 Modifier.weight(1f),
                 color = if (expanded || phase.state == WorkState.WAITING) colors.textPrimary else colors.textSecondary,
                 style = if (expanded || phase.state == WorkState.WAITING) fonts.fontBodyMdMedium else fonts.fontBodyMdRegular,
@@ -163,37 +204,132 @@ internal fun ActivityRow(phase: ProgressPhase, expanded: Boolean, toggle: () -> 
         }
         if (expanded) {
             if (phase.steps.isEmpty()) Text(stringResource(R.string.nova_progress_empty), color = colors.textSecondary, style = fonts.fontBodyMdRegular)
+            if (phase.omitted > 0) {
+                Text(stringResource(R.string.nova_progress_omitted, phase.omitted), color = colors.textSecondary, style = fonts.fontBodySmRegular)
+            }
+            val hidden = (phase.steps.size - limit).coerceAtLeast(0)
+            if (hidden > 0) {
+                TextButton(onClick = { limit += 16 }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.nova_progress_more, hidden), color = colors.textActionAccent)
+                }
+            }
+            val details = stringResource(R.string.nova_progress_details)
             for ((index, step) in phase.steps.withIndex()) {
-                val frozen = !step.state.terminal && (phase.state.terminal || phase.state == WorkState.STALE)
-                val border = colors.borderDisabled
-                Row(
-                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
-                        .drawBehind {
-                            val inset = 13.dp.toPx()
-                            val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset
-                            val gap = 12.dp.toPx()
-                            if (index > 0) drawLine(border, Offset(x, 0f), Offset(x, center.y - gap), 1.dp.toPx())
-                            if (index < phase.steps.lastIndex) drawLine(border, Offset(x, center.y + gap), Offset(x, size.height), 1.dp.toPx())
+                if (index < hidden) continue
+                key(step.id) {
+                    val frozen = !step.state.terminal && (phase.state.terminal || phase.state == WorkState.STALE)
+                    val border = colors.borderDisabled
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable(onClickLabel = details, role = Role.Button) { selected = step.id }
+                            .semantics(mergeDescendants = true) {}
+                            .drawBehind {
+                                val inset = 13.dp.toPx()
+                                val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset
+                                val gap = 12.dp.toPx()
+                                if (index > hidden) drawLine(border, Offset(x, 0f), Offset(x, center.y - gap), 1.dp.toPx())
+                                if (index < phase.steps.lastIndex) drawLine(border, Offset(x, center.y + gap), Offset(x, size.height), 1.dp.toPx())
+                            }
+                            .padding(horizontal = 5.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StateIcon(if (frozen) WorkState.STALE else step.state, detail = true)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                step.detail ?: step.action ?: stringResource(step.kind.label(false)),
+                                color = colors.textPrimary, style = fonts.fontBodyMdMedium,
+                            )
+                            val caption = when {
+                                !frozen -> step.state.label()
+                                phase.state == WorkState.SEALED -> R.string.nova_progress_continued
+                                else -> R.string.nova_progress_last
+                            }
+                            val detail = step.exitCode?.let { stringResource(R.string.nova_progress_exit, stringResource(caption), it) }
+                            val context = listOfNotNull(step.tool, detail ?: stringResource(caption)).joinToString(" · ")
+                            Text(context, color = colors.textSecondary, style = fonts.fontBodySmRegular)
+                            if (largeText && step.state.terminal) step.durationMs?.let { DurationText(it) }
                         }
-                        .padding(horizontal = 5.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StateIcon(if (frozen) WorkState.STALE else step.state, detail = true)
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(step.kind.label(false)), color = colors.textPrimary, style = fonts.fontBodyMdMedium)
-                        val caption = when {
-                            !frozen -> step.state.label()
-                            phase.state == WorkState.SEALED -> R.string.nova_progress_continued
-                            else -> R.string.nova_progress_last
-                        }
-                        val detail = step.exitCode?.let { stringResource(R.string.nova_progress_exit, stringResource(caption), it) }
-                        Text(detail ?: stringResource(caption), color = colors.textSecondary, style = fonts.fontBodySmRegular)
+                        if (!largeText && step.state.terminal) step.durationMs?.let { DurationText(it) }
+                        Icon(CompoundIcons.ChevronRight(), null, Modifier.size(16.dp), colors.textSecondary)
                     }
-                    step.durationMs?.let { DurationText(it) }
+                }
+            }
+            if (onStop != null && feedback != StopFeedback.DENIED) {
+                TextButton(onClick = onStop, enabled = feedback != StopFeedback.PENDING, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(
+                        stringResource(if (feedback == StopFeedback.UNCONFIRMED) R.string.nova_progress_ask else R.string.nova_progress_stop),
+                        color = colors.textSecondary,
+                    )
                 }
             }
         }
+        phase.steps.firstOrNull { it.id == selected }?.let { step ->
+            StepDetails(phase, step) { selected = null }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StepDetails(phase: ProgressPhase, step: WorkStep, close: () -> Unit) {
+    val colors = ElementTheme.colors
+    val fonts = ElementTheme.typography
+    val frozen = !step.state.terminal && !phase.active
+    val caption = when {
+        !frozen -> step.state.label()
+        phase.state == WorkState.SEALED -> R.string.nova_progress_continued
+        else -> R.string.nova_progress_last
+    }
+    ModalBottomSheet(
+        onDismissRequest = close,
+        containerColor = colors.bgCanvasDefault,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    step.action ?: stringResource(step.kind.label(false)), Modifier.weight(1f),
+                    color = colors.textPrimary, style = fonts.fontHeadingMdBold,
+                )
+                IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
+                    Icon(CompoundIcons.Close(), stringResource(R.string.nova_progress_close), tint = colors.iconPrimary)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StateIcon(if (frozen) WorkState.STALE else step.state, detail = true)
+                Text(stringResource(caption), Modifier.weight(1f), color = colors.textPrimary, style = fonts.fontBodyMdMedium)
+                if (step.state.terminal) step.durationMs?.let { DurationText(it) }
+            }
+            step.detail?.let { detail ->
+                val code = step.language != null
+                val label = if (code) stringResource(R.string.nova_progress_excerpt) + " · " + step.language
+                else stringResource(R.string.nova_progress_action)
+                Text(label, color = colors.textPrimary, style = fonts.fontBodyMdMedium)
+                SelectionContainer {
+                    Text(
+                        detail, Modifier.fillMaxWidth().background(colors.bgSubtlePrimary, RoundedCornerShape(12.dp)).padding(12.dp),
+                        fontFamily = if (code) FontFamily.Monospace else null, color = colors.textPrimary, style = fonts.fontBodySmRegular,
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.borderDisabled)
+            step.tool?.let { DetailPair(R.string.nova_progress_tool, it) }
+            DetailPair(R.string.nova_progress_order, stringResource(R.string.nova_progress_position, phase.steps.indexOf(step) + 1, phase.steps.size))
+            step.exitCode?.let { DetailPair(R.string.nova_progress_code, it.toString()) }
+            Text(stringResource(R.string.nova_progress_safe), color = colors.textSecondary, style = fonts.fontBodySmRegular)
+        }
+    }
+}
+
+@Composable
+private fun DetailPair(@StringRes label: Int, value: String) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(label), Modifier.weight(1f), color = ElementTheme.colors.textSecondary, style = ElementTheme.typography.fontBodySmRegular)
+        Text(value, Modifier.weight(1f, fill = false), color = ElementTheme.colors.textPrimary, style = ElementTheme.typography.fontBodySmMedium)
     }
 }
 

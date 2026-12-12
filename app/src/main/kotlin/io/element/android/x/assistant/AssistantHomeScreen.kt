@@ -35,12 +35,13 @@ import io.element.android.x.R
 @ContributesBinding(AppScope::class)
 class AssistantHomeScreen(
     private val directory: AssistantDirectory,
+    private val activityLabel: io.element.android.features.assistant.impl.AssistantActivityLabel,
     private val preferences: AppPreferencesStore,
 ) : AssistantHomeContent {
     @Composable
     override fun Render(
         client: MatrixClient, list: LazyListState, add: () -> Unit, openSettings: () -> Unit,
-        conversation: @Composable (RoomSummary, Boolean) -> Unit,
+        conversation: @Composable (RoomSummary, Boolean, String?) -> Unit,
     ) {
         val account = client.sessionId
         val context = LocalContext.current
@@ -71,7 +72,9 @@ class AssistantHomeScreen(
         val needsReview = primary != null && (previousNode?.let { it.sessionId == account && !it.hasSameTargetAs(primary) } == true ||
             previousOperator?.hasSameConfirmedAssistantAs(primary) == false)
         AssistantHomeList(list, conversations, primary, navigation != null, add, ::settings,
-            review = openSettings.takeIf { needsReview }, conversation = conversation)
+            review = openSettings.takeIf { needsReview }) { room, main ->
+            conversation(room, main, activityLabel.title(account, room.roomId))
+        }
     }
 }
 

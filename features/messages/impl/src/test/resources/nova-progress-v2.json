@@ -1,0 +1,184 @@
+{
+  "subscribe": {
+    "v": 2,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "kind": "subscribe"
+  },
+  "snapshot": {
+    "v": 2,
+    "room_id": "!room:example.org",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "rev": 4,
+    "state": "running",
+    "steps": [
+      {
+        "id": "s1",
+        "kind": "web.search",
+        "state": "completed",
+        "duration_ms": 230,
+        "tool": "web_search",
+        "action": "Websuche"
+      },
+      {
+        "id": "s2",
+        "kind": "web.open",
+        "state": "running",
+        "tool": "web_fetch",
+        "action": "Webseite öffnen"
+      }
+    ],
+    "kind": "snapshot",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "cancellable": true,
+    "duration_ms": 420,
+    "omitted_count": 0
+  },
+  "comment": {
+    "msgtype": "m.text",
+    "body": "Ich prüfe noch eine zweite Quelle.",
+    "io.openclaw.progress.v1": {
+      "v": 1,
+      "room_id": "!room:example.org",
+      "request_event_id": "$request",
+      "turn_id": "1234567890abcdef1234567890abcdef",
+      "phase": 1,
+      "rev": 5,
+      "state": "sealed",
+      "steps": [
+        {
+          "id": "s1",
+          "kind": "web.search",
+          "state": "completed",
+          "duration_ms": 230
+        },
+        {
+          "id": "s2",
+          "kind": "web.open",
+          "state": "running"
+        }
+      ],
+      "kind": "summary"
+    },
+    "io.openclaw.progress.v2": {
+      "v": 2,
+      "room_id": "!room:example.org",
+      "request_event_id": "$request",
+      "turn_id": "1234567890abcdef1234567890abcdef",
+      "phase": 1,
+      "rev": 5,
+      "state": "sealed",
+      "steps": [
+        {
+          "id": "s1",
+          "kind": "web.search",
+          "state": "completed",
+          "duration_ms": 230,
+          "tool": "web_search",
+          "action": "Websuche"
+        },
+        {
+          "id": "s2",
+          "kind": "web.open",
+          "state": "running",
+          "tool": "web_fetch",
+          "action": "Webseite öffnen"
+        }
+      ],
+      "kind": "summary",
+      "duration_ms": 420,
+      "omitted_count": 0
+    }
+  },
+  "next": {
+    "v": 2,
+    "room_id": "!room:example.org",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 2,
+    "rev": 1,
+    "state": "running",
+    "steps": [
+      {
+        "id": "s2",
+        "kind": "web.open",
+        "state": "running",
+        "tool": "web_fetch",
+        "action": "Webseite öffnen"
+      }
+    ],
+    "kind": "snapshot",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "after_event_id": "$comment",
+    "cancellable": true,
+    "duration_ms": 701,
+    "omitted_count": 0
+  },
+  "answer": {
+    "msgtype": "m.text",
+    "body": "Fertig.",
+    "io.openclaw.progress.v1": {
+      "v": 1,
+      "room_id": "!room:example.org",
+      "request_event_id": "$request",
+      "turn_id": "1234567890abcdef1234567890abcdef",
+      "phase": 2,
+      "rev": 3,
+      "state": "completed",
+      "steps": [
+        {
+          "id": "s2",
+          "kind": "web.open",
+          "state": "completed",
+          "duration_ms": 630
+        }
+      ],
+      "kind": "summary",
+      "after_event_id": "$comment"
+    },
+    "io.openclaw.progress.v2": {
+      "v": 2,
+      "room_id": "!room:example.org",
+      "request_event_id": "$request",
+      "turn_id": "1234567890abcdef1234567890abcdef",
+      "phase": 2,
+      "rev": 3,
+      "state": "completed",
+      "steps": [
+        {
+          "id": "s2",
+          "kind": "web.open",
+          "state": "completed",
+          "duration_ms": 630,
+          "tool": "web_fetch",
+          "action": "Webseite öffnen"
+        }
+      ],
+      "kind": "summary",
+      "after_event_id": "$comment",
+      "duration_ms": 701,
+      "omitted_count": 0
+    }
+  },
+  "cancel": {
+    "v": 2,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "kind": "cancel",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "cancel_id": "cccccccccccccccccccccccccccccccc"
+  },
+  "cancel_result": {
+    "v": 2,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "kind": "cancel_result",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "cancel_id": "cccccccccccccccccccccccccccccccc",
+    "status": "requested"
+  }
+}

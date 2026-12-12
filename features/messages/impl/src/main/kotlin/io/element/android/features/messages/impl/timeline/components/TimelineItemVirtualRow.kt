@@ -24,7 +24,9 @@ import io.element.android.features.messages.impl.timeline.components.virtual.Tim
 import io.element.android.features.messages.impl.timeline.components.virtual.TimelineItemReadMarkerView
 import io.element.android.features.messages.impl.timeline.components.virtual.TimelineItemRoomBeginningView
 import io.element.android.features.messages.impl.timeline.components.virtual.TimelineLoadingMoreIndicator
+import io.element.android.features.messages.impl.timeline.activity.LocalChatActivity
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.virtual.TimelineActivityModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemDaySeparatorModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemLastForwardIndicatorModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemLoadingIndicatorModel
@@ -42,6 +44,7 @@ fun TimelineItemVirtualRow(
 ) {
     Box(modifier = modifier) {
         when (virtual.model) {
+            is TimelineActivityModel -> LocalChatActivity.current?.Row(virtual.model.phase)
             is TimelineItemDaySeparatorModel -> TimelineItemDaySeparatorView(virtual.model)
             TimelineItemReadMarkerModel -> TimelineItemReadMarkerView()
             TimelineItemRoomBeginningModel -> {
@@ -67,9 +70,9 @@ fun TimelineItemVirtualRow(
                 // the LazyColumn, so its opaque background hides the new items while they slide in from below it.
                 // The padding is a Spacer next to TypingNotificationView rather than part of its modifier, which isn't laid out while it's hidden.
                 Column(modifier = Modifier.fillMaxWidth().background(ElementTheme.colors.bgCanvasDefault)) {
-                    TypingNotificationView(
-                        state = timelineRoomInfo.typingNotificationState,
-                    )
+                    if (LocalChatActivity.current?.live.isNullOrEmpty()) {
+                        TypingNotificationView(state = timelineRoomInfo.typingNotificationState)
+                    }
                     Spacer(modifier = Modifier.height(TIMELINE_BOTTOM_PADDING))
                 }
             }

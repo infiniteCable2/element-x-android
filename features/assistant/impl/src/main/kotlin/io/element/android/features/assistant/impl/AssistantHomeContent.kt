@@ -13,6 +13,14 @@ fun interface AssistantHomeContent {
         list: LazyListState,
         add: () -> Unit,
         openSettings: () -> Unit,
-        conversation: @Composable (RoomSummary, Boolean) -> Unit,
+        conversation: @Composable (RoomSummary, Boolean, String?) -> Unit,
     )
+}
+
+fun interface AssistantActivityLabel {
+    @Composable
+    fun title(
+        account: io.element.android.libraries.matrix.api.core.SessionId,
+        room: io.element.android.libraries.matrix.api.core.RoomId,
+    ): String?
 }

@@ -2,24 +2,30 @@
 package io.element.android.features.messages.impl.timeline.activity
 
 import android.os.SystemClock
-import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import io.element.android.features.messages.impl.timeline.model.TimelineItem
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import io.element.android.features.assistant.impl.AssistantActivityLabel
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.preferences.api.store.AssistantProgressSource
 import io.element.android.libraries.preferences.api.store.AssistantProgressRoute
+import io.element.android.libraries.preferences.api.store.ProgressStop
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -27,17 +33,70 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 
-internal class ChatActivity(val route: AssistantProgressRoute, thread: String?) {
+internal val LocalChatActivity = compositionLocalOf<ChatActivity?> { null }
+
+internal fun StopResult.matches(command: ProgressStop, subscription: String) =
+    command.subscription == subscription && command.request == request && command.turn == turn && command.cancelId == id
+
+internal enum class StopFeedback { PENDING, DENIED, UNCONFIRMED }
+
+internal class ChatActivity(val route: AssistantProgressRoute, private val thread: String?, private val scope: CoroutineScope) {
+    private data class Attempt(val command: ProgressStop, val at: Long, val feedback: StopFeedback)
+    private val stops = mutableStateMapOf<String, Attempt>()
+    var quickStop by mutableStateOf<ProgressPhase?>(null)
+        private set
+    var live by mutableStateOf<List<ProgressPhase>>(emptyList())
+        private set
     val protocol = ProgressProtocol(route.chat.roomId.value, thread)
     private val ledger = ProgressLedger()
     private var rows by mutableStateOf<Map<String, List<ProgressPhase>>>(emptyMap())
+    private var terminalRevision by mutableStateOf(0)
     private val expanded = mutableStateMapOf<PhaseId, Boolean>()
 
-    fun at(id: String) = rows[id].orEmpty()
+    fun phases() = rows
+
+    fun feedback(phase: ProgressPhase) = stops[phase.id.turn]?.feedback.takeIf { phase.active }
+
+    fun stop(phase: ProgressPhase, quick: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val active = ledger.active(now)
+        val current = active.singleOrNull { it.id == phase.id } ?: return
+        if (!current.cancellable || (quick && active.size != 1)) return
+        if (feedback(phase) == StopFeedback.PENDING || feedback(phase) == StopFeedback.DENIED) return
+        val command = ProgressStop(
+            current.subscription ?: return, phase.id.request, phase.id.turn, thread, UUID.randomUUID().toString().replace("-", ""),
+        )
+        val attempt = Attempt(command, now, StopFeedback.PENDING)
+        stops[command.turn] = attempt
+        scope.launch {
+            val sent = try {
+                withTimeoutOrNull(10_000) { route.stop(command) } == true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (sent) delay(15_000)
+            if (stops[command.turn] == attempt) stops[command.turn] = attempt.copy(feedback = StopFeedback.UNCONFIRMED)
+        }
+    }
+
+    private fun acknowledge(subscription: String, result: StopResult) {
+        val attempt = stops[result.turn] ?: return
+        val command = attempt.command
+        if (!result.matches(command, subscription)) return
+        when (result.status) {
+            StopStatus.REQUESTED -> return // The runner may still complete normally.
+            StopStatus.DENIED -> stops[result.turn] = attempt.copy(feedback = StopFeedback.DENIED)
+            StopStatus.UNAVAILABLE -> stops[result.turn] = attempt.copy(feedback = StopFeedback.UNCONFIRMED)
+            else -> ledger.finish(result.request, result.turn, cancelled = result.status == StopStatus.CANCELLED)
+        }
+    }
 
     fun delivered(id: PhaseId) {
         ledger.delivered(id)
@@ -45,7 +104,17 @@ internal class ChatActivity(val route: AssistantProgressRoute, thread: String?) 
     }
 
     private fun refresh() {
-        rows = ledger.visible(SystemClock.elapsedRealtime())
+        val now = SystemClock.elapsedRealtime()
+        rows = ledger.visible(now)
+        live = rows.values.flatten().filter { it.active }
+        val active = ledger.active(now)
+        quickStop = active.singleOrNull()?.takeIf { phase -> phase.cancellable && feedback(phase) != StopFeedback.DENIED && live.any { it.id == phase.id } }
+        for ((key, attempt) in stops.toMap()) {
+            if (active.none { it.id.turn == key }) stops.remove(key)
+            else if (attempt.feedback == StopFeedback.PENDING && now - attempt.at > 25_000) {
+                stops[key] = attempt.copy(feedback = StopFeedback.UNCONFIRMED)
+            }
+        }
     }
 
     suspend fun receive() = coroutineScope {
@@ -63,18 +132,35 @@ internal class ChatActivity(val route: AssistantProgressRoute, thread: String?) 
             }
         }
         schedule()
-        route.snapshots.mapNotNull { protocol.snapshot(it.json, it.subscription) }
-            .flowOn(Dispatchers.Default)
-            .collect {
-                ledger.accept(it, SystemClock.elapsedRealtime())
-                schedule()
+        route.snapshots.map { envelope ->
+            val snapshot = protocol.snapshot(envelope.json, envelope.subscription, envelope.version)
+            val result = if (snapshot == null && envelope.version == 2) protocol.stopResult(envelope.json, envelope.subscription) else null
+            Triple(envelope, snapshot, result)
+        }.flowOn(Dispatchers.Default).collect { (envelope, snapshot, result) ->
+            val now = SystemClock.elapsedRealtime()
+            val received = envelope.receivedAt ?: now
+            when {
+                envelope.disconnected -> ledger.disconnect()
+                now - received >= STALE_MS -> return@collect
+                snapshot != null -> {
+                    ledger.accept(snapshot, received)
+                    if (snapshot.state.terminal) terminalRevision++
+                }
+                result != null -> acknowledge(envelope.subscription, result)
+                else -> return@collect
             }
+            schedule()
+        }
     }
 
     @Composable
     fun Row(phase: ProgressPhase) {
         key(phase.id) {
-            ActivityRow(phase, expanded.containsKey(phase.id)) {
+            val current = if (phase.state.terminal) remember(phase, terminalRevision) { ledger.refine(phase) } else phase
+            ActivityRow(
+                current, expanded.containsKey(phase.id), feedback(phase),
+                onStop = if (phase.active && phase.cancellable) ({ stop(phase) }) else null,
+            ) {
                 if (expanded.remove(phase.id) == null) {
                     if (expanded.size >= 128) expanded.remove(expanded.keys.first())
                     expanded[phase.id] = true
@@ -88,6 +174,7 @@ internal class ChatActivity(val route: AssistantProgressRoute, thread: String?) 
 internal fun rememberChatActivity(source: Flow<AssistantProgressRoute?>?, mode: Timeline.Mode): ChatActivity? {
     if (source == null) return null
     val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     var activity by remember(source, mode) { mutableStateOf<ChatActivity?>(null) }
     LaunchedEffect(source, mode, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -96,7 +183,7 @@ internal fun rememberChatActivity(source: Flow<AssistantProgressRoute?>?, mode: 
                     activity = null
                 } else {
                     val current = activity?.takeIf { it.route.chat == route.chat }
-                        ?: ChatActivity(route, (mode as? Timeline.Mode.Thread)?.threadRootId?.value)
+                        ?: ChatActivity(route, (mode as? Timeline.Mode.Thread)?.threadRootId?.value, scope)
                     activity = current
                     current.receive()
                 }
@@ -106,41 +193,16 @@ internal fun rememberChatActivity(source: Flow<AssistantProgressRoute?>?, mode: 
     return activity
 }
 
-@Composable
-internal fun ActivityAroundEvent(activity: ChatActivity?, item: TimelineItem, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
-    val event = item as? TimelineItem.Event
-    val id = event?.eventId?.value
-    if (activity == null || id == null || event.forwarder != null || event.content == TimelineItemRedactedContent ||
-        (!event.isMine && event.senderId.value != activity.route.chat.confirmedAssistantUserId)
-    ) {
-        content(modifier)
-        return
-    }
-    val anchor = if (event.isMine) null else key(activity, event) {
-        val result by produceState<ProgressProtocol.Anchor?>(null) {
-            val valueFromEvent = withContext(Dispatchers.Default) {
-                if (event.messageShieldProvider(true) != null) return@withContext null
-                val source = event.debugInfo
-                source.originalJson?.takeIf { source.latestEditedJson == null }?.let(activity.protocol::anchor)
-            }
-            if (valueFromEvent != null) {
-                valueFromEvent.summary?.let { activity.delivered(it.id) }
-                value = valueFromEvent
-            }
-        }
-        result
-    }
-    val summary = anchor?.summary
-    Column(modifier) {
-        if (summary != null) activity.Row(summary)
-        content(Modifier)
-        activity.at(id).forEach { phase ->
-            val continuation = anchor != null && phase.after == id && (summary == null ||
-                (summary.state == WorkState.SEALED && summary.id.request == phase.id.request && summary.id.turn == phase.id.turn &&
-                    phase.id.phase == summary.id.phase + 1))
-            if ((event.isMine && phase.after == null) || continuation) {
-                activity.Row(phase)
-            }
-        }
+
+@ContributesBinding(AppScope::class)
+class DefaultAssistantActivityLabel(private val source: AssistantProgressSource) : AssistantActivityLabel {
+    @Composable
+    override fun title(account: SessionId, room: RoomId): String? {
+        val events = remember(account, room) { source.observe(account, room) }
+        val visible = rememberChatActivity(events, Timeline.Mode.Live)?.live.orEmpty()
+        if (visible.size > 1) return androidx.compose.ui.res.stringResource(
+            io.element.android.features.messages.impl.R.string.nova_progress_jobs, visible.size,
+        )
+        return visible.firstOrNull()?.headline()
     }
 }

@@ -226,9 +226,9 @@ class HomeFlowNode(
                     homeState = state,
                     attentionBanner = { AssistantInboxShortcut(matrixClient.sessionId) },
                     assistantContent = { list ->
-                        assistantHome.Render(matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings) { room, main ->
+                        assistantHome.Render(matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings) { room, main, activity ->
                             val summary = androidx.compose.runtime.remember(room) { summaryFactory.create(room) }
-                            io.element.android.features.home.impl.components.AssistantConversationRow(summary, main) {
+                            io.element.android.features.home.impl.components.AssistantConversationRow(summary, main, activity) {
                                 navigateToRoom(room.roomId, null)
                             }
                         }

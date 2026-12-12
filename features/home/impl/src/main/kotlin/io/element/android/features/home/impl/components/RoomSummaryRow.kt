@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -219,10 +220,10 @@ private fun RoomSummaryScaffoldRow(
 }
 
 @Composable
-internal fun AssistantConversationRow(room: RoomListRoomSummary, main: Boolean, onClick: () -> Unit) {
+internal fun AssistantConversationRow(room: RoomListRoomSummary, main: Boolean, activity: String? = null, onClick: () -> Unit) {
     RoomSummaryScaffoldRow(room = room, onClick = { onClick() }) {
         NameAndTimestampRow(room.name, room.timestamp, room.isHighlighted, room.dmUserStatus, mainAssistant = main)
-        MessagePreviewAndIndicatorRow(room, showUnreadCount = false, showAllActivity = true)
+        MessagePreviewAndIndicatorRow(room, showUnreadCount = false, showAllActivity = true, activity = activity)
     }
 }
 
@@ -307,6 +308,7 @@ private fun MessagePreviewAndIndicatorRow(
     showUnreadCount: Boolean,
     showAllActivity: Boolean,
     modifier: Modifier = Modifier,
+    activity: String? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -341,6 +343,19 @@ private fun MessagePreviewAndIndicatorRow(
                     minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            } else if (activity != null && room.latestEvent !is LatestEvent.Sending) {
+                val accent = ElementTheme.colors.textActionAccent
+                val indicator = Modifier.padding(top = 3.dp).size(14.dp).clearAndSetSemantics {}
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    androidx.compose.material3.CircularProgressIndicator(indicator, accent, strokeWidth = 2.dp)
+                } else {
+                    Icon(imageVector = CompoundIcons.Time(), contentDescription = null, modifier = indicator, tint = accent)
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = activity, modifier = Modifier.weight(1f), color = accent, style = ElementTheme.typography.fontBodyMdRegular,
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             } else {
                 if (room.latestEvent is LatestEvent.Sending) {
