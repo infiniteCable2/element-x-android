@@ -16,11 +16,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.collections.immutable.ImmutableList
 import kotlin.math.max
 
 fun DrawScope.drawWaveform(
-    waveformData: ImmutableList<Float>,
+    waveformData: List<Float>,
     canvasSizePx: Size,
     brush: Brush,
     minimumGraphAmplitude: Float = 2F,

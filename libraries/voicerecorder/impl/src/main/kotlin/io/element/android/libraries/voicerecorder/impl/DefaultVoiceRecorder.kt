@@ -104,7 +104,7 @@ class DefaultVoiceRecorder(
 
                         lock.withLock {
                             levels.add(audioLevel)
-                            _state.emit(VoiceRecorderState.Recording(elapsedTime, levels.toList()))
+                            _state.emit(VoiceRecorderState.Recording(elapsedTime, levels.takeLast(128)))
                         }
                         encoder.encode(audio.buffer, audio.readSize)
                     }

@@ -21,6 +21,23 @@ internal suspend fun transcribeSections(
     maxSectionSeconds: Int = 12,
     recognize: suspend (File, Boolean) -> String?,
 ): FileTranscript {
+    return pcm.inputStream().buffered().use { input ->
+        transcribeStream(requireNotNull(pcm.parentFile), format, gapAt, maxSectionSeconds, {
+            val bytes = ByteArray(16384)
+            val read = input.read(bytes)
+            if (read < 0) null else bytes.copyOf(read)
+        }, recognize)
+    }
+}
+
+internal suspend fun transcribeStream(
+    directory: File,
+    format: PcmFormat,
+    gapAt: (seconds: Long) -> String,
+    maxSectionSeconds: Int = 12,
+    next: suspend () -> ByteArray?,
+    recognize: suspend (File, Boolean) -> String?,
+): FileTranscript {
     val sampleBytes = when (format.encoding) {
         AudioFormat.ENCODING_PCM_8BIT -> 1
         AudioFormat.ENCODING_PCM_16BIT -> 2
@@ -29,15 +46,17 @@ internal suspend fun transcribeSections(
         else -> error("Unsupported PCM encoding")
     }
     val frameBytes = sampleBytes * format.channels
-    require(format.rate > 0 && frameBytes > 0 && pcm.length() % frameBytes == 0L)
+    require(format.rate > 0 && frameBytes > 0)
     val window = ByteArray(maxOf(1, format.rate / 50) * frameBytes)
     val texts = mutableListOf<String>()
     var hasWords = false
     var complete = true
     var framesRead = 0L
-    val section = File.createTempFile("utterance-", ".pcm", pcm.parentFile)
+    val section = File.createTempFile("utterance-", ".pcm", directory)
     try {
-        pcm.inputStream().buffered().use { input ->
+        run {
+            var block = ByteArray(0)
+            var offset = 0
             var eof = false
             while (!eof) {
                 var samples = 0L
@@ -49,10 +68,21 @@ internal suspend fun transcribeSections(
                         currentCoroutineContext().ensureActive()
                         var count = 0
                         while (count < window.size) {
-                            val read = input.read(window, count, window.size - count)
-                            if (read < 0) { eof = true; break }
+                            if (offset == block.size) {
+                                val incoming = next()
+                                if (incoming == null) {
+                                    eof = true
+                                    break
+                                }
+                                block = incoming
+                                offset = 0
+                            }
+                            val read = minOf(window.size - count, block.size - offset)
+                            block.copyInto(window, count, offset, offset + read)
+                            offset += read
                             count += read
                         }
+                        require(count % frameBytes == 0)
                         if (count == 0) break
                         val peak = peakLevel(window, count, format.encoding)
                         hasSignal = hasSignal || peak > 0.0

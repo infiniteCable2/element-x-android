@@ -41,7 +41,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import io.element.android.libraries.designsystem.components.media.drawWaveform
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +78,7 @@ internal fun CaptureControls(
     record: (VoiceMessageRecorderEvent) -> Unit,
     sendVoice: () -> Unit,
     send: () -> Unit,
+    dictation: ComposerDictation = remember(state.capturePreferenceKey) { ComposerDictation() },
 ) {
     val context = LocalContext.current
     val root = LocalView.current
@@ -84,7 +87,6 @@ internal fun CaptureControls(
     val key = state.capturePreferenceKey
     var mode by remember(key) { mutableStateOf(CaptureMode.entries.firstOrNull { it.name == prefs.getString(key, null) } ?: CaptureMode.Voice) }
     var menu by remember { mutableStateOf(false) }
-    val dictation = remember(key) { ComposerDictation() }
     DisposableEffect(dictation) { onDispose { dictation.close(discard = false) } }
     fun error() {
         Toast.makeText(context, R.string.error_local_transcript, Toast.LENGTH_SHORT).show()
@@ -116,12 +118,21 @@ internal fun CaptureControls(
         if (mode == CaptureMode.Video && videoPermissions.all { result[it] == true }) startVideo()
     }
     val idle = voice is VoiceMessageState.Idle && !dictation.active && video.camera == null
+    var sendAfterCopy by remember(key) { mutableStateOf(false) }
     var gather by remember(key) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(recording?.file, gather) {
         if (gather && recording != null) {
             gather = false
-            state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform, onCopied = clearVoice))
+            val submit = sendAfterCopy
+            sendAfterCopy = false
+            state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform) {
+                clearVoice()
+                if (submit) send()
+            })
         }
+    }
+    androidx.compose.runtime.LaunchedEffect(voice is VoiceMessageState.Idle) {
+        if (voice is VoiceMessageState.Idle) sendAfterCopy = false
     }
     val canSend = hasText || state.captureParts.isNotEmpty() || voice is VoiceMessageState.Preview
     fun tap() {
@@ -139,6 +150,7 @@ internal fun CaptureControls(
                 else grantVideo.launch(videoPermissions)
             }
             else -> {
+                sendAfterCopy = false
                 gather = true
                 record(VoiceMessageRecorderEvent.Start)
             }
@@ -151,6 +163,7 @@ internal fun CaptureControls(
             false
         } else {
             if (mode == CaptureMode.Voice) {
+                sendAfterCopy = false
                 gather = hasText || state.captureParts.isNotEmpty()
                 record(VoiceMessageRecorderEvent.StartQuick)
             } else tap()
@@ -159,6 +172,7 @@ internal fun CaptureControls(
     }
     val holdEnd by rememberUpdatedState<(Boolean, Boolean) -> Unit> { cancel, single ->
         if (mode == CaptureMode.Voice) {
+            if (cancel) gather = false
             record(if (cancel) VoiceMessageRecorderEvent.Cancel else if (single) VoiceMessageRecorderEvent.StopAndSend else VoiceMessageRecorderEvent.Stop)
         } else if (mode == CaptureMode.Video) video.stop(cancel = cancel, send = single)
         else {
@@ -256,12 +270,19 @@ internal fun CaptureControls(
                 }
             }
         }
-        val sendEnabled = !state.captureBusy && (canSend || dictation.active || video.camera != null) &&
-            voice !is VoiceMessageState.Recording && !dictation.finishing && (video.camera == null || video.ready)
+        val sendEnabled = !state.captureBusy && (canSend || !idle) &&
+            !sendAfterCopy && !dictation.finishing && (video.camera == null || video.ready)
         IconButton(
             onClick = {
                 if (video.camera != null) video.stop(send = true)
                 else if (dictation.active) dictation.pause(send)
+                else if (voice is VoiceMessageState.Recording) {
+                    if (!sendAfterCopy) {
+                        sendAfterCopy = true
+                        gather = true
+                        record(VoiceMessageRecorderEvent.Stop)
+                    }
+                }
                 else if (voice is VoiceMessageState.Preview && recording != null && (hasText || state.captureParts.isNotEmpty())) {
                     state.eventSink(MessageComposerEvent.AddCapture(recording.file, recording.mime, recording.durationMs, recording.waveform) {
                         clearVoice()
@@ -297,11 +318,21 @@ internal fun RowScope.RecordingIndicator(duration: Duration? = null, levels: () 
     }
     val color = ElementTheme.colors.iconSecondary
     Canvas(Modifier.weight(1f).height(22.dp)) {
-        val samples = levels().takeLast((size.width / 4.dp.toPx()).toInt().coerceAtLeast(1))
-        samples.forEachIndexed { index, sample ->
-            val x = size.width * (index + 0.5f) / samples.size
-            val amplitude = size.height * (0.06f + sample * 0.44f)
-            drawLine(color, Offset(x, center.y - amplitude), Offset(x, center.y + amplitude), strokeWidth = 2.dp.toPx())
+        drawCaptureLevels(levels(), color, live = true)
+    }
+}
+
+internal fun DrawScope.drawCaptureLevels(levels: List<Float>, color: androidx.compose.ui.graphics.Color, live: Boolean) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val bars = (size.width / 4.dp.toPx()).toInt().coerceIn(1, 128)
+    val samples = object : AbstractList<Float>() {
+        override val size = bars
+        override fun get(index: Int): Float = when {
+            levels.isEmpty() -> 0f
+            live -> levels.getOrNull(levels.size - bars + index) ?: 0f
+            else -> levels[index * levels.size / bars]
         }
     }
+    val pitch = (size.width / bars).toDp()
+    drawWaveform(samples, size, SolidColor(color), linePadding = pitch - 2.dp)
 }

@@ -26,11 +26,7 @@ internal class ComposerDictation {
         private set
     var finishing by mutableStateOf(false)
         private set
-    var levels by mutableStateOf(List(18) { 0f })
-        private set
-    private fun addLevel(level: Float) {
-        levels = levels.drop(1) + level.coerceIn(0f, 1f)
-    }
+    val levels = CaptureLevels()
 
     private var recognizer: SpeechRecognizer? = null
     private var finishEdit: ((Boolean) -> Unit)? = null
@@ -158,7 +154,7 @@ internal class ComposerDictation {
                 }
                 service.setRecognitionListener(object : SpeechListener() {
                     override fun onRmsChanged(rmsdB: Float) {
-                        if (recognizer === service && source == null) addLevel(rmsdB / 12f)
+                        if (recognizer === service && source == null) levels.add(rmsdB / 12f)
                     }
                     override fun onPartialResults(partialResults: Bundle?) {
                         if (recognizer !== service) return
@@ -180,7 +176,7 @@ internal class ComposerDictation {
                 })
                 service.startListening(intent)
                 if (Build.VERSION.SDK_INT >= 33) source?.start(
-                    onLevel = { if (recognizer === service) addLevel(it) },
+                    onLevel = { if (recognizer === service) levels.add(it) },
                     onFailure = { if (recognizer === service) endSession(null) },
                 )
             } catch (_: RuntimeException) {
@@ -222,7 +218,7 @@ internal class ComposerDictation {
         afterFinal = null
         active = false
         finishing = false
-        levels = List(18) { 0f }
+        levels.reset()
         service?.destroy()
     }
 }

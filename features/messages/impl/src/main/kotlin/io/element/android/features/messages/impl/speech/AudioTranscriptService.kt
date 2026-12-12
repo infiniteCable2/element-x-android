@@ -13,7 +13,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.system.Os
 import android.system.OsConstants
-import android.util.LruCache
+import io.element.android.libraries.di.annotations.RoomCoroutineScope
+import kotlinx.coroutines.CoroutineScope
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.zacsweers.metro.Inject
@@ -27,8 +28,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.util.Locale
 
 internal val LocalAudioTranscriptService = staticCompositionLocalOf<AudioTranscriptService?> { null }
 
@@ -36,61 +35,47 @@ internal class TranscriptMediaFailure(val messageRes: Int) : Exception()
 
 @SingleIn(RoomScope::class)
 @Inject
-class AudioTranscriptService(private val loader: MatrixMediaLoader) {
-    private val cache = LruCache<Pair<io.element.android.libraries.matrix.api.media.MediaSource, String>, FileTranscript>(64)
+class AudioTranscriptService(
+    private val loader: MatrixMediaLoader,
+    @RoomCoroutineScope roomScope: CoroutineScope,
+) {
+    internal val transcripts = ChatTranscripts(roomScope)
 
     @RequiresApi(33)
-    internal suspend fun transcribe(context: Context, content: TranscriptMedia): FileTranscript {
-        val locale = Locale.getDefault().toLanguageTag()
-        val key = content.mediaSource to locale
-        cache.get(key)?.let { return it }
+    internal suspend fun transcribe(context: Context, content: TranscriptMedia, locale: String): FileTranscript {
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) throw TranscriptMediaFailure(R.string.error_local_transcript)
-        val pcm = File.createTempFile("transcript-", ".pcm", context.cacheDir)
-        try {
-            val format = withContext(Dispatchers.IO) {
-                loader.downloadMediaFile(content.mediaSource, content.mimeType, content.filename).getOrElse { failure ->
-                    if (failure is CancellationException) throw failure
-                    throw TranscriptMediaFailure(R.string.screen_room_transcript_download)
-                }.use { file ->
-                    try {
-                        decodeAudio(file.path(), pcm)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        throw TranscriptMediaFailure(R.string.screen_room_transcript_audio_track)
-                    }
-                }
-            }
-            val text = withContext(Dispatchers.IO) {
-                transcribeSections(pcm, format, gapAt = { seconds ->
-                    context.getString(R.string.screen_room_transcript_gap, seconds / 60, seconds % 60)
-                }) { section, _ ->
-                    ParcelFileDescriptor.open(section, ParcelFileDescriptor.MODE_READ_ONLY).use { audio ->
-                        val length = section.length()
-                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
-                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, format.channels)
-                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, format.rate)
-                            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, format.encoding)
-                            putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
-                        }
-                        val result = recognizeFile(context, intent)
-                        // A recognizer can ignore EXTRA_AUDIO_SOURCE. Never display microphone results for a file.
-                        val consumed = Os.lseek(audio.fileDescriptor, 0, OsConstants.SEEK_CUR)
-                        when {
-                            consumed == length && length > 0 -> result
-                            consumed == 0L -> throw FileRecognitionFailure()
-                            else -> null // A partially read utterance cannot be reported as complete.
+        return withContext(Dispatchers.IO) {
+            loader.downloadMediaFile(content.mediaSource, content.mimeType, content.filename).getOrElse { failure ->
+                if (failure is CancellationException) throw failure
+                throw TranscriptMediaFailure(R.string.screen_room_transcript_download)
+            }.use { file ->
+                withDecodedAudio(file.path()) { format, next ->
+                    transcribeStream(context.cacheDir, format, next = next, gapAt = { seconds ->
+                        context.getString(R.string.screen_room_transcript_gap, seconds / 60, seconds % 60)
+                    }) { section, _ ->
+                        ParcelFileDescriptor.open(section, ParcelFileDescriptor.MODE_READ_ONLY).use { audio ->
+                            val length = section.length()
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
+                                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, format.channels)
+                                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, format.rate)
+                                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, format.encoding)
+                                putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+                            }
+                            val result = recognizeFile(context, intent)
+                            // A recognizer can ignore EXTRA_AUDIO_SOURCE. Never display microphone results for a file.
+                            val consumed = Os.lseek(audio.fileDescriptor, 0, OsConstants.SEEK_CUR)
+                            when {
+                                consumed == length && length > 0 -> result
+                                consumed == 0L -> throw FileRecognitionFailure()
+                                else -> null // A partially read utterance cannot be reported as complete.
+                            }
                         }
                     }
                 }
             }
-            if (text.complete && text.text.isNotEmpty()) cache.put(key, text)
-            return text
-        } finally {
-            pcm.delete()
         }
     }
 

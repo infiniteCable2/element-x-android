@@ -26,7 +26,7 @@ sealed interface MessageComposerEvent {
     ) : MessageComposerEvent
     data class RemoveCapture(val id: String) : MessageComposerEvent
     data class CheckInterruptedSend(val alreadySent: Boolean) : MessageComposerEvent
-    data class SendUri(val uri: Uri) : MessageComposerEvent
+    data class AddKeyboardMedia(val uris: List<Uri>) : MessageComposerEvent
     data object CloseSpecialMode : MessageComposerEvent
     data class SetMode(val composerMode: MessageComposerMode) : MessageComposerEvent
     data object AddAttachment : MessageComposerEvent

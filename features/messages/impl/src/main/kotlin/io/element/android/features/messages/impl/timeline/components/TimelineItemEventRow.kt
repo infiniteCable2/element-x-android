@@ -967,7 +967,11 @@ private fun MessageEventBubbleContent(
 
         val contentWithTimestamp = @Composable {
             if (hasTranscript) {
-                TimestampedTranscriptLayout(event.eventId to event.content, timestampedPlayer)
+                TimestampedTranscriptLayout(
+                    event.eventId ?: event.id,
+                    event.content as io.element.android.features.messages.impl.timeline.model.event.TranscriptMedia,
+                    timestampedPlayer,
+                )
             } else {
                 timestampedPlayer()
             }

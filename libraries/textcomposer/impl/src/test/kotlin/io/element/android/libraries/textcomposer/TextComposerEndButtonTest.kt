@@ -151,6 +151,22 @@ class TextComposerEndButtonTest : RobolectricTest() {
         assertThat(editor.fetchSemanticsNode().boundsInRoot.bottom).isAtMost(plus.fetchSemanticsNode().boundsInRoot.top)
     }
 
+    @Test
+    fun `recording starts and stops in the toolbar without adding a second waveform`() = runAndroidComposeUiTest {
+        val voice = androidx.compose.runtime.mutableStateOf<VoiceMessageState>(VoiceMessageState.Idle)
+        val state = aTextEditorStateMarkdown() as TextEditorState.Markdown
+        setTextComposer("", MessageComposerMode.Normal, draftContent = {}, state = state, voice = { voice.value })
+        val editor = onNodeWithTag("text_editor", useUnmergedTree = true)
+        val plus = onNodeWithContentDescription(getString(R.string.rich_text_editor_a11y_add_attachment))
+        val y = plus.fetchSemanticsNode().boundsInRoot.center.y
+        runOnIdle { voice.value = VoiceMessageState.Recording(kotlin.time.Duration.ZERO, kotlinx.collections.immutable.persistentListOf(0.8f)) }
+        editor.assertDoesNotExist()
+        val cancel = onNodeWithContentDescription(getString(CommonStrings.a11y_delete))
+        assertThat(cancel.fetchSemanticsNode().boundsInRoot.center.y).isWithin(1f).of(y)
+        runOnIdle { voice.value = VoiceMessageState.Idle }
+        editor.assertIsDisplayed()
+    }
+
     private fun AndroidComposeUiTest<ComponentActivity>.setTextComposer(
         text: String,
         composerMode: MessageComposerMode,
@@ -158,15 +174,16 @@ class TextComposerEndButtonTest : RobolectricTest() {
         draftContent: (@Composable () -> Unit)? = null,
         state: TextEditorState = aTextEditorStateMarkdown(initialText = text, initialFocus = true),
         onCancelToolbarRecording: (() -> Unit)? = null,
+        voice: () -> VoiceMessageState = { VoiceMessageState.Idle },
     ) {
         setContent {
             TextComposer(
                 modifier = if (draftContent == null) Modifier else Modifier.height(IntrinsicSize.Min),
                 state = state,
-                voiceMessageState = VoiceMessageState.Idle,
+                voiceMessageState = voice(),
                 composerMode = composerMode,
                 draftContent = draftContent,
-                onCancelToolbarRecording = onCancelToolbarRecording,
+                onCancelToolbarRecording = if (voice() is VoiceMessageState.Recording) ({}) else onCancelToolbarRecording,
                 onRequestFocus = {},
                 onSendMessage = {},
                 onResetComposerMode = {},

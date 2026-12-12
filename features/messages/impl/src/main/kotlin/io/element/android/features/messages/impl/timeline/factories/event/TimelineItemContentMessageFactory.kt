@@ -404,6 +404,8 @@ class TimelineItemContentMessageFactory(
                             is GalleryItemType.Video -> {
                                 AttachmentItem(
                                     isVideoNote = item.content.isVideoNote,
+                                    aspectRatio = aspectRatioOf(item.content.info?.width, item.content.info?.height),
+                                    videoDurationMs = item.content.info?.duration?.inWholeMilliseconds ?: 0L,
                                     filename = item.content.filename,
                                     caption = item.content.caption.takeIf { messageType.orderedParts != null },
                                     mimeType = item.content.info?.mimetype ?: MimeTypes.OctetStream,

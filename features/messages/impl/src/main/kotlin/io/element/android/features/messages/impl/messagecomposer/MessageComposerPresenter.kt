@@ -36,7 +36,6 @@ import io.element.android.features.location.api.LocationService
 import io.element.android.features.messages.api.timeline.TextPillificator
 import io.element.android.features.messages.impl.MessagesNavigator
 import io.element.android.features.messages.impl.attachments.Attachment
-import io.element.android.features.messages.impl.attachments.preview.error.sendAttachmentError
 import io.element.android.features.messages.impl.draft.ComposerDraftService
 import io.element.android.features.messages.impl.messagecomposer.suggestions.RoomAliasSuggestionsDataSource
 import io.element.android.features.messages.impl.messagecomposer.suggestions.SuggestionsProcessor
@@ -44,14 +43,12 @@ import io.element.android.features.messages.impl.timeline.TimelineController
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
-import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
-import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.permalink.PermalinkBuilder
@@ -217,11 +214,19 @@ class MessageComposerPresenter(
             }
         )
 
+        // Replacing a file assigns a new part UUID. Caption edits reuse the existing metadata.
+        val previewMedia = remember(captureDraft) {
+            java.util.concurrent.ConcurrentHashMap<String, io.element.android.libraries.mediaviewer.api.local.LocalMedia>()
+        }
+        LaunchedEffect(captures) {
+            previewMedia.keys.retainAll(captures.map { it.id }.toSet())
+        }
+
         suspend fun openDraftPreview(selectedId: String) {
             val mediaParts = captureDraft.parts.value.filter { it.mime != null }
             if (mediaParts.none { it.id == selectedId }) return
             val attachments = mediaParts.map { part ->
-                val media = createLocalMedia(captureDraft.uri(part), part.mime)
+                val media = previewMedia.getOrPut(part.id) { createLocalMedia(captureDraft.uri(part), part.mime) }
                 val info = media.info.copy(
                     filename = part.displayName ?: media.info.filename, caption = part.caption,
                     waveform = part.waveform.takeIf { part.voice },
@@ -424,21 +429,7 @@ class MessageComposerPresenter(
                         slashCommandAction = slashCommandAction,
                     )
                 }
-                is MessageComposerEvent.SendUri -> {
-                    val inReplyToEventId = (messageComposerContext.composerMode as? MessageComposerMode.Reply)?.eventId
-                    sessionCoroutineScope.launch {
-                        val localMedia = createLocalMedia(
-                            uri = event.uri,
-                            mimeType = null,
-                        )
-                        sendAttachment(
-                            attachment = Attachment.Media(localMedia),
-                            inReplyToEventId = inReplyToEventId,
-                        )
-                    }
-
-                    resetComposerModeAfterAttaching()
-                }
+                is MessageComposerEvent.AddKeyboardMedia -> addPicked(event.uris)
                 is MessageComposerEvent.SetMode -> {
                     localCoroutineScope.setMode(event.composerMode, markdownTextEditorState, richTextEditorState)
                 }
@@ -772,21 +763,6 @@ class MessageComposerPresenter(
         )
     }
 
-    private fun CoroutineScope.sendAttachment(
-        attachment: Attachment,
-        inReplyToEventId: EventId?,
-    ) = when (attachment) {
-        is Attachment.Media -> {
-            launch {
-                sendMedia(
-                    uri = attachment.localMedia.uri,
-                    mimeType = attachment.localMedia.info.mimeType,
-                    inReplyToEventId = inReplyToEventId,
-                )
-            }
-        }
-    }
-
     // Creating the LocalMedia queries the ContentResolver and can decode the media, so do it off the main thread
     private suspend fun createLocalMedia(
         uri: Uri,
@@ -848,28 +824,6 @@ class MessageComposerPresenter(
             messageComposerContext.composerMode = MessageComposerMode.Normal
         }
     }
-
-    private suspend fun sendMedia(
-        uri: Uri,
-        mimeType: String,
-        inReplyToEventId: EventId?,
-    ) = runCatchingExceptions {
-        mediaSender.sendMedia(
-            uri = uri,
-            mimeType = mimeType,
-            mediaOptimizationConfig = mediaOptimizationConfigProvider.get(),
-            inReplyToEventId = inReplyToEventId,
-        ).getOrThrow()
-    }
-        .onFailure { cause ->
-            Timber.e(cause, "Failed to send attachment")
-            if (cause is CancellationException) {
-                throw cause
-            } else {
-                val snackbarMessage = SnackbarMessage(sendAttachmentError(cause))
-                snackbarDispatcher.post(snackbarMessage)
-            }
-        }
 
     private fun CoroutineScope.updateDraft(
         draft: ComposerDraft?,

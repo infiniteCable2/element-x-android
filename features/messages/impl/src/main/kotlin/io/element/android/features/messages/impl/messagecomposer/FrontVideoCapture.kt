@@ -48,8 +48,7 @@ internal class FrontVideoCapture(private val context: Context) {
         private set
     var duration by mutableStateOf(Duration.ZERO)
         private set
-    var levels by mutableStateOf(emptyList<Float>())
-        private set
+    val levels = io.element.android.features.messages.impl.speech.CaptureLevels()
 
     @SuppressLint("MissingPermission")
     fun start(onClip: (File, Long, Boolean) -> Unit, onFailure: () -> Unit) {
@@ -61,7 +60,7 @@ internal class FrontVideoCapture(private val context: Context) {
         completion = VideoCaptureCompletion()
         ready = false
         duration = Duration.ZERO
-        levels = emptyList()
+        levels.reset()
         discard = false
         camera = controller
         onStartFailure = onFailure
@@ -82,7 +81,7 @@ internal class FrontVideoCapture(private val context: Context) {
                         val stats = event.recordingStats
                         duration = stats.recordedDurationNanos.nanoseconds
                         val amplitude = stats.audioStats.audioAmplitude.toFloat()
-                        if (amplitude.isFinite() && amplitude >= 0f) levels = (levels + amplitude.coerceAtMost(1f)).takeLast(48)
+                        if (amplitude >= 0f) levels.add(amplitude)
                         if (stats.numBytesRecorded > 0) ready = true
                     }
                     if (event is VideoRecordEvent.Finalize) {

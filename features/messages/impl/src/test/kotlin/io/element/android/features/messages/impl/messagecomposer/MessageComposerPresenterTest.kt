@@ -1324,24 +1324,18 @@ class MessageComposerPresenterTest : RobolectricTest() {
     }
 
     @Test
-    fun `present - send uri`() = runTest {
-        val presenter = createPresenter(
-            room = FakeJoinedRoom(
-                typingNoticeResult = { Result.success(Unit) },
-                liveTimeline = FakeTimeline().apply {
-                    sendFileLambda = { _, _, _, _, _ ->
-                        Result.success(FakeMediaUploadHandler())
-                    }
-                }
-            ),
-        )
-        moleculeFlow(RecompositionMode.Immediate) {
-            val state = presenter.present()
-            remember(state, state.textEditorState.messageHtml()) { state }
-        }.test {
-            val initialState = awaitFirstItem()
-            initialState.eventSink.invoke(MessageComposerEvent.SendUri(Uri.parse("content://uri")))
-            waitForPredicate { mediaPreProcessor.processCallCount == 1 }
+    fun `keyboard media joins the draft without uploading`() = runTest {
+        val uri = Uri.fromFile(captureFolder.newFile("keyboard.jpg").apply { writeText("keyboard") })
+        val second = Uri.fromFile(captureFolder.newFile("second.jpg").apply { writeText("second") })
+        val preview = lambdaRecorder { _: ImmutableList<Attachment>, _: EventId? -> }
+        createPresenter(navigator = FakeMessagesNavigator(onPreviewAttachmentLambda = preview)).test {
+            val state = awaitFirstItem()
+            state.eventSink(MessageComposerEvent.AddKeyboardMedia(listOf(uri, second)))
+            val draft = awaitDraftItem()
+            assertThat(draft.captureParts.map { draft.captureUri(it)?.path?.let(::File)?.readText() })
+                .containsExactly("keyboard", "second").inOrder()
+            preview.assertions().isCalledOnce()
+            assertThat(mediaPreProcessor.processCallCount).isEqualTo(0)
         }
     }
 

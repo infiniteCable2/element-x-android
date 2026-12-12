@@ -190,6 +190,7 @@ fun TimelineItemEventContentView(
                         onContentLayoutChange = calculatedOnContentLayoutChange,
                     ) {
                         TimelineItemVideoView(
+                            eventKey = eventId,
                             content = content,
                             hideMediaContent = hideMediaContent,
                             onContentClick = onContentClick,

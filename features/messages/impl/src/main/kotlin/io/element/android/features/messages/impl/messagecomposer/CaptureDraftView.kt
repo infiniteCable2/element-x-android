@@ -49,6 +49,11 @@ import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
 internal fun CaptureDraftView(state: MessageComposerState) {
+    val frames = androidx.compose.runtime.remember(state.capturePreferenceKey) { android.util.LruCache<Uri, Bitmap>(8) }
+    androidx.compose.runtime.LaunchedEffect(state.captureParts) {
+        val retained = state.captureParts.filter { it.mime != null }.mapNotNull { state.captureUri(it) }.toSet()
+        frames.snapshot().keys.filterNot(retained::contains).forEach { frames.remove(it) }
+    }
     if (state.captureParts.isEmpty() || state.mode.isEditing) return
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text(text = stringResource(R.string.common_capture_draft) + " · " + state.captureParts.size, style = ElementTheme.typography.fontBodySmMedium)
@@ -82,6 +87,7 @@ internal fun CaptureDraftView(state: MessageComposerState) {
                     DraftMediaTile(
                         state.captureUri(part).takeIf { part.mime != null }, part.mime, label, open,
                         waveform = part.waveform,
+                        frames = frames,
                     )
                     if (part.durationMs > 0) {
                         Text(
@@ -110,6 +116,7 @@ internal fun DraftMediaTile(
     label: String,
     modifier: Modifier = Modifier,
     waveform: List<Float> = emptyList(),
+    frames: android.util.LruCache<Uri, Bitmap>? = null,
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
         when {
@@ -117,10 +124,13 @@ internal fun DraftMediaTile(
                 model = uri, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
             )
             mime?.startsWith("video/") == true -> {
-                val frame by produceState<Bitmap?>(null, uri) {
-                    val path = uri?.path ?: return@produceState
-                    value = withContext(Dispatchers.IO) {
-                        ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+                val frame by androidx.compose.runtime.key(uri) {
+                    produceState<Bitmap?>(uri?.let { frames?.get(it) }, uri) {
+                        if (value != null || uri == null) return@produceState
+                        val path = uri.path ?: return@produceState
+                        value = withContext(Dispatchers.IO) {
+                            ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+                        }?.also { frames?.put(uri, it) }
                     }
                 }
                 frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }

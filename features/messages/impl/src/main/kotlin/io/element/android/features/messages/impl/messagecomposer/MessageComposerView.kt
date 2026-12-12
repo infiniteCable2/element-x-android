@@ -41,13 +41,20 @@ internal fun MessageComposerView(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val dictation = remember(state.capturePreferenceKey) { io.element.android.features.messages.impl.speech.ComposerDictation() }
     val video = remember(state.capturePreferenceKey) { FrontVideoCapture(view.context) }
+    val notes = io.element.android.features.messages.impl.timeline.components.event.LocalVideoNotes.current
+    val recording = video.camera != null || dictation.active || voiceMessageState.voiceMessageState is VoiceMessageState.Recording
+    androidx.compose.runtime.DisposableEffect(notes, recording) {
+        notes?.capture(recording)
+        onDispose { notes?.capture(false) }
+    }
     fun sendMessage() {
         state.eventSink(MessageComposerEvent.SendMessage)
     }
 
-    fun sendUri(uri: Uri) {
-        state.eventSink(MessageComposerEvent.SendUri(uri))
+    fun addKeyboardMedia(uris: List<Uri>) {
+        state.eventSink(MessageComposerEvent.AddKeyboardMedia(uris))
     }
 
     fun onAddAttachment() {
@@ -107,8 +114,10 @@ internal fun MessageComposerView(
             modifier = Modifier,
             state = state.textEditorState,
             draftContent = { CaptureDraftView(state) },
+            dictating = dictation.active,
             onCancelToolbarRecording = when {
                 !hasCaptureControls -> null
+                dictation.active -> { { dictation.close(discard = true) } }
                 video.camera != null -> { { video.stop(cancel = true) } }
                 voiceMessageState.voiceMessageState is VoiceMessageState.Recording -> { { onVoiceRecorderEvent(VoiceMessageRecorderEvent.Cancel) } }
                 else -> null
@@ -116,7 +125,7 @@ internal fun MessageComposerView(
             captureControls = if (hasCaptureControls) {
                 { hasText ->
                     CaptureControls(state, hasText, voiceMessageState.voiceMessageState, voiceMessageState.recording, video, onDeleteVoiceMessage,
-                        onVoiceRecorderEvent, onSendVoiceMessage, ::sendMessage)
+                        onVoiceRecorderEvent, onSendVoiceMessage, ::sendMessage, dictation)
                 }
             } else null,
             voiceMessageState = voiceMessageState.voiceMessageState,
@@ -137,7 +146,7 @@ internal fun MessageComposerView(
             resolveAtRoomMentionDisplay = state.resolveAtRoomMentionDisplay,
             onError = ::onError,
             onTyping = ::onTyping,
-            onSelectRichContent = ::sendUri,
+            onSelectRichContent = ::addKeyboardMedia,
         )
     }
 

@@ -22,4 +22,12 @@
     <string name="capture_still_unsent">Keep as draft</string>
     <string name="error_capture_video">Video could not be recorded. Please try again.</string>
     <string name="capture_remove_part">Remove item %1$d, %2$s</string>
+    <string name="a11y_video_note_sound">Play video message with sound</string>
+    <string name="a11y_video_note_replay">Replay video message</string>
+    <string name="a11y_video_note_full">Full screen</string>
+    <string name="a11y_video_note_close">Exit full screen</string>
+    <string name="a11y_video_note_retry">Video unavailable. Tap to retry.</string>
+    <string name="a11y_video_note_position">Seek in video message</string>
+    <string name="a11y_video_note_loading">Opening video message</string>
+    <string name="a11y_video_note_muted">Muted preview</string>
 </resources>

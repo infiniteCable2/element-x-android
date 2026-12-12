@@ -22,4 +22,12 @@
     <string name="capture_still_unsent">Als Entwurf behalten</string>
     <string name="error_capture_video">Das Video konnte nicht aufgenommen werden. Bitte versuche es erneut.</string>
     <string name="capture_remove_part">Teil %1$d entfernen, %2$s</string>
+    <string name="a11y_video_note_sound">Videobotschaft mit Ton abspielen</string>
+    <string name="a11y_video_note_replay">Videobotschaft wiederholen</string>
+    <string name="a11y_video_note_full">Vollbild</string>
+    <string name="a11y_video_note_close">Vollbild schließen</string>
+    <string name="a11y_video_note_retry">Video nicht verfügbar. Zum Wiederholen tippen.</string>
+    <string name="a11y_video_note_position">In der Videobotschaft springen</string>
+    <string name="a11y_video_note_loading">Videobotschaft wird geladen</string>
+    <string name="a11y_video_note_muted">Stumme Vorschau</string>
 </resources>

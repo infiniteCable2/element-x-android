@@ -2,6 +2,7 @@
 package io.element.android.features.messages.impl.speech
 
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,7 +45,7 @@ class TranscriptRowHeightTest : RobolectricTest() {
     private fun checkHeight(content: TimelineItemEventContent) = runAndroidComposeUiTest<ComponentActivity> {
         val event = aTimelineItemEvent(content = content)
         val enabled = mutableStateOf(false)
-        val service = AudioTranscriptService(FakeMatrixMediaLoader())
+        val service = AudioTranscriptService(FakeMatrixMediaLoader(), requireNotNull(activity).lifecycleScope)
         val presenters = aFakeTimelineItemPresenterFactories()
         val show = requireNotNull(activity).getString(R.string.action_show_transcript)
         val hide = requireNotNull(activity).getString(R.string.action_collapse_transcript)
@@ -66,7 +67,10 @@ class TranscriptRowHeightTest : RobolectricTest() {
         runOnIdle { enabled.value = true }
         onNodeWithContentDescription(show).assertExists()
         assertThat(height()).isEqualTo(originalHeight)
+        val before = onNodeWithContentDescription(show).fetchSemanticsNode().boundsInRoot
         onNodeWithContentDescription(show).performClick()
+        val after = onNodeWithContentDescription(hide).fetchSemanticsNode().boundsInRoot
+        assertThat(after).isEqualTo(before)
         assertThat(height()).isGreaterThan(originalHeight)
         onNodeWithContentDescription(hide).performClick()
         assertThat(height()).isEqualTo(originalHeight)

@@ -13,6 +13,14 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import io.element.android.features.messages.impl.timeline.components.event.LocalVideoNotes
+import io.element.android.features.messages.impl.timeline.components.event.VideoNotePlayer
+import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,6 +109,7 @@ class MessagesNode(
     private val audioTranscriptService: AudioTranscriptService,
     private val timelineItemPresenterFactories: TimelineItemPresenterFactories,
     private val mediaPlayer: MediaPlayer,
+    private val mediaLoader: MatrixMediaLoader,
     private val permalinkParser: PermalinkParser,
     private val knockRequestsBannerRenderer: KnockRequestsBannerRenderer,
     private val roomMemberModerationRenderer: RoomMemberModerationRenderer,
@@ -273,12 +282,24 @@ class MessagesNode(
         val activity = requireNotNull(LocalActivity.current)
         val isDark = ElementTheme.isLightTheme.not()
         val canUseOverlay = !isTalkbackActive() && !hasExternalKeyboard()
+        val playbackScope = rememberCoroutineScope()
+        val notes = remember(this) { VideoNotePlayer(context, mediaLoader, playbackScope) }
+        DisposableEffect(notes) { onDispose { notes.close() } }
+        OnLifecycleEvent { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) notes.foreground(true)
+            if (event == Lifecycle.Event.ON_PAUSE) notes.foreground(false)
+        }
         CompositionLocalProvider(
+            LocalVideoNotes provides notes,
             LocalAudioTranscriptService provides audioTranscriptService,
             LocalTimelineItemPresenterFactories provides timelineItemPresenterFactories,
             LocalEventContentValidationState provides eventContentValidationCache,
         ) {
             val state = presenter.present()
+            val inCall = (state.roomCallState as? io.element.android.features.roomcall.api.RoomCallState.OnGoing)?.isUserLocallyInTheCall == true
+            LaunchedEffect(notes, inCall) {
+                mediaPlayer.state.map { it.isPlaying }.distinctUntilChanged().collect { notes.block(inCall || it) }
+            }
 
             BackHandler {
                 state.eventSink(MessagesEvent.MarkAsFullyReadAndExit)

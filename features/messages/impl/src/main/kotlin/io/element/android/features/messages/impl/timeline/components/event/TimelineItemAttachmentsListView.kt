@@ -134,11 +134,26 @@ fun TimelineItemAttachmentsListView(
                         CircularProgressIndicator(modifier = Modifier.padding(8.dp).align(Alignment.CenterHorizontally))
                     }
                     ContentValidationValue.Valid -> {
-                        TranscriptBubble(attachment, enabled = showVideoTranscripts && attachment.isVideoNote, onContentLayoutChange = {}) {
-                            AttachmentListItem(
-                                attachment = attachment,
-                                onClick = { onGalleryItemClick(index) },
-                            )
+                        if (showVideoTranscripts && attachment.isVideoNote && LocalVideoNotes.current != null) {
+                            val id = NoteId(eventId, attachment.mediaSource, index)
+                            TranscriptBubble(attachment, enabled = true, onContentLayoutChange = {}, itemKey = id) {
+                                TimelineItemAspectRatioBox(
+                                    aspectRatio = attachment.aspectRatio?.coerceIn(0.5f, 2.25f) ?: 1f,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black),
+                                ) {
+                                    attachment.thumbnailSource?.let {
+                                        AsyncImage(
+                                            model = MediaRequestData(source = it, kind = MediaRequestData.Kind.Thumbnail(640L)),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.matchParentSize(),
+                                        )
+                                    }
+                                    InlineVideoNote(id, attachment, attachment.fileSize, attachment.videoDurationMs)
+                                }
+                            }
+                        } else {
+                            AttachmentListItem(attachment = attachment, onClick = { onGalleryItemClick(index) })
                         }
                         attachment.caption?.let { caption ->
                             Text(text = caption, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))

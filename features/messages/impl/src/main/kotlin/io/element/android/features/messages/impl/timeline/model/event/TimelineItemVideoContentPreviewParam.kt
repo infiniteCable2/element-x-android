@@ -22,6 +22,8 @@ open class TimelineItemVideoContentPreviewParam : PreviewParameterProvider<Timel
             aTimelineItemVideoContent(aspectRatio = 1.5f),
             aTimelineItemVideoContent(thumbnailMediaSource = MediaSource("https://example.com/thumbnail.jpg")),
             aTimelineItemVideoContent(blurhash = null),
+            aTimelineItemVideoContent().copy(isVideoNote = true),
+            aTimelineItemVideoContent(aspectRatio = 1f, caption = "Nova").copy(isVideoNote = true),
         )
 }
 

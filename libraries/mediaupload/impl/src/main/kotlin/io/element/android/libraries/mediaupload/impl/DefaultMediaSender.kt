@@ -31,10 +31,9 @@ import io.element.android.libraries.mediaupload.api.MediaSenderRoomFactory
 import io.element.android.libraries.mediaupload.api.MediaUploadInfo
 import io.element.android.libraries.mediaupload.api.toGalleryItemInfo
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import timber.log.Timber
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 @ContributesBinding(RoomScope::class)
 class DefaultMediaSenderFactory(
@@ -78,8 +77,8 @@ class DefaultMediaSender(
     private val timelineMode: Timeline.Mode,
     private val mediaOptimizationConfigProvider: MediaOptimizationConfigProvider,
 ) : MediaSender {
-    private val ongoingUploadJobs = ConcurrentHashMap<Job.Key, MediaUploadHandler>()
-    val hasOngoingMediaUploads get() = ongoingUploadJobs.isNotEmpty()
+    private val ongoingUploadJobs = AtomicInteger()
+    val hasOngoingMediaUploads get() = ongoingUploadJobs.get() > 0
 
     override suspend fun preProcessMedia(
         uri: Uri,
@@ -194,7 +193,7 @@ class DefaultMediaSender(
                 inReplyToEventId = inReplyToEventId,
             )
                 .flatMapCatching { uploadHandler ->
-                    uploadHandler.await()
+                    uploadHandler.awaitTracked()
                 }
         }
             .handleSendResult(galleryLogId)
@@ -202,16 +201,26 @@ class DefaultMediaSender(
 
     private fun Result<Unit>.handleSendResult(mediaId: String) = this
         .onFailure { error ->
-            val job = ongoingUploadJobs.remove(Job)
-            Timber.e(error, "Sending media $mediaId failed. Removing ongoing upload job. Total: ${ongoingUploadJobs.size}")
-            if (error !is CancellationException) {
-                job?.cancel()
+            if (error !is CancellationException) Timber.e(error, "Sending media $mediaId failed")
+        }
+        .onSuccess { Timber.d("Sent media $mediaId successfully") }
+
+    // Keep ownership on the coroutine stack, including galleries and simultaneous sends.
+    private suspend fun MediaUploadHandler.awaitTracked(): Result<Unit> {
+        ongoingUploadJobs.incrementAndGet()
+        try {
+            val result = try {
+                await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
             }
+            return result.onFailure { if (it !is CancellationException) cancel() }
+        } finally {
+            ongoingUploadJobs.decrementAndGet()
         }
-        .onSuccess {
-            Timber.d("Sent media $mediaId successfully. Removing ongoing upload job. Total: ${ongoingUploadJobs.size}")
-            ongoingUploadJobs.remove(Job)
-        }
+    }
 
     private suspend fun Timeline.sendMedia(
         uploadInfo: MediaUploadInfo,
@@ -270,14 +279,7 @@ class DefaultMediaSender(
             }
         }
 
-        // We handle the cancellations here manually, so we suppress the warning
-        @Suppress("RunCatchingNotAllowed")
-        return handler
-            .mapCatching { uploadHandler ->
-                Timber.d("Added ongoing upload job, total: ${ongoingUploadJobs.size + 1}")
-                ongoingUploadJobs[Job] = uploadHandler
-                uploadHandler.await()
-            }
+        return handler.flatMapCatching { it.awaitTracked() }
     }
 
     /**

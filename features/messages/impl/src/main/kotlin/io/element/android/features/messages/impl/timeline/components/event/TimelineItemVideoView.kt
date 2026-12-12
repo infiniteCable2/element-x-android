@@ -66,6 +66,7 @@ fun TimelineItemVideoView(
     onShowContentClick: () -> Unit,
     contentValidationState: ContentValidationState,
     modifier: Modifier = Modifier,
+    eventKey: Any? = null,
 ) {
     val isTalkbackActive = isTalkbackActive()
     val a11yLabel = stringResource(CommonStrings.common_video)
@@ -81,10 +82,14 @@ fun TimelineItemVideoView(
         }
 
         val eventContentValidation by contentValidationState.collectOverallState()
+        val inline = content.isVideoNote && !hideMediaContent && eventContentValidation.isValid() && LocalVideoNotes.current != null
         val isContentBeingValidated = !eventContentValidation.isValidated()
         TimelineItemAspectRatioBox(
             modifier = containerModifier.blurHashBackground(content.blurHash, alpha = 0.9f),
-            aspectRatio = coerceRatioWhenHidingContent(content.aspectRatio, hideMediaContent),
+            aspectRatio = coerceRatioWhenHidingContent(
+                if (content.isVideoNote) content.aspectRatio?.coerceIn(0.5f, 2.25f) else content.aspectRatio,
+                hideMediaContent,
+            ),
             contentAlignment = Alignment.Center,
         ) {
             ProtectedView(
@@ -97,7 +102,7 @@ fun TimelineItemVideoView(
                         .fillMaxWidth()
                         .then(if (isLoaded) Modifier.background(Color.White) else Modifier)
                         .then(
-                            if (!isTalkbackActive && onContentClick != null) {
+                            if (!inline && !isTalkbackActive && onContentClick != null) {
                                 Modifier
                                     .combinedClickable(
                                         interactionSource = null,
@@ -117,7 +122,7 @@ fun TimelineItemVideoView(
                             height = content.thumbnailHeight?.toLong() ?: MAX_THUMBNAIL_HEIGHT,
                         )
                     ),
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (content.isVideoNote) ContentScale.Fit else ContentScale.Crop,
                     alignment = Alignment.Center,
                     contentDescription = description,
                     onState = { state ->
@@ -132,7 +137,15 @@ fun TimelineItemVideoView(
                     },
                 )
 
-                if (!isContentBeingValidated) {
+                if (inline) {
+                    InlineVideoNote(
+                        NoteId(eventKey, content.mediaSource),
+                        content,
+                        content.fileSize,
+                        content.duration.inWholeMilliseconds,
+                        onLongClick,
+                    )
+                } else if (!isContentBeingValidated) {
                     Box(
                         modifier = Modifier.roundedBackground(),
                         contentAlignment = Alignment.Center,

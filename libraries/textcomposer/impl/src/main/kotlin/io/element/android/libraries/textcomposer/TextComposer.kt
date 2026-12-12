@@ -142,7 +142,7 @@ fun TextComposer(
     onError: (Throwable) -> Unit,
     onTyping: (Boolean) -> Unit,
     onReceiveSuggestion: (Suggestion?) -> Unit,
-    onSelectRichContent: ((Uri) -> Unit)?,
+    onSelectRichContent: ((List<Uri>) -> Unit)?,
     resolveMentionDisplay: (text: String, url: String) -> TextDisplay,
     resolveAtRoomMentionDisplay: () -> TextDisplay,
     modifier: Modifier = Modifier,
@@ -151,6 +151,7 @@ fun TextComposer(
     captureControls: (@Composable (Boolean) -> Unit)? = null,
     draftContent: (@Composable () -> Unit)? = null,
     onCancelToolbarRecording: (() -> Unit)? = null,
+    dictating: Boolean = false,
 ) {
     val markdown = when (state) {
         is TextEditorState.Markdown -> state.state.text.value()
@@ -230,7 +231,7 @@ fun TextComposer(
                             resolveMentionDisplay = resolveMentionDisplay,
                             resolveRoomMentionDisplay = resolveAtRoomMentionDisplay,
                             onError = onError,
-                            onRichContentSelected = onSelectRichContent,
+                            onRichContentSelected = onSelectRichContent?.let { add -> { uri -> add(listOf(uri)) } },
                             onTyping = onTyping,
                         )
                     }
@@ -454,9 +455,9 @@ fun TextComposer(
             voiceMessageState = voiceMessageState,
             isRoomEncrypted = state.isRoomEncrypted,
             modifier = layoutModifier,
-            textInput = if (recordingInToolbar) recordingEditor else textInput,
+            textInput = if (recordingInToolbar && !dictating) recordingEditor else textInput,
             endButtonParams = endButtonParams,
-            voiceRecording = if (recordingInToolbar) recordingEditor else voiceRecording,
+            voiceRecording = voiceRecording,
             onAddAttachment = onAddAttachment,
             onCancelToolbarRecording = onCancelToolbarRecording,
             onDeleteVoiceMessage = onDeleteVoiceMessage,
@@ -593,8 +594,9 @@ private fun StandardLayout(
             }
         }
         val editor = @Composable {
-            val movableVoiceRecording = remember { movableContentOf { voiceRecording() } }
-            if (voiceMessageState is VoiceMessageState.Idle) {
+            val currentRecording by rememberUpdatedState(voiceRecording)
+            val movableVoiceRecording = remember { movableContentOf { currentRecording() } }
+            if (onCancelToolbarRecording != null || voiceMessageState is VoiceMessageState.Idle) {
                 textInput()
             } else if (composerMode is MessageComposerMode.Special) {
                 TextInputBox(

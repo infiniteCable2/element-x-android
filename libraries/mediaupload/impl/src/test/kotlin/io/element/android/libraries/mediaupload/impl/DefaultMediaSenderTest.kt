@@ -30,7 +30,6 @@ import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.File
@@ -125,36 +124,35 @@ class DefaultMediaSenderTest : RobolectricTest() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `given a cancellation in the media upload when sending the job is cancelled`() = runTest(StandardTestDispatcher()) {
-        val sendFileResult =
-            lambdaRecorder<File, FileInfo, String?, String?, EventId?, Result<FakeMediaUploadHandler>> { _, _, _, _, _ ->
-                Result.success(FakeMediaUploadHandler())
+    fun `cancelling one upload keeps its concurrent neighbour tracked`() = runTest(StandardTestDispatcher()) {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var waiting = 0
+        val room = FakeJoinedRoom(liveTimeline = FakeTimeline().apply {
+            sendFileLambda = { _, _, _, _, _ ->
+                Result.success(object : io.element.android.libraries.matrix.api.media.MediaUploadHandler {
+                    override suspend fun await(): Result<Unit> {
+                        waiting++
+                        gate.await()
+                        return Result.success(Unit)
+                    }
+                    override fun cancel() = error("An unrelated handler was cancelled")
+                })
             }
-        val room = FakeJoinedRoom(
-            liveTimeline = FakeTimeline().apply {
-                sendFileLambda = sendFileResult
-            },
-        )
+        })
         val sender = createDefaultMediaSender(room = room)
-        val sendJob = launch {
-            val uri = Uri.parse("content://image.jpg")
-            sender.sendMedia(uri = uri, mimeType = MimeTypes.Jpeg, mediaOptimizationConfig = mediaOptimizationConfig)
+        val jobs = List(2) { index ->
+            launch {
+                sender.sendMedia(uri = Uri.parse("content://image$index.jpg"), mimeType = MimeTypes.Jpeg, mediaOptimizationConfig = mediaOptimizationConfig)
+            }
         }
-        // Wait until several internal tasks run and the file is being uploaded
-        advanceTimeBy(3L)
-
-        // Assert the file is being uploaded
+        testScheduler.advanceUntilIdle()
+        assertThat(waiting).isEqualTo(2)
+        jobs.first().cancel()
+        testScheduler.runCurrent()
         assertThat(sender.hasOngoingMediaUploads).isTrue()
-
-        // Cancel the coroutine
-        sendJob.cancel()
-
-        // Wait for the coroutine cleanup to happen
-        advanceTimeBy(1L)
-
-        // Assert the file is not being uploaded anymore
+        gate.complete(Unit)
+        jobs.last().join()
         assertThat(sender.hasOngoingMediaUploads).isFalse()
-        sendFileResult.assertions().isCalledOnce()
     }
 
     @Test

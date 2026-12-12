@@ -9,12 +9,45 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import java.io.File
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 internal data class PcmFormat(val rate: Int, val channels: Int, val encoding: Int)
 
 // RecognitionService expects raw PCM rather than a Matrix Ogg/Opus or AAC container.
-internal suspend fun decodeAudio(source: String, destination: File): PcmFormat {
+internal suspend fun <T> withDecodedAudio(
+    source: String,
+    consume: suspend (PcmFormat, suspend () -> ByteArray?) -> T,
+): T = coroutineScope {
+    // At most two decoded buffers ahead. A short read, retry, or cancellation never leaves a PCM recording on disk.
+    val chunks = Channel<Pair<PcmFormat, ByteArray>>(2)
+    val producer = launch {
+        try {
+            decodeAudio(source) { format, bytes -> chunks.send(format to bytes) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            chunks.close(TranscriptMediaFailure(io.element.android.features.messages.impl.R.string.screen_room_transcript_audio_track))
+        } finally {
+            chunks.close()
+        }
+    }
+    try {
+        val first = chunks.receive()
+        var initial: ByteArray? = first.second
+        consume(first.first) {
+            initial?.also { initial = null } ?: chunks.receiveCatching().let { result ->
+                result.exceptionOrNull()?.let { throw it }
+                result.getOrNull()?.second
+            }
+        }
+    } finally {
+        producer.cancel()
+    }
+}
+
+private suspend fun decodeAudio(source: String, emit: suspend (PcmFormat, ByteArray) -> Unit) {
     val extractor = MediaExtractor()
     try {
         extractor.setDataSource(source)
@@ -27,7 +60,7 @@ internal suspend fun decodeAudio(source: String, destination: File): PcmFormat {
         try {
             decoder.configure(format, null, null, 0)
             decoder.start()
-            return destination.outputStream().channel.use { output ->
+            run {
                 var inputEnded = false
                 var outputEnded = false
                 var pcm: PcmFormat? = null
@@ -49,6 +82,7 @@ internal suspend fun decodeAudio(source: String, destination: File): PcmFormat {
                     }
                     val index = decoder.dequeueOutputBuffer(info, 10_000)
                     if (index >= 0) {
+                        var block: ByteArray? = null
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                             val decoded = decoder.getOutputFormat(index)
                             val next = PcmFormat(
@@ -62,9 +96,10 @@ internal suspend fun decodeAudio(source: String, destination: File): PcmFormat {
                             val buffer = requireNotNull(decoder.getOutputBuffer(index))
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
-                            while (buffer.hasRemaining()) output.write(buffer)
+                            block = ByteArray(info.size).also { buffer.get(it) }
                         }
                         decoder.releaseOutputBuffer(index, false)
+                        block?.let { emit(requireNotNull(pcm), it) }
                         outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     }
                 }

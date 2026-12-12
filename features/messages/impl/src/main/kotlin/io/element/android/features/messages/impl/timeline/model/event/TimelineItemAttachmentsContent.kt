@@ -39,4 +39,6 @@ data class AttachmentItem(
     val fileExtension: String,
     val caption: String? = null,
     val isVideoNote: Boolean = false,
+    val aspectRatio: Float? = null,
+    val videoDurationMs: Long = 0L,
 ) : TranscriptMedia

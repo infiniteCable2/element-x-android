@@ -22,6 +22,44 @@ import org.junit.Test
 class CaptureModeGestureTest : RobolectricTest() {
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun `send recording stops once and submits only after the draft copy`() = runAndroidComposeUiTest<ComponentActivity> {
+        val host = requireNotNull(activity)
+        val events = mutableListOf<VoiceMessageRecorderEvent>()
+        val copies = mutableListOf<MessageComposerEvent.AddCapture>()
+        val ready = androidx.compose.runtime.mutableStateOf(false)
+        var sends = 0
+        var cleared = 0
+        setContent {
+            val state = remember {
+                aMessageComposerState(eventSink = { if (it is MessageComposerEvent.AddCapture) copies += it }).copy(capturePreferenceKey = "submit-test")
+            }
+            CaptureControls(
+                state = state,
+                hasText = true,
+                voice = VoiceMessageState.Recording(kotlin.time.Duration.ZERO, kotlinx.collections.immutable.persistentListOf(0.5f)),
+                recording = if (ready.value) io.element.android.features.messages.api.timeline.voicemessages.composer.CapturedVoice(
+                    java.io.File("test.ogg"), "audio/ogg", 1000, listOf(0.5f),
+                ) else null,
+                video = remember { FrontVideoCapture(host) },
+                clearVoice = { cleared++ }, record = { events += it }, sendVoice = { error("unexpected") }, send = { sends++ },
+            )
+        }
+        onNodeWithContentDescription(host.getString(io.element.android.libraries.ui.strings.CommonStrings.action_send_message)).performClick()
+        runOnIdle {
+            assertThat(events).containsExactly(VoiceMessageRecorderEvent.Stop)
+            assertThat(sends).isEqualTo(0)
+            ready.value = true
+        }
+        runOnIdle {
+            assertThat(sends).isEqualTo(0)
+            copies.single().onCopied()
+            assertThat(cleared).isEqualTo(1)
+            assertThat(sends).isEqualTo(1)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun `tap records and early upward swipe opens the mode picker without recording`() = runAndroidComposeUiTest<ComponentActivity> {
         val host = requireNotNull(activity)
         val voice = host.getString(R.string.common_capture_voice)

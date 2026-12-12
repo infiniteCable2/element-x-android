@@ -22,6 +22,23 @@ class TranscriptSectionsTest {
     }
 
     @Test
+    fun `decoder buffers can split frames and recognition starts before the last buffer`() = runTest {
+        val bytes = ByteArray(30000) { 60 }
+        var index = 0
+        val received = ByteArrayOutputStream()
+        val result = transcribeStream(folder.root, PcmFormat(1000, 1, AudioFormat.ENCODING_PCM_16BIT), { "gap" }, next = {
+            if (index >= bytes.size) null else bytes.copyOfRange(index, minOf(bytes.size, index + 237)).also { index += it.size }
+        }) { file, _ ->
+            if (received.size() == 0) assertThat(index).isLessThan(bytes.size)
+            received.write(file.readBytes())
+            "ok"
+        }
+        assertThat(result.text).isEqualTo("ok ok")
+        assertThat(received.toByteArray()).isEqualTo(bytes)
+        assertThat(folder.root.listFiles()).isEmpty()
+    }
+
+    @Test
     fun `a long recording with pauses sends every voiced sample through recognition including the final one`() = runTest {
         val rate = 16000
         val pcm = folder.newFile()
