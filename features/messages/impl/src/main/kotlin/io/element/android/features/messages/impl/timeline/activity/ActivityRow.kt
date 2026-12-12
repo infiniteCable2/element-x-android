@@ -55,6 +55,9 @@ import io.element.android.features.messages.impl.R
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import java.util.Locale
 
 @StringRes
 private fun WorkKind.label(active: Boolean): Int = when (this) {
@@ -90,29 +93,48 @@ private fun WorkState.label(): Int = when (this) {
     WorkState.BLOCKED -> R.string.nova_progress_blocked
 }
 
+@StringRes
+private fun WorkError.label(): Int = when (this) {
+    WorkError.TIMEOUT -> R.string.nova_progress_param_timeout
+    WorkError.DENIED -> R.string.nova_progress_param_denied
+    WorkError.UNAVAILABLE -> R.string.nova_progress_param_unavailable
+    WorkError.INVALID_INPUT -> R.string.nova_progress_param_invalid_input
+    WorkError.FAILED -> R.string.nova_progress_param_unspecified
+}
+
+private fun String.displayName() = replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) }
+
+@Composable
+private fun WorkStep.title(active: Boolean = false): String = action ?: tool?.displayName() ?: stringResource(kind.label(active))
+
+@Composable
+private fun JsonPrimitive.parameterValue(): String = when (booleanOrNull) {
+    true -> stringResource(R.string.nova_progress_param_yes)
+    false -> stringResource(R.string.nova_progress_param_no)
+    null -> content.replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator)
+}
+
 @Composable
 internal fun ProgressPhase.headline(): String {
     if (state == WorkState.RUNNING || state == WorkState.WAITING) {
         val active = parallel
-        val kind = current?.kind
+        val step = current
         val title = when {
-            kind == null -> stringResource(state.label())
-            state == WorkState.WAITING && kind !in waitingKinds -> stringResource(state.label())
-            else -> current?.action ?: stringResource(kind.label(true))
+            step == null -> stringResource(state.label())
+            state == WorkState.WAITING && step.kind !in waitingKinds -> stringResource(state.label())
+            else -> step.title(active = true)
         }
         return if (active > 1) stringResource(R.string.nova_progress_parallel, title, active) else title
     }
     if (steps.isEmpty() || (state != WorkState.SEALED && state != WorkState.COMPLETED)) return stringResource(state.label())
     val work = steps.filter { it.operation }.ifEmpty { steps.filterNot { it.kind in waitingKinds || it.kind == WorkKind.DELIVERY }.ifEmpty { steps } }
     val label = when {
-        work.size == 1 -> work.first().kind.label(false)
         work.all { it.kind in research } -> R.string.nova_progress_research
         work.all { it.kind in media } -> R.string.nova_progress_media
         work.any { it.kind == WorkKind.TEST } -> R.string.nova_progress_name_test
         else -> R.string.nova_progress_name_work
     }
-    val title = work.singleOrNull()?.action ?: stringResource(label)
-    return if (work.size == 1) title else stringResource(R.string.nova_progress_steps, title, work.size)
+    return work.singleOrNull()?.title() ?: stringResource(R.string.nova_progress_steps, stringResource(label), work.size)
 }
 
 private val waitingKinds = setOf(WorkKind.APPROVAL, WorkKind.QUESTION, WorkKind.MODEL, WorkKind.QUEUE, WorkKind.RETRY)
@@ -237,7 +259,7 @@ internal fun ActivityRow(
                         StateIcon(if (frozen) WorkState.STALE else step.state, detail = true)
                         Column(Modifier.weight(1f)) {
                             Text(
-                                step.detail ?: step.action ?: stringResource(step.kind.label(false)),
+                                step.detail ?: step.title(),
                                 color = colors.textPrimary, style = fonts.fontBodyMdMedium,
                             )
                             val caption = when {
@@ -246,7 +268,10 @@ internal fun ActivityRow(
                                 else -> R.string.nova_progress_last
                             }
                             val detail = step.exitCode?.let { stringResource(R.string.nova_progress_exit, stringResource(caption), it) }
-                            val context = listOfNotNull(step.tool, detail ?: stringResource(caption)).joinToString(" · ")
+                            val context = listOfNotNull(
+                                step.tool?.takeIf { step.action != null || step.detail != null },
+                                detail ?: stringResource(caption),
+                            ).joinToString(" · ")
                             Text(context, color = colors.textSecondary, style = fonts.fontBodySmRegular)
                             if (largeText && step.state.terminal) step.durationMs?.let { DurationText(it) }
                         }
@@ -292,7 +317,7 @@ private fun StepDetails(phase: ProgressPhase, step: WorkStep, close: () -> Unit)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    step.action ?: stringResource(step.kind.label(false)), Modifier.weight(1f),
+                    step.title(), Modifier.weight(1f),
                     color = colors.textPrimary, style = fonts.fontHeadingMdBold,
                 )
                 IconButton(onClick = close, modifier = Modifier.size(48.dp)) {
@@ -317,18 +342,27 @@ private fun StepDetails(phase: ProgressPhase, step: WorkStep, close: () -> Unit)
                 }
             }
             HorizontalDivider(color = colors.borderDisabled)
+            step.error?.let { DetailPair(R.string.nova_progress_param_reason, stringResource(it.label())) }
             step.tool?.let { DetailPair(R.string.nova_progress_tool, it) }
+            for ((name, value) in step.parameters) {
+                DetailPair(name.displayName(), value.parameterValue())
+            }
             DetailPair(R.string.nova_progress_order, stringResource(R.string.nova_progress_position, phase.steps.indexOf(step) + 1, phase.steps.size))
             step.exitCode?.let { DetailPair(R.string.nova_progress_code, it.toString()) }
-            Text(stringResource(R.string.nova_progress_safe), color = colors.textSecondary, style = fonts.fontBodySmRegular)
+            if (step.redacted) {
+                Text(stringResource(R.string.nova_progress_safe), color = colors.textSecondary, style = fonts.fontBodySmRegular)
+            }
         }
     }
 }
 
 @Composable
-private fun DetailPair(@StringRes label: Int, value: String) {
+private fun DetailPair(@StringRes label: Int, value: String) = DetailPair(stringResource(label), value)
+
+@Composable
+private fun DetailPair(label: String, value: String) {
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(label), Modifier.weight(1f), color = ElementTheme.colors.textSecondary, style = ElementTheme.typography.fontBodySmRegular)
+        Text(label, Modifier.weight(1f), color = ElementTheme.colors.textSecondary, style = ElementTheme.typography.fontBodySmRegular)
         Text(value, Modifier.weight(1f, fill = false), color = ElementTheme.colors.textPrimary, style = ElementTheme.typography.fontBodySmMedium)
     }
 }

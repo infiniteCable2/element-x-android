@@ -47,12 +47,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
 
-internal const val PROGRESS_TYPE = "io.openclaw.progress.v1"
-
-internal const val PROGRESS_TYPE_V2 = "io.openclaw.progress.v2"
-
-internal fun cancelRequest(room: RoomId, stop: ProgressStop) = buildJsonObject {
-    put("v", 2)
+internal fun cancelRequest(room: RoomId, stop: ProgressStop, version: Int) = buildJsonObject {
+    require(version == 2 || version == 3)
+    put("v", version)
     put("kind", "cancel")
     put("room_id", room.value)
     put("subscription_id", stop.subscription)
@@ -138,7 +135,8 @@ class VerifiedAssistantProgress(
 
     private fun subscribe(chat: AssistantChat): Flow<ProgressEnvelope> = channelFlow {
         val confirmed = capability.inspect(chat) ?: error("No capability proof")
-        if ((!confirmed.progress && !confirmed.progressV2) || !chat.hasSameConfirmedAssistantAs(confirmed.agent.chat)) {
+        val version = confirmed.progressVersion
+        if (version == null || !chat.hasSameConfirmedAssistantAs(confirmed.agent.chat)) {
             send(ProgressEnvelope("", "", disconnected = true))
             return@channelFlow
         }
@@ -146,8 +144,7 @@ class VerifiedAssistantProgress(
         val user = UserId(checkNotNull(chat.confirmedAssistantUserId))
         val peer = MatrixDevicePeer(user, DeviceId(checkNotNull(chat.confirmedAssistantDeviceId)), requireVerified = true)
         val subscription = UUID.randomUUID().toString().replace("-", "")
-        val version = if (confirmed.progressV2) 2 else 1
-        val type = if (confirmed.progressV2) PROGRESS_TYPE_V2 else PROGRESS_TYPE
+        val type = "io.openclaw.progress.v$version"
         val channel = channels.create(client, peer, setOf(type))
         // Register before sending. The first snapshot may arrive immediately, even before send returns.
         val receiver = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -160,7 +157,7 @@ class VerifiedAssistantProgress(
         }
         try {
             withTimeout(10_000) { channel.awaitReady() }
-            if (confirmed.progressV2) {
+            if (version >= 2) {
                 val sender = Sender(subscription) { command ->
                     withContext(Dispatchers.IO) {
                         if (client.verifiedAssistantPeer(chat.sessionId, chat.roomId) != user) return@withContext false
@@ -172,7 +169,7 @@ class VerifiedAssistantProgress(
                         val active = synchronized(leases) {
                             senders[chat]?.subscription == subscription && (leases[chat]?.readers ?: 0) > 0
                         }
-                        active && receiver.isActive && channel.isActive && channel.send(type, cancelRequest(chat.roomId, command)).isSuccess
+                        active && receiver.isActive && channel.isActive && channel.send(type, cancelRequest(chat.roomId, command, version)).isSuccess
                     }
                 }
                 synchronized(leases) { senders[chat] = sender }

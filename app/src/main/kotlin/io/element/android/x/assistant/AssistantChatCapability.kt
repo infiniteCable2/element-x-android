@@ -62,7 +62,7 @@ class AssistantChatCapability(
 
     suspend fun confirm(target: AssistantChat): AssistantChat? = identify(target)?.chat
 
-    internal data class Capabilities(val agent: ConfirmedAgent, val orderedInput: Boolean, val progress: Boolean, val progressV2: Boolean = false)
+    internal data class Capabilities(val agent: ConfirmedAgent, val orderedInput: Boolean, val progressVersion: Int?)
 
     internal suspend fun identify(target: AssistantChat): ConfirmedAgent? = inspect(target)?.agent
 
@@ -96,8 +96,7 @@ class AssistantChatCapability(
         val chat = target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value)
         return Capabilities(
             agent = ConfirmedAgent(chat, agentId),
-            progressV2 = agentId != null && AssistantCapabilityEvent.supportsProgressV2(response.contentJson),
-            progress = agentId != null && AssistantCapabilityEvent.supportsProgress(response.contentJson),
+            progressVersion = agentId?.let { AssistantCapabilityEvent.progressVersion(response.contentJson) },
             orderedInput = agentId != null && AssistantCapabilityEvent.supportsOrderedInput(response.contentJson),
         )
     }
@@ -170,9 +169,10 @@ internal object AssistantCapabilityEvent {
             event["assistant"] == JsonPrimitive(true) && ("agent_id" !in event || agentId(json) != null)
     }
 
-    fun supportsProgressV2(json: String): Boolean = parse(json)?.get("progress_v2") == JsonPrimitive(true)
-
-    fun supportsProgress(json: String): Boolean = parse(json)?.get("progress_v1") == JsonPrimitive(true)
+    fun progressVersion(json: String): Int? {
+        val event = parse(json) ?: return null
+        return (3 downTo 1).firstOrNull { event["progress_v$it"] == JsonPrimitive(true) }
+    }
 
     fun supportsOrderedInput(json: String): Boolean = parse(json)?.get("ordered_input_v1") == JsonPrimitive(true)
 

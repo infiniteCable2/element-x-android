@@ -97,6 +97,14 @@
     <string name="nova_progress_order">Reihenfolge</string>
     <string name="nova_progress_position">Schritt %1$d von %2$d</string>
     <string name="nova_progress_code">Exit-Code</string>
+    <string name="nova_progress_param_reason">Fehlergrund</string>
+    <string name="nova_progress_param_timeout">Zeitlimit überschritten</string>
+    <string name="nova_progress_param_denied">Zugriff verweigert</string>
+    <string name="nova_progress_param_unavailable">Werkzeug nicht verfügbar</string>
+    <string name="nova_progress_param_invalid_input">Ungültige Eingabe</string>
+    <string name="nova_progress_param_unspecified">Grund nicht übermittelt</string>
+    <string name="nova_progress_param_yes">Ja</string>
+    <string name="nova_progress_param_no">Nein</string>
     <string name="nova_progress_safe">Geschützte Angaben sind ausgeblendet.</string>
     <string name="nova_progress_excerpt">Auszug</string>
     <string name="nova_progress_action">Aktion</string>

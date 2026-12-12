@@ -134,7 +134,9 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
         schedule()
         route.snapshots.map { envelope ->
             val snapshot = protocol.snapshot(envelope.json, envelope.subscription, envelope.version)
-            val result = if (snapshot == null && envelope.version == 2) protocol.stopResult(envelope.json, envelope.subscription) else null
+            val result = if (snapshot == null && envelope.version >= 2) {
+                protocol.stopResult(envelope.json, envelope.subscription, envelope.version)
+            } else null
             Triple(envelope, snapshot, result)
         }.flowOn(Dispatchers.Default).collect { (envelope, snapshot, result) ->
             val now = SystemClock.elapsedRealtime()
