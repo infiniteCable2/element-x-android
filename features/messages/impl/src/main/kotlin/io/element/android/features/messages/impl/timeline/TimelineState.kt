@@ -22,9 +22,11 @@ import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.tombstone.PredecessorRoom
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.preferences.api.store.AssistantProgressRoute
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
 
 data class TimelineState(
@@ -47,6 +49,7 @@ data class TimelineState(
     // Multiplier applied to the timeline text. 1f is the regular app size.
     val timelineFontScale: Float,
     val areTimelineAnimationsEnabled: Boolean,
+    val activitySource: Flow<AssistantProgressRoute?>? = null,
     val eventSink: (TimelineEvent) -> Unit,
 ) {
     private val lastTimelineEvent = timelineItems.firstOrNull { it is TimelineItem.Event } as? TimelineItem.Event

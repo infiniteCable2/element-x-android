@@ -67,6 +67,7 @@ import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemEventOrigin
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
+import io.element.android.libraries.preferences.api.store.AssistantProgressSource
 import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -121,6 +122,7 @@ class TimelinePresenter(
     private val clipboardHelper: ClipboardHelper,
     private val toastHelper: ToastHelper,
     private val appPreferencesStore: AppPreferencesStore,
+    private val assistantProgress: AssistantProgressSource,
 ) : Presenter<TimelineState> {
     private val tag = "TimelinePresenter"
 
@@ -514,6 +516,12 @@ class TimelinePresenter(
                 DeviceId(device)
             )
         }
+        val allowActivity = roomInfo.currentUserMembership == io.element.android.libraries.matrix.api.room.CurrentUserMembership.JOINED &&
+            roomInfo.isDirect && roomInfo.isEncrypted == true && roomInfo.joinedMembersCount == 2L &&
+            roomInfo.invitedMembersCount == 0L && (timelineMode == Timeline.Mode.Live || timelineMode is Timeline.Mode.Thread)
+        val activitySource = remember(allowActivity, room.sessionId, room.roomId) {
+            if (allowActivity) assistantProgress.observe(room.sessionId, room.roomId) else null
+        }
         val timelineRoomInfo by remember(typingNotificationState, roomCallState, roomInfo, renderReadReceipts, assistantTarget) {
             derivedStateOf {
                 TimelineRoomInfo(
@@ -540,6 +548,7 @@ class TimelinePresenter(
             timelineItems = timelineItems,
             timelineMode = timelineMode,
             timelineRoomInfo = timelineRoomInfo,
+            activitySource = activitySource,
             newEventState = newEventState.value,
             isLive = isLive,
             focusRequestState = focusRequestState.value,

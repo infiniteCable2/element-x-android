@@ -9,9 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,11 +23,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemUnknownContent
@@ -68,11 +72,14 @@ internal fun AssistantApprovalSummary(request: MatrixApprovalRequest, originalBo
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = stringResource(CommonStrings.screen_assistant_approval_heading),
-            color = ElementTheme.colors.textSecondary,
-            style = ElementTheme.typography.fontBodySmRegular,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(CompoundIcons.Lock(), contentDescription = null, tint = ElementTheme.colors.textActionAccent)
+            Text(
+                text = stringResource(CommonStrings.screen_assistant_approval_heading),
+                color = ElementTheme.colors.textSecondary,
+                style = ElementTheme.typography.fontBodySmRegular,
+            )
+        }
         Text(request.title, color = ElementTheme.colors.textPrimary, style = ElementTheme.typography.fontBodyLgMedium)
         request.target?.let { Text(it, color = ElementTheme.colors.textSecondary, style = ElementTheme.typography.fontBodyMdRegular) }
         request.description?.takeUnless { it == request.title || it == request.commandText }?.let {
@@ -89,7 +96,10 @@ internal fun AssistantApprovalSummary(request: MatrixApprovalRequest, originalBo
                 )
             }
         }
-        TextButton(onClick = onReview) { Text(stringResource(AssistantStrings.string.screen_assistant_review)) }
+        TextButton(onClick = onReview) {
+            Text(stringResource(AssistantStrings.string.screen_assistant_review), color = ElementTheme.colors.textActionAccent)
+            Icon(CompoundIcons.ChevronRight(), contentDescription = null, tint = ElementTheme.colors.textActionAccent)
+        }
         originalBody?.takeIf(String::isNotBlank)?.let { body ->
             TextButton(onClick = { expanded = !expanded }) {
                 Text(

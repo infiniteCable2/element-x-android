@@ -2106,6 +2106,9 @@ class TimelinePresenterTest {
                 clipboardHelper = clipboardHelper,
             toastHelper = toastHelper,
             appPreferencesStore = appPreferencesStore,
+            assistantProgress = io.element.android.libraries.preferences.api.store.AssistantProgressSource { _, _ ->
+                kotlinx.coroutines.flow.emptyFlow()
+            },
         )
     }
 }
