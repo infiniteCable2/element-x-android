@@ -284,10 +284,15 @@ internal fun CaptureControls(
         if (activity != null && stop != null && emptyEditor && idle && !canSend && !sendAfterCopy && !dictation.finishing &&
             !state.captureBusy && pendingStart?.isActive != true && !menu
         ) {
-            val pending = activity.feedback(stop) == StopFeedback.PENDING
-            val label = stringResource(if (pending) R.string.nova_progress_stopping else R.string.nova_progress_stop)
+            val feedback = activity.feedback(stop)
+            val pending = feedback == StopFeedback.PENDING
+            val label = when (feedback) {
+                StopFeedback.PENDING -> stringResource(R.string.nova_progress_stopping)
+                StopFeedback.UNCONFIRMED -> stringResource(R.string.nova_progress_stop) + ", " + stringResource(R.string.nova_progress_ask)
+                else -> stringResource(R.string.nova_progress_stop)
+            }
             IconButton(
-                onClick = { activity.stop(stop, quick = true) },
+                onClick = { activity.stopFromComposer(stop) },
                 enabled = !pending,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = label },
             ) {

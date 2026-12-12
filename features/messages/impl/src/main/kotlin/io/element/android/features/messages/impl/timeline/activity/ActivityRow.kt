@@ -184,7 +184,6 @@ internal fun ActivityRow(
     phase: ProgressPhase,
     expanded: Boolean,
     feedback: StopFeedback? = null,
-    onStop: (() -> Unit)? = null,
     toggle: () -> Unit,
 ) {
     var selected by remember(phase.id) { mutableStateOf<String?>(null) }
@@ -278,14 +277,6 @@ internal fun ActivityRow(
                         if (!largeText && step.state.terminal) step.durationMs?.let { DurationText(it) }
                         Icon(CompoundIcons.ChevronRight(), null, Modifier.size(16.dp), colors.textSecondary)
                     }
-                }
-            }
-            if (onStop != null && feedback != StopFeedback.DENIED) {
-                TextButton(onClick = onStop, enabled = feedback != StopFeedback.PENDING, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(
-                        stringResource(if (feedback == StopFeedback.UNCONFIRMED) R.string.nova_progress_ask else R.string.nova_progress_stop),
-                        color = colors.textSecondary,
-                    )
                 }
             }
         }

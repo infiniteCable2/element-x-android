@@ -62,11 +62,10 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
 
     fun feedback(phase: ProgressPhase) = stops[phase.id.turn]?.feedback.takeIf { phase.active }
 
-    fun stop(phase: ProgressPhase, quick: Boolean = false) {
+    fun stopFromComposer(phase: ProgressPhase) {
         val now = SystemClock.elapsedRealtime()
-        val active = ledger.active(now)
-        val current = active.singleOrNull { it.id == phase.id } ?: return
-        if (!current.cancellable || (quick && active.size != 1)) return
+        val current = ledger.active(now).singleOrNull() ?: return
+        if (!current.cancellable || current.id != phase.id || current.subscription != phase.subscription) return
         if (feedback(phase) == StopFeedback.PENDING || feedback(phase) == StopFeedback.DENIED) return
         val command = ProgressStop(
             current.subscription ?: return, phase.id.request, phase.id.turn, thread, UUID.randomUUID().toString().replace("-", ""),
@@ -159,10 +158,7 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
     fun Row(phase: ProgressPhase) {
         key(phase.id) {
             val current = if (phase.state.terminal) remember(phase, terminalRevision) { ledger.refine(phase) } else phase
-            ActivityRow(
-                current, expanded.containsKey(phase.id), feedback(phase),
-                onStop = if (phase.active && phase.cancellable) ({ stop(phase) }) else null,
-            ) {
+            ActivityRow(current, expanded.containsKey(phase.id), feedback(phase)) {
                 if (expanded.remove(phase.id) == null) {
                     if (expanded.size >= 128) expanded.remove(expanded.keys.first())
                     expanded[phase.id] = true
