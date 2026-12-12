@@ -62,7 +62,7 @@ class AssistantChatCapability(
 
     suspend fun confirm(target: AssistantChat): AssistantChat? = identify(target)?.chat
 
-    internal data class Capabilities(val agent: ConfirmedAgent, val orderedInput: Boolean)
+    internal data class Capabilities(val agent: ConfirmedAgent, val orderedInput: Boolean, val progress: Boolean)
 
     internal suspend fun identify(target: AssistantChat): ConfirmedAgent? = inspect(target)?.agent
 
@@ -96,6 +96,7 @@ class AssistantChatCapability(
         val chat = target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value)
         return Capabilities(
             agent = ConfirmedAgent(chat, agentId),
+            progress = agentId != null && AssistantCapabilityEvent.supportsProgress(response.contentJson),
             orderedInput = agentId != null && AssistantCapabilityEvent.supportsOrderedInput(response.contentJson),
         )
     }
@@ -167,6 +168,8 @@ internal object AssistantCapabilityEvent {
             event["room_id"] == JsonPrimitive(room.value) && event["request_id"] == JsonPrimitive(requestId) &&
             event["assistant"] == JsonPrimitive(true) && ("agent_id" !in event || agentId(json) != null)
     }
+
+    fun supportsProgress(json: String): Boolean = parse(json)?.get("progress_v1") == JsonPrimitive(true)
 
     fun supportsOrderedInput(json: String): Boolean = parse(json)?.get("ordered_input_v1") == JsonPrimitive(true)
 

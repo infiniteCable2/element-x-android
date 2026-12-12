@@ -1,0 +1,29 @@
+{
+  "v": 1,
+  "kind": "snapshot",
+  "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+  "room_id": "!room:example.org",
+  "request_event_id": "$request",
+  "turn_id": "1234567890abcdef1234567890abcdef",
+  "phase": 2,
+  "after_event_id": "$comment",
+  "rev": 6,
+  "state": "running",
+  "duration_ms": 2300,
+  "steps": [
+    {
+      "id": "s3",
+      "kind": "code",
+      "state": "failed",
+      "duration_ms": 425,
+      "exit_code": 1
+    },
+    {
+      "id": "s4",
+      "kind": "code",
+      "state": "completed",
+      "duration_ms": 1160,
+      "exit_code": 0
+    }
+  ]
+}
