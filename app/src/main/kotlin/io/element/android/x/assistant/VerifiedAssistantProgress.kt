@@ -15,6 +15,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFactory
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantProgressWire
 import io.element.android.libraries.preferences.api.store.AssistantProgressRoute
 import io.element.android.libraries.preferences.api.store.AssistantProgressSource
 import io.element.android.libraries.preferences.api.store.ProgressEnvelope
@@ -56,7 +57,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 internal fun cancelRequest(room: RoomId, stop: ProgressStop) = buildJsonObject {
-    put("v", 3)
+    put("v", AssistantProgressWire.VERSION)
     put("kind", "cancel")
     put("room_id", room.value)
     put("subscription_id", stop.subscription)
@@ -67,14 +68,14 @@ internal fun cancelRequest(room: RoomId, stop: ProgressStop) = buildJsonObject {
 }.toString()
 
 internal fun progressRequest(room: RoomId, subscription: String, subscribe: Boolean) = buildJsonObject {
-    put("v", 3)
+    put("v", AssistantProgressWire.VERSION)
     put("kind", if (subscribe) "subscribe" else "unsubscribe")
     put("room_id", room.value)
     put("subscription_id", subscription)
 }.toString()
 
 internal fun detailsRequest(room: RoomId, subscription: String, query: ProgressQuery) = buildJsonObject {
-    put("v", 3)
+    put("v", AssistantProgressWire.VERSION)
     put("kind", "details")
     put("room_id", room.value)
     put("subscription_id", subscription)
@@ -163,7 +164,7 @@ class VerifiedAssistantProgress(
 
     private fun subscribe(chat: AssistantChat): Flow<ProgressEnvelope> = channelFlow {
         val confirmed = capability.inspect(chat) ?: error("No capability proof")
-        if (confirmed.progressVersion != 3 || !chat.hasSameConfirmedAssistantAs(confirmed.agent.chat)) {
+        if (!confirmed.supportsProgress || !chat.hasSameConfirmedAssistantAs(confirmed.agent.chat)) {
             send(ProgressEnvelope("", "", disconnected = true))
             return@channelFlow
         }
@@ -171,7 +172,7 @@ class VerifiedAssistantProgress(
         val user = UserId(checkNotNull(chat.confirmedAssistantUserId))
         val peer = MatrixDevicePeer(user, DeviceId(checkNotNull(chat.confirmedAssistantDeviceId)), requireVerified = true)
         val subscription = UUID.randomUUID().toString().replace("-", "")
-        val type = "io.openclaw.progress.v3"
+        val type = AssistantProgressWire.TYPE
         val pending = ConcurrentHashMap<String, CompletableDeferred<ProgressReply?>>()
         val channel = channels.create(client, peer, setOf(type))
         // Register before sending. The first snapshot may arrive immediately, even before send returns.
@@ -185,7 +186,7 @@ class VerifiedAssistantProgress(
                     } catch (_: IllegalArgumentException) {
                         null
                     } ?: return@collect
-                    if (obj["v"] != JsonPrimitive(3) || obj["subscription_id"] != JsonPrimitive(subscription)) return@collect
+                    if (obj["v"] != JsonPrimitive(AssistantProgressWire.VERSION) || obj["subscription_id"] != JsonPrimitive(subscription)) return@collect
                     // Never put personal detail replies in the shared replay buffer.
                     when (obj["kind"]) {
                         JsonPrimitive("details_result") -> {

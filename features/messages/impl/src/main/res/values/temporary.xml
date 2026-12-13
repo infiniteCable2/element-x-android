@@ -31,7 +31,7 @@
     <string name="a11y_video_note_loading">Opening video message</string>
     <string name="a11y_video_note_muted">Muted preview</string>
     <string name="nova_progress_running">In progress</string>
-    <string name="nova_progress_exit">%1$s · Exit code %2$d</string>
+    <string name="nova_progress_exit">%1$s · Exit\u00a0code\u00a0%2$d</string>
     <string name="nova_progress_waiting">Waiting for a response</string>
     <string name="nova_progress_sealed">Section closed</string>
     <string name="nova_progress_completed">Completed</string>
@@ -116,7 +116,9 @@
     <string name="nova_record_output">Output</string>
     <string name="nova_record_finished">Execution finished</string>
     <string name="nova_record_warning">Security notice</string>
-    <string name="nova_record_masked">Sensitive value masked</string>
+    <string name="nova_record_goal">Objective</string>
+    <string name="nova_record_masked">Some details are hidden.</string>
+    <string name="nova_record_hidden">This entry is hidden.</string>
     <string name="nova_record_expired">The record has expired.</string>
     <string name="nova_record_denied">No access to this record.</string>
     <string name="nova_record_unavailable">No execution record available.</string>

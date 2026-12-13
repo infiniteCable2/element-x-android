@@ -9,10 +9,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Test
 
-class ProgressV3Test {
+class ToolProgressTest {
     private val sub = "abba".repeat(8)
     private val protocol = ProgressProtocol("!room:example.org", null)
-    private val data = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress-v3.json")).readText()).jsonObject
+    private val data = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress.json")).readText()).jsonObject
     private val wire = data.getValue("snapshot").toString()
 
     private fun event(key: String) = """{"type":"m.room.message","content":${data[key]}}"""
@@ -94,6 +94,6 @@ class ProgressV3Test {
         assertThat(protocol.summary(event("answer").replace("timeout", "private text"))).isNull()
         assertThat(protocol.snapshot(wire.replace(""""redacted":true""", """"redacted":false"""), sub)).isNull()
         assertThat(protocol.snapshot(wire.replace(""""redacted":true""", """"error_kind":"timeout""""), sub)).isNull()
-        assertThat(protocol.snapshot(wire.replace(""""v":3""", """"v":2"""), sub)).isNull()
+        assertThat(protocol.snapshot(wire.replace(""""v":1""", """"v":2"""), sub)).isNull()
     }
 }

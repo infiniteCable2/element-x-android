@@ -10,10 +10,22 @@ class ProgressProtocolTest {
     private val id = "abba".repeat(8)
     private val room = "!room:example.org"
     private val protocol = ProgressProtocol(room, null)
-    private val fixture = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress-v3.json")).readText()).jsonObject
+    private val fixture = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress.json")).readText()).jsonObject
     private val snapshot = fixture.getValue("snapshot").toString()
     private val first = checkNotNull(protocol.snapshot(snapshot, id))
     private fun event(part: String) = """{"type":"m.room.message","content":${fixture.getValue(part)}}"""
+
+    @Test
+    fun legacyMetadataCannotCreateActivityOrHideAnOrdinaryMessage() {
+        assertThat(PROGRESS_KEY).isEqualTo("io.openclaw.progress")
+        for (old in 1..3) {
+            val text = """{"type":"m.room.message","content":{"msgtype":"m.text","body":"still here","io.openclaw.progress.v$old":{"v":$old}}}"""
+            val anchor = checkNotNull(protocol.anchor(text))
+            assertThat(anchor.summary).isNull()
+            assertThat(protocol.summary(event("answer").replace(PROGRESS_KEY, "$PROGRESS_KEY.v$old"))).isNull()
+        }
+        assertThat(protocol.snapshot(snapshot.replace(""""v":1""", """"v":3"""), id)).isNull()
+    }
 
     @Test
     fun `gateway fixture transfers a continuing step over a real comment`() {
@@ -49,7 +61,7 @@ class ProgressProtocolTest {
             snapshot.replace("web.search", "shell command"),
             snapshot.replace("\"rev\":4", "\"rev\":0"),
             snapshot.replace("\"phase\":1", "\"phase\":2"),
-            snapshot.replace("\"v\":3", "\"v\":\"3\""),
+            snapshot.replace("\"v\":1", "\"v\":\"1\""),
             snapshot.replace("\"s1\"", "\"s1\",\"args\":{}"),
             snapshot.replace("\"running\"", "\"stale\""),
             snapshot.take(30),
@@ -148,7 +160,7 @@ class ProgressProtocolTest {
 
     @Test
     fun `a structured exit code is only displayed on finished code or test steps`() {
-        val gateway = checkNotNull(javaClass.getResource("/nova-progress-exit-v3.json")).readText()
+        val gateway = checkNotNull(javaClass.getResource("/nova-progress-exit.json")).readText()
         val phase = checkNotNull(protocol.snapshot(gateway, id))
         assertThat(phase.durationMs).isEqualTo(2300L)
         assertThat(phase.steps.map { it.exitCode }).containsExactly(1, 0).inOrder()

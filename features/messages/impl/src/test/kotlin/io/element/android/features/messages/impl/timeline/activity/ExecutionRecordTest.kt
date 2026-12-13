@@ -62,6 +62,56 @@ class ExecutionRecordTest {
     }
 
     @Test
+    fun gatewayWeatherExampleSeparatesObjectiveModelTimingAndEvidence() {
+        val content = checkNotNull(javaClass.getResource("/nova-progress-weather.json")).readText()
+        val data = Json.parseToJsonElement(content).jsonObject
+        val live = checkNotNull(protocol.snapshot(data.getValue("snapshot").toString(), sub))
+        val receipt = data.getValue("summary")
+        val history = """{"type":"m.room.message","content":{"msgtype":"m.text","$PROGRESS_KEY":$receipt}}"""
+        val summary = checkNotNull(protocol.summary(history))
+        assertThat(summary.title).isEqualTo("Wettervorhersage prüfen")
+        assertThat(live.steps).isEqualTo(summary.steps)
+        assertThat(summary.durationMs).isEqualTo(230L)
+        val model = summary.steps.first()
+        assertThat(model.kind).isEqualTo(WorkKind.WORK)
+        assertThat(model.actionDe).isEqualTo("Modellverarbeitung")
+        assertThat(model.durationMs).isEqualTo(25L)
+        assertThat(model.hasDetails).isFalse()
+        val tool = summary.steps.last()
+        assertThat(tool.tool).isEqualTo("exec")
+        assertThat(tool.actionDe).isEqualTo("Befehl ausführen")
+        assertThat(tool.exitCode).isEqualTo(0)
+        val details = data.getValue("details_result").toString()
+        assertThat(decode(details)).isNull()
+        val request = ProgressQuery(query.request, query.turn, null, 1, tool.id, query.nonce, 0)
+        val page = checkNotNull(ExecutionRecord.decode(room, request, ProgressReply(sub, details)))
+        val started = page.entries.single { it.kind == Evidence.STARTED }
+        assertThat(started.text).contains("curl")
+        assertThat(started.text).contains("api.open-meteo.com")
+        assertThat(started.masked).isTrue()
+        assertThat(page.entries.single { it.kind == Evidence.OUTPUT }.text).contains("HTTP 200")
+        assertThat(page.entries.last().kind).isEqualTo(Evidence.RESULT)
+    }
+
+    @Test
+    fun aHiddenRequestDoesNotHideTheRecordedProcessOrItsOutput() {
+        val records = """[
+            {"kind":"requested","at_ms":10,"masked":true,"text":"[redacted]"},
+            {"kind":"started","at_ms":11,"masked":true,"text":"host curl https://weather.example/[redacted]"},
+            {"kind":"output","at_ms":12,"text":"200"},
+            {"kind":"finished","at_ms":13,"text":"completed exit=0"}
+        ]"""
+        val response = raw.substringBefore("\"entries\":") + "\"entries\":" + records + "}"
+        val entries = checkNotNull(decode(response)).entries
+        assertThat(entries.map { it.fullyMasked }).containsExactly(true, false, false, false).inOrder()
+        assertThat(entries[1].masked).isTrue()
+        assertThat(entries[1].text).contains("weather.example")
+        assertThat(entries[2].text).isEqualTo("200")
+        assertThat(entries.last().kind).isEqualTo(Evidence.FINISHED)
+        assertThat(decode(response.replace("\"v\":1", "\"v\":3"))).isNull()
+    }
+
+    @Test
     fun `one trusted read extracts a question and its activity without a second SDK lookup`() {
         val summary = fixture.getValue("summary").toString()
         val notice = """{"version":1,"type":"question.request","id":"fixture"}"""

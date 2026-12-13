@@ -1,12 +1,12 @@
 {
   "subscribe": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
     "kind": "subscribe"
   },
   "snapshot": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "request_event_id": "$request",
     "turn_id": "1234567890abcdef1234567890abcdef",
@@ -43,7 +43,7 @@
     "cancellable": true
   },
   "summary": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "request_event_id": "$request",
     "turn_id": "1234567890abcdef1234567890abcdef",
@@ -78,7 +78,7 @@
     "kind": "summary"
   },
   "details": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
     "request_event_id": "$request",
@@ -90,7 +90,7 @@
     "offset": 0
   },
   "details_result": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
     "request_event_id": "$request",
@@ -115,4 +115,3 @@
     ]
   }
 }
-

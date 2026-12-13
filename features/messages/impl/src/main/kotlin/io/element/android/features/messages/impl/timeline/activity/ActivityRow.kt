@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -229,12 +230,21 @@ internal fun ActivityRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             StateIcon(phase.state)
-            Text(
-                message?.let { stringResource(it) } ?: phase.headline(),
-                Modifier.weight(1f),
-                color = if (expanded || phase.state == WorkState.WAITING) colors.textPrimary else colors.textSecondary,
-                style = if (expanded || phase.state == WorkState.WAITING) fonts.fontBodyMdMedium else fonts.fontBodyMdRegular,
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    message?.let { stringResource(it) } ?: phase.headline(),
+                    color = if (expanded || phase.state == WorkState.WAITING) colors.textPrimary else colors.textSecondary,
+                    style = if (expanded || phase.state == WorkState.WAITING) fonts.fontBodyMdMedium else fonts.fontBodyMdRegular,
+                )
+                if (!expanded && message == null && phase.state == WorkState.RUNNING && phase.title != null) {
+                    phase.current?.let { step ->
+                        val label = step.title(active = true)
+                        if (label != phase.title) {
+                            Text(label, color = colors.textSecondary, style = fonts.fontBodySmRegular)
+                        }
+                    }
+                }
+            }
             phase.durationMs?.let { DurationText(it, phase.observedAt) }
             Icon(if (expanded) CompoundIcons.ChevronUp() else CompoundIcons.ChevronDown(), null, Modifier.size(20.dp), colors.iconPrimary)
         }
@@ -287,9 +297,9 @@ internal fun ActivityRow(
                                 detail ?: stringResource(caption),
                             ).joinToString(" · ")
                             Text(context, color = colors.textSecondary, style = fonts.fontBodySmRegular)
-                            if (largeText && step.state.terminal) step.durationMs?.let { DurationText(it) }
+                            if (largeText) StepDuration(phase, step)
                         }
-                        if (!largeText && step.state.terminal) step.durationMs?.let { DurationText(it) }
+                        if (!largeText) StepDuration(phase, step)
                         Icon(CompoundIcons.ChevronRight(), null, Modifier.size(16.dp), colors.textSecondary)
                     }
                 }
@@ -298,6 +308,16 @@ internal fun ActivityRow(
         phase.steps.firstOrNull { it.id == selected }?.let { step ->
             StepDetails(phase, step) { selected = null }
         }
+    }
+}
+
+// Phase time is wall time. Individual steps may overlap and must never be added together.
+@Composable
+private fun StepDuration(phase: ProgressPhase, step: WorkStep) {
+    val ms = step.durationMs ?: return
+    when {
+        step.state.terminal -> DurationText(ms)
+        step.state == WorkState.RUNNING && phase.active -> DurationText(ms, phase.observedAt)
     }
 }
 
@@ -336,9 +356,12 @@ private fun StepDetails(phase: ProgressPhase, step: WorkStep, close: () -> Unit)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StateIcon(if (frozen) WorkState.STALE else step.state, detail = true)
                 Text(stringResource(caption), Modifier.weight(1f), color = colors.textPrimary, style = fonts.fontBodyMdMedium)
-                if (step.state.terminal) step.durationMs?.let { DurationText(it) }
+                StepDuration(phase, step)
             }
             HorizontalDivider(color = colors.borderDisabled)
+            phase.title?.takeUnless { it == step.action || it == step.actionDe }?.let {
+                DetailPair(R.string.nova_record_goal, it)
+            }
             step.error?.let { DetailPair(R.string.nova_progress_param_reason, stringResource(it.label())) }
             step.tool?.let { DetailPair(R.string.nova_progress_tool, it) }
             for ((name, value) in step.parameters) {
@@ -350,7 +373,10 @@ private fun StepDetails(phase: ProgressPhase, step: WorkStep, close: () -> Unit)
             step.exitCode?.let { DetailPair(R.string.nova_progress_code, it.toString()) }
             if (step.hasDetails) {
                 val chat = LocalChatActivity.current
-                if (chat != null) key(chat, phase.id, step.id) { RecordView(chat, phase.id, step.id) }
+                // One fresh read when an open, running step finishes. Never poll or fetch on chat open.
+                if (chat != null) key(chat, phase.id, step.id, step.state.terminal) {
+                    RecordView(chat, phase.id, step.id)
+                }
             }
             if (step.redacted && !step.hasDetails) {
                 Text(stringResource(R.string.nova_progress_safe), color = colors.textSecondary, style = fonts.fontBodySmRegular)
@@ -394,36 +420,7 @@ private fun RecordView(chat: ChatActivity, phase: PhaseId, step: String) {
             Availability.OK -> if (page.entries.isEmpty()) R.string.nova_record_unavailable else null
         }
         message?.let { Text(stringResource(it)) }
-        for (line in page.entries) {
-            val label = when (line.kind) {
-                Evidence.REQUESTED -> R.string.nova_record_requested
-                Evidence.EFFECTIVE -> R.string.nova_record_effective
-                Evidence.STARTED -> R.string.nova_record_started
-                Evidence.RESULT -> R.string.nova_record_result
-                Evidence.OUTPUT -> R.string.nova_record_output
-                Evidence.FINISHED -> R.string.nova_record_finished
-                Evidence.WARNING -> R.string.nova_record_warning
-            }
-            val locale = LocalConfiguration.current.locales[0]
-            val time = remember(line, locale) {
-                java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(line.time))
-            }
-            if (line.kind == Evidence.WARNING) {
-                Text(
-                    stringResource(label) + " · " + time, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = ElementTheme.colors.textCriticalPrimary, style = ElementTheme.typography.fontBodyMdMedium,
-                )
-            } else {
-                DetailPair(label, time)
-            }
-            if (line.masked) Text(stringResource(R.string.nova_record_masked), style = ElementTheme.typography.fontBodySmMedium)
-            SelectionContainer {
-                Text(
-                    line.text, Modifier.fillMaxWidth().background(ElementTheme.colors.bgSubtlePrimary, RoundedCornerShape(12.dp)).padding(12.dp),
-                    fontFamily = FontFamily.Monospace, color = ElementTheme.colors.textPrimary, style = ElementTheme.typography.fontBodySmRegular,
-                )
-            }
-        }
+        for (line in page.entries) EvidenceLine(line)
         if (page.truncated) Text(stringResource(R.string.nova_record_incomplete))
     }
     val next = pages.lastOrNull()?.next
@@ -439,6 +436,54 @@ private fun RecordView(chat: ChatActivity, phase: PhaseId, step: String) {
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Text(stringResource(if (next == null) R.string.nova_record_refresh else R.string.nova_record_more))
+        }
+    }
+}
+
+@Composable
+private fun EvidenceLine(line: RecordLine) {
+    val label = when (line.kind) {
+        Evidence.REQUESTED -> R.string.nova_record_requested
+        Evidence.EFFECTIVE -> R.string.nova_record_effective
+        Evidence.STARTED -> R.string.nova_record_started
+        Evidence.RESULT -> R.string.nova_record_result
+        Evidence.OUTPUT -> R.string.nova_record_output
+        Evidence.FINISHED -> R.string.nova_record_finished
+        Evidence.WARNING -> R.string.nova_record_warning
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val time = remember(line, locale) {
+        java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(line.time))
+    }
+    val colors = ElementTheme.colors
+    val fonts = ElementTheme.typography
+    val warning = line.kind == Evidence.WARNING
+    val announce = if (warning) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+    Column(
+        Modifier.fillMaxWidth().background(colors.bgSubtlePrimary, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = announce.semantics(mergeDescendants = true) {}) {
+            Text(
+                stringResource(label), Modifier.weight(1f),
+                color = if (warning) colors.textCriticalPrimary else colors.textPrimary,
+                style = fonts.fontBodySmMedium,
+            )
+            Text(time, color = colors.textSecondary, style = fonts.fontBodySmRegular)
+        }
+        if (line.fullyMasked) {
+            Text(stringResource(R.string.nova_record_hidden), color = colors.textSecondary, style = fonts.fontBodySmRegular)
+        } else {
+            SelectionContainer {
+                Text(
+                    line.text,
+                    Modifier.fillMaxWidth(),
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.textPrimary,
+                    style = fonts.fontBodySmRegular.copy(textDirection = TextDirection.Ltr),
+                )
+            }
+            if (line.masked) Text(stringResource(R.string.nova_record_masked), color = colors.textSecondary, style = fonts.fontBodySmRegular)
         }
     }
 }

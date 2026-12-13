@@ -1,0 +1,146 @@
+{
+  "subscribe": {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "kind": "subscribe"
+  },
+  "snapshot": {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "rev": 4,
+    "state": "running",
+    "duration_ms": 230,
+    "title": "Wettervorhersage prüfen",
+    "steps": [
+      {
+        "id": "s1",
+        "kind": "work",
+        "state": "completed",
+        "duration_ms": 25,
+        "action": "Model processing",
+        "action_de": "Modellverarbeitung"
+      },
+      {
+        "id": "s2",
+        "kind": "code",
+        "state": "completed",
+        "duration_ms": 180,
+        "tool": "exec",
+        "action": "Run command",
+        "action_de": "Befehl ausführen",
+        "has_details": true,
+        "exit_code": 0,
+        "redacted": true
+      }
+    ],
+    "omitted_count": 0,
+    "kind": "snapshot",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "cancellable": true
+  },
+  "summary": {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "rev": 5,
+    "state": "completed",
+    "duration_ms": 230,
+    "title": "Wettervorhersage prüfen",
+    "steps": [
+      {
+        "id": "s1",
+        "kind": "work",
+        "state": "completed",
+        "duration_ms": 25,
+        "action": "Model processing",
+        "action_de": "Modellverarbeitung"
+      },
+      {
+        "id": "s2",
+        "kind": "code",
+        "state": "completed",
+        "duration_ms": 180,
+        "tool": "exec",
+        "action": "Run command",
+        "action_de": "Befehl ausführen",
+        "has_details": true,
+        "exit_code": 0,
+        "redacted": true
+      }
+    ],
+    "omitted_count": 0,
+    "kind": "summary"
+  },
+  "details": {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "kind": "details",
+    "step_id": "s2",
+    "detail_id": "bcdabcdabcdabcdabcdabcdabcdabcda",
+    "offset": 0
+  },
+  "details_result": {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "kind": "details_result",
+    "step_id": "s2",
+    "detail_id": "bcdabcdabcdabcdabcdabcdabcdabcda",
+    "offset": 0,
+    "status": "ok",
+    "entries": [
+      {
+        "kind": "requested",
+        "text": "{\"command\":\"curl -sS https://api.open-meteo.com/[redacted]\",\"timeout\":15}",
+        "at_ms": 1797120000000,
+        "masked": true
+      },
+      {
+        "kind": "effective",
+        "text": "#1 tool invocation",
+        "at_ms": 1797120000030
+      },
+      {
+        "kind": "effective",
+        "text": "{\"command\":\"curl -sS https://api.open-meteo.com/[redacted]\",\"timeout\":15}",
+        "at_ms": 1797120000060,
+        "masked": true
+      },
+      {
+        "kind": "started",
+        "text": "#1 host curl -sS https://api.open-meteo.com/[redacted]",
+        "at_ms": 1797120000090,
+        "masked": true
+      },
+      {
+        "kind": "output",
+        "text": "#1 HTTP 200\n[redacted]",
+        "at_ms": 1797120000120,
+        "masked": true
+      },
+      {
+        "kind": "finished",
+        "text": "#1 completed exit=0",
+        "at_ms": 1797120000150
+      },
+      {
+        "kind": "result",
+        "text": "{\"details\":{\"status\":\"completed\",\"exitCode\":0}}",
+        "at_ms": 1797120000180
+      }
+    ]
+  }
+}

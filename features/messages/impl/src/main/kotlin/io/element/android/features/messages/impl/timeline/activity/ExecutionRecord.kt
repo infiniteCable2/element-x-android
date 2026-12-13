@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.features.messages.impl.timeline.activity
 
+import io.element.android.libraries.preferences.api.store.AssistantProgressWire
 import io.element.android.libraries.preferences.api.store.ProgressQuery
 import io.element.android.libraries.preferences.api.store.ProgressReply
 import kotlinx.serialization.json.Json
@@ -11,7 +12,9 @@ import kotlinx.serialization.json.longOrNull
 
 internal enum class Evidence { REQUESTED, EFFECTIVE, STARTED, RESULT, OUTPUT, FINISHED, WARNING }
 internal enum class Availability { OK, EXPIRED, DENIED, UNAVAILABLE }
-internal class RecordLine(val kind: Evidence, val time: Long, val text: String, val masked: Boolean)
+internal class RecordLine(val kind: Evidence, val time: Long, val text: String, val masked: Boolean) {
+    val fullyMasked get() = masked && text.trim() == "[redacted]"
+}
 internal class RecordPage(
     val status: Availability,
     val entries: List<RecordLine> = emptyList(),
@@ -37,7 +40,7 @@ internal object ExecutionRecord {
             null
         } ?: return null
         if (!nonce.matches(reply.subscription) || !nonce.matches(query.nonce) || query.offset !in 0..127) return null
-        if (obj.keys.any { it !in fields } || obj["v"] != JsonPrimitive(3) || obj.text("kind") != "details_result" ||
+        if (obj.keys.any { it !in fields } || obj["v"] != JsonPrimitive(AssistantProgressWire.VERSION) || obj.text("kind") != "details_result" ||
             obj.text("room_id") != room || obj.text("subscription_id") != reply.subscription ||
             obj.text("request_event_id") != query.request || obj["thread_id"] != query.thread?.let(::JsonPrimitive) ||
             obj.text("turn_id") != query.turn || obj["phase"] != JsonPrimitive(query.phase) ||

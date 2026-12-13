@@ -18,11 +18,26 @@ import org.junit.Test
 class ActivityContinuityTest {
     private val sub = "abba".repeat(8)
     private val protocol = ProgressProtocol("!room:example.org", null)
-    private val data = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress-v3.json")).readText()).jsonObject
+    private val data = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress.json")).readText()).jsonObject
     private val wire = data.getValue("snapshot").toString()
     private val first = checkNotNull(protocol.snapshot(wire, sub))
 
     private fun event(key: String) = """{"type":"m.room.message","content":${data[key]}}"""
+
+    @Test
+    fun aNewObjectiveKeepsTheStepIdentitiesAndCannotBeRevertedByAnOlderSnapshot() {
+        val ledger = ProgressLedger()
+        val initial = first.copy(title = "Wetter prüfen")
+        val changed = first.copy(title = "Vorhersage vergleichen", revision = first.revision + 1)
+        ledger.accept(initial, 0)
+        ledger.accept(changed, 100)
+        ledger.accept(initial, 200)
+        ledger.accept(changed.copy(title = "Veraltet"), 300)
+        val current = ledger.visible(700).values.single().single()
+        assertThat(current.title).isEqualTo(changed.title)
+        assertThat(current.steps).isEqualTo(first.steps)
+        assertThat(current.durationMs).isEqualTo(first.durationMs)
+    }
 
     @Test
     fun `only a live packet can offer stop`() {
@@ -32,10 +47,10 @@ class ActivityContinuityTest {
         assertThat(history.cancellable).isFalse()
         assertThat(first.cancellable).isTrue()
         assertThat(first.subscription).isEqualTo(sub)
-        assertThat(protocol.snapshot(wire.replace("\"v\":3", "\"v\":1"), sub)).isNull()
+        assertThat(protocol.snapshot(wire.replace("\"v\":1", "\"v\":4"), sub)).isNull()
         assertThat(protocol.snapshot(wire, "0".repeat(32))).isNull()
         assertThat(protocol.summary(event("answer").replace("web_fetch", "bad tool"))).isNull()
-        assertThat(protocol.summary(event("answer").replace("\"v\":3", "\"v\":3,\"cancellable\":true"))).isNull()
+        assertThat(protocol.summary(event("answer").replace("\"v\":1", "\"v\":1,\"cancellable\":true"))).isNull()
         assertThat(protocol.snapshot(wire.replace("web_fetch", "bad\\u202e"), sub)).isNull()
         assertThat(protocol.snapshot(wire.replace("\"tool\":", "\"bogus\":{} ,\"tool\":"), sub)).isNull()
         assertThat(protocol.snapshot(wire.replace("\"cancellable\":true", "\"cancellable\":\"true\""), sub)).isNull()

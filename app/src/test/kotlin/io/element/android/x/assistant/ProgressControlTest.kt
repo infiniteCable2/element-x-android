@@ -16,16 +16,19 @@ class ProgressControlTest {
 
     @Test
     fun `only the current protocol can be negotiated`() {
-        assertThat(AssistantCapabilityEvent.progressVersion("""{"progress_v1":true}""")).isNull()
-        assertThat(AssistantCapabilityEvent.progressVersion("""{"progress_v2":"true"}""")).isNull()
-        assertThat(AssistantCapabilityEvent.progressVersion("""{"progress_v2":true,"progress_v3":1}""")).isNull()
-        assertThat(AssistantCapabilityEvent.progressVersion("""{"progress_v3":true,"progress_v2":true}""")).isEqualTo(3)
-        assertThat(AssistantCapabilityEvent.progressVersion("""{"progress_v4":true}""")).isNull()
+        assertThat(AssistantCapabilityEvent.supportsProgress("""{"progress":true}""")).isTrue()
+        for (invalid in listOf(
+            """{"progress_v1":true,"progress_v2":true,"progress_v3":true}""",
+            """{"progress":"true"}""", """{"progress":1}""", """{"progress":false}""", "{}",
+        )) {
+            assertThat(AssistantCapabilityEvent.supportsProgress(invalid)).isFalse()
+        }
+        assertThat(io.element.android.libraries.preferences.api.store.AssistantProgressWire.TYPE).isEqualTo("io.openclaw.progress")
         val subscribe = Json.parseToJsonElement(progressRequest(room, sub, true)).jsonObject
         assertThat(subscribe.keys).containsExactly("kind", "v", "room_id", "subscription_id")
-        assertThat(subscribe["v"]).isEqualTo(JsonPrimitive(3))
+        assertThat(subscribe["v"]).isEqualTo(JsonPrimitive(1))
         val current = Json.parseToJsonElement(progressRequest(room, sub, false)).jsonObject
-        assertThat(current["v"]).isEqualTo(JsonPrimitive(3))
+        assertThat(current["v"]).isEqualTo(JsonPrimitive(1))
         assertThat(current["kind"]).isEqualTo(JsonPrimitive("unsubscribe"))
         assertThat(current.keys).isEqualTo(subscribe.keys)
     }
@@ -37,7 +40,7 @@ class ProgressControlTest {
         assertThat(data.keys).containsExactly(
             "room_id", "subscription_id", "kind", "v", "request_event_id", "turn_id", "thread_id", "phase", "step_id", "detail_id", "offset",
         )
-        assertThat(data["v"]).isEqualTo(JsonPrimitive(3))
+        assertThat(data["v"]).isEqualTo(JsonPrimitive(1))
         assertThat(data["kind"]).isEqualTo(JsonPrimitive("details"))
         assertThat(data["offset"]).isEqualTo(JsonPrimitive(3))
         assertThat(data["step_id"]).isEqualTo(JsonPrimitive("s1"))
@@ -50,7 +53,7 @@ class ProgressControlTest {
         val command = ProgressStop(sub, "\$request", "1234567890abcdef".repeat(2), null, "c".repeat(32))
         val cancel = Json.parseToJsonElement(cancelRequest(room, command)).jsonObject
         assertThat(cancel.keys).containsExactly("v", "kind", "subscription_id", "request_event_id", "turn_id", "room_id", "cancel_id")
-        assertThat(cancel["v"]).isEqualTo(JsonPrimitive(3))
+        assertThat(cancel["v"]).isEqualTo(JsonPrimitive(1))
         assertThat(cancel["kind"]).isEqualTo(JsonPrimitive("cancel"))
         assertThat(cancel["room_id"]).isEqualTo(JsonPrimitive(room.value))
         assertThat(cancel["turn_id"]).isEqualTo(JsonPrimitive(command.turn))
@@ -59,7 +62,7 @@ class ProgressControlTest {
         assertThat(cancel["cancel_id"]).isEqualTo(JsonPrimitive(command.cancelId))
         val threaded = ProgressStop(sub, command.request, command.turn, "\$thread", command.cancelId)
         val raw = Json.parseToJsonElement(cancelRequest(room, threaded)).jsonObject
-        assertThat(raw["v"]).isEqualTo(JsonPrimitive(3))
+        assertThat(raw["v"]).isEqualTo(JsonPrimitive(1))
         assertThat(raw["thread_id"]).isEqualTo(JsonPrimitive("\$thread"))
     }
 }

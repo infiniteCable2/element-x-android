@@ -25,6 +25,7 @@ import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantProgressWire
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +63,7 @@ class AssistantChatCapability(
 
     suspend fun confirm(target: AssistantChat): AssistantChat? = identify(target)?.chat
 
-    internal data class Capabilities(val agent: ConfirmedAgent, val orderedInput: Boolean, val progressVersion: Int?)
+    internal data class Capabilities(val agent: ConfirmedAgent, val orderedInput: Boolean, val supportsProgress: Boolean)
 
     internal suspend fun identify(target: AssistantChat): ConfirmedAgent? = inspect(target)?.agent
 
@@ -96,7 +97,7 @@ class AssistantChatCapability(
         val chat = target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value)
         return Capabilities(
             agent = ConfirmedAgent(chat, agentId),
-            progressVersion = agentId?.let { AssistantCapabilityEvent.progressVersion(response.contentJson) },
+            supportsProgress = agentId != null && AssistantCapabilityEvent.supportsProgress(response.contentJson),
             orderedInput = agentId != null && AssistantCapabilityEvent.supportsOrderedInput(response.contentJson),
         )
     }
@@ -169,10 +170,7 @@ internal object AssistantCapabilityEvent {
             event["assistant"] == JsonPrimitive(true) && ("agent_id" !in event || agentId(json) != null)
     }
 
-    fun progressVersion(json: String): Int? {
-        val event = parse(json) ?: return null
-        return 3.takeIf { event["progress_v3"] == JsonPrimitive(true) }
-    }
+    fun supportsProgress(json: String): Boolean = parse(json)?.get(AssistantProgressWire.CAPABILITY) == JsonPrimitive(true)
 
     fun supportsOrderedInput(json: String): Boolean = parse(json)?.get("ordered_input_v1") == JsonPrimitive(true)
 

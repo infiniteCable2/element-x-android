@@ -63,7 +63,13 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
 
     suspend fun details(id: PhaseId, step: String, offset: Int): RecordPage? {
         val query = ProgressQuery(id.request, id.turn, thread, id.phase, step, UUID.randomUUID().toString().replace("-", ""), offset)
-        val reply = withTimeoutOrNull(12_000) { route.details(query) } ?: return null
+        val reply = try {
+            withTimeoutOrNull(12_000) { route.details(query) } ?: return null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
         return withContext(Dispatchers.Default) { ExecutionRecord.decode(route.chat.roomId.value, query, reply) }
     }
 

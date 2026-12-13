@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.features.messages.impl.timeline.activity
 
+import io.element.android.libraries.preferences.api.store.AssistantProgressWire
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-internal const val PROGRESS_KEY = "io.openclaw.progress.v3"
+internal const val PROGRESS_KEY = AssistantProgressWire.TYPE
 internal const val STALE_MS = 75_000L
 
 internal enum class WorkState {
@@ -84,7 +85,7 @@ internal class ProgressProtocol(private val room: String, private val thread: St
     fun stopResult(json: String, subscription: String): StopResult? {
         if (json.length > 4096 || !token.matches(subscription)) return null
         val obj = parse(json) ?: return null
-        if (obj.keys.any { it !in resultKeys } || obj["v"] != JsonPrimitive(3) || obj.string("kind") != "cancel_result") return null
+        if (obj.keys.any { it !in resultKeys } || obj["v"] != JsonPrimitive(AssistantProgressWire.VERSION) || obj.string("kind") != "cancel_result") return null
         if (obj.string("room_id") != room || obj["thread_id"] != thread?.let(::JsonPrimitive) ||
             obj.string("subscription_id") != subscription
         ) return null
@@ -120,7 +121,7 @@ internal class ProgressProtocol(private val room: String, private val thread: St
     }
 
     private fun decode(obj: JsonObject, subscription: String?): ProgressPhase? {
-        if (obj["v"] != JsonPrimitive(3) || obj.keys.any { it !in keys }) return null
+        if (obj["v"] != JsonPrimitive(AssistantProgressWire.VERSION) || obj.keys.any { it !in keys }) return null
         val title = if ("title" in obj) obj.label("title", 200) ?: return null else null
         if ("cancellable" in obj && (subscription == null || obj["cancellable"] !in bools)) return null
         val omitted = if ("omitted_count" in obj) obj.number("omitted_count")?.takeIf { it in 0..1_000_000 }?.toInt() ?: return null else 0

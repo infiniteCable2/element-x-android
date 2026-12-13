@@ -1,12 +1,12 @@
 {
   "subscribe": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
     "kind": "subscribe"
   },
   "snapshot": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "request_event_id": "$request",
     "turn_id": "1234567890abcdef1234567890abcdef",
@@ -44,8 +44,8 @@
   "comment": {
     "msgtype": "m.text",
     "body": "Ich prüfe noch eine zweite Quelle.",
-    "io.openclaw.progress.v3": {
-      "v": 3,
+    "io.openclaw.progress": {
+      "v": 1,
       "room_id": "!room:example.org",
       "request_event_id": "$request",
       "turn_id": "1234567890abcdef1234567890abcdef",
@@ -80,7 +80,7 @@
     }
   },
   "next": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "request_event_id": "$request",
     "turn_id": "1234567890abcdef1234567890abcdef",
@@ -107,8 +107,8 @@
   "answer": {
     "msgtype": "m.text",
     "body": "Fertig.",
-    "io.openclaw.progress.v3": {
-      "v": 3,
+    "io.openclaw.progress": {
+      "v": 1,
       "room_id": "!room:example.org",
       "request_event_id": "$request",
       "turn_id": "1234567890abcdef1234567890abcdef",
@@ -134,7 +134,7 @@
     }
   },
   "cancel": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
     "kind": "cancel",
@@ -143,7 +143,7 @@
     "cancel_id": "cccccccccccccccccccccccccccccccc"
   },
   "cancel_result": {
-    "v": 3,
+    "v": 1,
     "room_id": "!room:example.org",
     "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
     "kind": "cancel_result",

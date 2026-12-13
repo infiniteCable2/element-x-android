@@ -5,6 +5,13 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.flow.Flow
 
+/** Single activity contract for encrypted device messages and room summaries. */
+object AssistantProgressWire {
+    const val TYPE = "io.openclaw.progress"
+    const val VERSION = 1
+    const val CAPABILITY = "progress"
+}
+
 /** Collected only for the lifetime of a visible, encrypted conversation. Null revokes a route. */
 fun interface AssistantProgressSource {
     fun observe(account: SessionId, room: RoomId): Flow<AssistantProgressRoute?>
