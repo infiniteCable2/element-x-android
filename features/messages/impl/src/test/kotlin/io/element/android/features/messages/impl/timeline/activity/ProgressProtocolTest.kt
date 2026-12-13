@@ -10,7 +10,7 @@ class ProgressProtocolTest {
     private val id = "abba".repeat(8)
     private val room = "!room:example.org"
     private val protocol = ProgressProtocol(room, null)
-    private val fixture = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress-v1.json")).readText()).jsonObject
+    private val fixture = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress-v3.json")).readText()).jsonObject
     private val snapshot = fixture.getValue("snapshot").toString()
     private val first = checkNotNull(protocol.snapshot(snapshot, id))
     private fun event(part: String) = """{"type":"m.room.message","content":${fixture.getValue(part)}}"""
@@ -49,11 +49,11 @@ class ProgressProtocolTest {
             snapshot.replace("web.search", "shell command"),
             snapshot.replace("\"rev\":4", "\"rev\":0"),
             snapshot.replace("\"phase\":1", "\"phase\":2"),
-            snapshot.replace("\"v\":1", "\"v\":\"1\""),
+            snapshot.replace("\"v\":3", "\"v\":\"3\""),
             snapshot.replace("\"s1\"", "\"s1\",\"args\":{}"),
             snapshot.replace("\"running\"", "\"stale\""),
             snapshot.take(30),
-            " ".repeat(12289) + snapshot,
+            " ".repeat(20481) + snapshot,
         ).forEach { assertThat(protocol.snapshot(it, id)).isNull() }
     }
 
@@ -148,7 +148,7 @@ class ProgressProtocolTest {
 
     @Test
     fun `a structured exit code is only displayed on finished code or test steps`() {
-        val gateway = checkNotNull(javaClass.getResource("/nova-progress-exit-v1.json")).readText()
+        val gateway = checkNotNull(javaClass.getResource("/nova-progress-exit-v3.json")).readText()
         val phase = checkNotNull(protocol.snapshot(gateway, id))
         assertThat(phase.durationMs).isEqualTo(2300L)
         assertThat(phase.steps.map { it.exitCode }).containsExactly(1, 0).inOrder()

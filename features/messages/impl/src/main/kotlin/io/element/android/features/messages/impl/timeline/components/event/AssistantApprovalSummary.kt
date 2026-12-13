@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.messages.impl.timeline.activity.LocalHistoryEntry
+import io.element.android.features.messages.impl.timeline.activity.inspectAssistantEvent
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemUnknownContent
@@ -49,12 +51,12 @@ internal fun rememberAssistantNotice(event: TimelineItem.Event, assistantSender:
     val content = event.content
     if (content !is TimelineItemTextBasedContent && content != TimelineItemUnknownContent) return null
     if (content is TimelineItemTextBasedContent && content.isEdited) return null
+    val inspected = LocalHistoryEntry.current
+    if (inspected?.event === event) return inspected.notice
     return key(event) {
         val request by produceState<MatrixAssistantNotice?>(null) {
             value = withContext(Dispatchers.Default) {
-                if (event.messageShieldProvider(true) != null) return@withContext null
-                val source = event.debugInfo
-                source.originalJson?.takeIf { source.latestEditedJson == null }?.let(MatrixAssistantNotice::fromEventJson)
+                inspectAssistantEvent(event, null).notice
             }
         }
         request

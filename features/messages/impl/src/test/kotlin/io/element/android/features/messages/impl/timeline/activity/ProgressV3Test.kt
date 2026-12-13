@@ -19,7 +19,7 @@ class ProgressV3Test {
 
     @Test
     fun `native sender fixture keeps details across comment and answer without repeating legacy steps`() {
-        val live = checkNotNull(protocol.snapshot(wire, sub, 3))
+        val live = checkNotNull(protocol.snapshot(wire, sub))
         val comment = checkNotNull(protocol.summary(event("comment")))
         val answer = checkNotNull(protocol.summary(event("answer")))
         assertThat(live.parallel).isEqualTo(1)
@@ -31,11 +31,9 @@ class ProgressV3Test {
         assertThat(answer.steps.single().id).isEqualTo(live.steps.last().id)
         assertThat(answer.steps.single().error).isEqualTo(WorkError.TIMEOUT)
         assertThat(answer.steps.single().redacted).isTrue()
-        assertThat(protocol.snapshot(wire, sub, 2)).isNull()
         val ack = data.getValue("cancel_result").toString()
-        assertThat(protocol.stopResult(ack, sub, 3)).isNotNull()
-        assertThat(protocol.stopResult(ack, sub, 2)).isNull()
-        assertThat(protocol.stopResult(ack, "f".repeat(32), 3)).isNull()
+        assertThat(protocol.stopResult(ack, sub)).isNotNull()
+        assertThat(protocol.stopResult(ack, "f".repeat(32))).isNull()
     }
 
     @Test
@@ -44,7 +42,7 @@ class ProgressV3Test {
             .replace("web.search", "tool")
             .replace(""","redacted":true""", "")
             .replace(""""count":3""", """"low":-10000,"high":10000,"active":true,"delta":-1.25""")
-        val item = checkNotNull(protocol.snapshot(fresh, sub, 3)).steps.first()
+        val item = checkNotNull(protocol.snapshot(fresh, sub)).steps.first()
         assertThat(item.action).isEqualTo("Sensor prüfen")
         assertThat(item.tool).isEqualTo("new_sensor")
         assertThat(item.parameters["active"]).isEqualTo(JsonPrimitive(true))
@@ -60,7 +58,7 @@ class ProgressV3Test {
                 "rev" to JsonPrimitive(revision),
                 "steps" to JsonArray(items.map { Json.parseToJsonElement(it) }),
             ))
-            return checkNotNull(protocol.snapshot(payload.toString(), sub, 3))
+            return checkNotNull(protocol.snapshot(payload.toString(), sub))
         }
 
         val start = """{"id":"s1","kind":"tool","state":"running"}"""
@@ -84,18 +82,18 @@ class ProgressV3Test {
     @Test
     fun `invalid details never downgrade to older summary or expose arbitrary content`() {
         val literal = wire.replace("\"web_fetch\"", "\"exec\",\"language\":\"shell\",\"detail\":\"git status\"")
-        assertThat(checkNotNull(protocol.snapshot(literal, sub, 3)).steps.last().detail).isNull()
+        assertThat(protocol.snapshot(literal, sub)).isNull()
         val bad = listOf(
             "null", "[]", "false", """{"q":"secret"}""", """{"q":null}""", """{"a":{"b":1}}""", """{"id":[1]}""",
             """{"A":0}""", """{"a":10001}""", """{"a":-10001}""", """{"a":1e9876}""",
             """{"a":1,"b":2,"c":3,"d":4,"e":5}""", """{"a":1.0e500}""",
         )
         for (invalid in bad) {
-            assertThat(protocol.snapshot(wire.replace("""{"count":3}""", invalid), sub, 3)).isNull()
+            assertThat(protocol.snapshot(wire.replace("""{"count":3}""", invalid), sub)).isNull()
         }
         assertThat(protocol.summary(event("answer").replace("timeout", "private text"))).isNull()
-        assertThat(protocol.snapshot(wire.replace(""""redacted":true""", """"redacted":false"""), sub, 3)).isNull()
-        assertThat(protocol.snapshot(wire.replace(""""redacted":true""", """"error_kind":"timeout""""), sub, 3)).isNull()
-        assertThat(protocol.snapshot(wire.replace(""""v":3""", """"v":2"""), sub, 2)).isNull()
+        assertThat(protocol.snapshot(wire.replace(""""redacted":true""", """"redacted":false"""), sub)).isNull()
+        assertThat(protocol.snapshot(wire.replace(""""redacted":true""", """"error_kind":"timeout""""), sub)).isNull()
+        assertThat(protocol.snapshot(wire.replace(""""v":3""", """"v":2"""), sub)).isNull()
     }
 }

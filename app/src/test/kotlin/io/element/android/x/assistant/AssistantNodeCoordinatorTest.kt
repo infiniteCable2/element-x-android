@@ -37,7 +37,8 @@ import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannel
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFactory
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceMessage
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
-import io.element.android.libraries.matrix.api.room.JoinedRoom
+import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.preferences.api.store.AssistantChat
@@ -109,6 +110,16 @@ class AssistantNodeCoordinatorTest {
         assertThat(fixture.gateway.opened.isCompleted).isFalse()
         assertThat(fixture.syncStarts).isEqualTo(0)
         assertThat(fixture.status().pairing).isEqualTo(AssistantToolboxStatus.Pairing.Saved)
+    }
+
+    @Test
+    fun `a room we have left must not open the node link`() = runTest {
+        val fixture = Fixture(this)
+        fixture.bindingSaved = true
+        fixture.deviceToken = "saved-device-token"
+        fixture.membership = CurrentUserMembership.LEFT
+        fixture.coordinator.runAssistant(fixture.binding.sessionId, fixture.binding.roomId) { _, _ -> true }
+        assertThat(fixture.gateway.opened.isCompleted).isFalse()
     }
 
     @Test
@@ -1098,12 +1109,14 @@ class AssistantNodeCoordinatorTest {
             private set
 
         fun nextGateway(): Gateway = Gateway().also { gateway = it }
-        private val room = mockk<JoinedRoom>(relaxed = true) {
+        var membership = CurrentUserMembership.JOINED
+        private val room = mockk<BaseRoom>(relaxed = true) {
+            every { info().currentUserMembership } answers { this@Fixture.membership }
             every { identityStateChangesFlow } returns emptyFlow()
         }
         private val client = mockk<MatrixClient> {
             every { isShuttingDown } returns false
-            coEvery { getJoinedRoom(RoomId(binding.roomId)) } returns room
+            coEvery { getRoom(RoomId(binding.roomId)) } returns room
             every { syncService } returns mockk<SyncService> {
                 every { syncState } returns this@Fixture.syncState
                 coEvery { startSync() } answers {

@@ -1,0 +1,118 @@
+{
+  "subscribe": {
+    "v": 3,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "kind": "subscribe"
+  },
+  "snapshot": {
+    "v": 3,
+    "room_id": "!room:example.org",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "rev": 4,
+    "state": "running",
+    "duration_ms": 230,
+    "title": "Heizung prüfen",
+    "steps": [
+      {
+        "id": "s1",
+        "kind": "tool",
+        "state": "completed",
+        "duration_ms": 180,
+        "tool": "thermostat_control",
+        "action": "Adjust thermostat",
+        "action_de": "Thermostat einstellen",
+        "params": {
+          "temperature_c": 20.5
+        },
+        "params_labels": {
+          "temperature_c": {
+            "en": "Temperature",
+            "de": "Temperatur",
+            "unit": "°C"
+          }
+        },
+        "has_details": true
+      }
+    ],
+    "omitted_count": 0,
+    "kind": "snapshot",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "cancellable": true
+  },
+  "summary": {
+    "v": 3,
+    "room_id": "!room:example.org",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "rev": 5,
+    "state": "completed",
+    "duration_ms": 230,
+    "title": "Heizung prüfen",
+    "steps": [
+      {
+        "id": "s1",
+        "kind": "tool",
+        "state": "completed",
+        "duration_ms": 180,
+        "tool": "thermostat_control",
+        "action": "Adjust thermostat",
+        "action_de": "Thermostat einstellen",
+        "params": {
+          "temperature_c": 20.5
+        },
+        "params_labels": {
+          "temperature_c": {
+            "en": "Temperature",
+            "de": "Temperatur",
+            "unit": "°C"
+          }
+        },
+        "has_details": true
+      }
+    ],
+    "omitted_count": 0,
+    "kind": "summary"
+  },
+  "details": {
+    "v": 3,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "kind": "details",
+    "step_id": "s1",
+    "detail_id": "bcdabcdabcdabcdabcdabcdabcdabcda",
+    "offset": 0
+  },
+  "details_result": {
+    "v": 3,
+    "room_id": "!room:example.org",
+    "subscription_id": "abbaabbaabbaabbaabbaabbaabbaabba",
+    "request_event_id": "$request",
+    "turn_id": "1234567890abcdef1234567890abcdef",
+    "phase": 1,
+    "kind": "details_result",
+    "step_id": "s1",
+    "detail_id": "bcdabcdabcdabcdabcdabcdabcdabcda",
+    "offset": 0,
+    "status": "ok",
+    "entries": [
+      {
+        "kind": "requested",
+        "at_ms": 1797120000000,
+        "text": "temperature_c=20.5"
+      },
+      {
+        "kind": "result",
+        "at_ms": 1797120000180,
+        "text": "completed"
+      }
+    ]
+  }
+}
+

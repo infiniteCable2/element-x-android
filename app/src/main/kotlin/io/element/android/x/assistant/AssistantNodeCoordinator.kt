@@ -38,6 +38,7 @@ import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFact
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.exception.isNetworkError
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.x.BuildConfig
@@ -468,8 +469,9 @@ class AssistantNodeCoordinator(
         val sync = if (standalone) client.syncService else null
         fun syncOffline() = sync?.syncState?.value == SyncState.Offline
         sync?.startSync()?.getOrElse { throw it.asTransportError(syncOffline()) }
-        val room = client.getJoinedRoom(RoomId(binding.roomId)) ?: error("The assistant room is unavailable.")
+        val room = client.getRoom(RoomId(binding.roomId)) ?: error("The assistant room is unavailable.")
         try {
+            check(room.info().currentUserMembership == CurrentUserMembership.JOINED)
             val peer = MatrixDevicePeer(UserId(binding.peerUserId), DeviceId(binding.peerDeviceId), requireVerified = true)
             val channel = channels.create(client, peer, setOf(MatrixNodeCarrier.EVENT_TYPE))
             suspend fun current() = selected() != null && isInvocationCurrent() && channel.isActive

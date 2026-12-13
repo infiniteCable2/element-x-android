@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.x.assistant
 
-import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -17,9 +14,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -28,6 +27,8 @@ import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.assistant.impl.AssistantHomeContent
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
+import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.x.R
@@ -43,6 +44,7 @@ class AssistantHomeScreen(
         client: MatrixClient, list: LazyListState, add: () -> Unit, openSettings: () -> Unit,
         conversation: @Composable (RoomSummary, Boolean, String?) -> Unit,
     ) {
+        val scenario by RoomOpenTrace.scenario.collectAsState()
         val account = client.sessionId
         val context = LocalContext.current
         val voice by remember { preferences.getAndroidAssistantChatFlow() }.collectAsState(initial = null)
@@ -73,7 +75,8 @@ class AssistantHomeScreen(
             previousOperator?.hasSameConfirmedAssistantAs(primary) == false)
         AssistantHomeList(list, conversations, primary, navigation != null, add, ::settings,
             review = openSettings.takeIf { needsReview }) { room, main ->
-            conversation(room, main, activityLabel.title(account, room.roomId))
+            val status = if (scenario != RoomOpenTrace.Mode.NO_LIST_ACTIVITY) activityLabel.title(account, room.roomId) else null
+            conversation(room, main, status)
         }
     }
 }

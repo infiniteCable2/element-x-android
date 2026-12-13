@@ -109,4 +109,20 @@
     <string name="nova_progress_excerpt">Excerpt</string>
     <string name="nova_progress_action">Action</string>
     <string name="nova_progress_ask">Try again</string>
+    <string name="nova_record_requested">Requested</string>
+    <string name="nova_record_effective">Effective parameters</string>
+    <string name="nova_record_started">Execution started</string>
+    <string name="nova_record_result">Tool result</string>
+    <string name="nova_record_output">Output</string>
+    <string name="nova_record_finished">Execution finished</string>
+    <string name="nova_record_warning">Security notice</string>
+    <string name="nova_record_masked">Sensitive value masked</string>
+    <string name="nova_record_expired">The record has expired.</string>
+    <string name="nova_record_denied">No access to this record.</string>
+    <string name="nova_record_unavailable">No execution record available.</string>
+    <string name="nova_record_incomplete">Part of the output is missing.</string>
+    <string name="nova_record_more">Load more entries</string>
+    <string name="nova_record_loading">Loading execution record…</string>
+    <string name="nova_record_heading">Execution record</string>
+    <string name="nova_record_refresh">Refresh record</string>
 </resources>

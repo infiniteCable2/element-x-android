@@ -39,6 +39,7 @@ import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.log.logger.LoggerTag
 import io.element.android.libraries.designsystem.theme.ElementThemeApp
 import io.element.android.libraries.designsystem.utils.snackbar.LocalSnackbarDispatcher
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.services.analytics.compose.LocalAnalyticsService
 import io.element.android.x.di.AppBindings
 import io.element.android.x.intent.SafeUriHandler
@@ -50,6 +51,23 @@ private val loggerTag = LoggerTag("MainActivity")
 class MainActivity : NodeActivity() {
     private lateinit var mainNode: MainNode
     private lateinit var appBindings: AppBindings
+
+    // Only the Android diagnostics path can request this. No exported components or intent extras.
+    override fun dump(prefix: String, fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
+        when (args?.lastOrNull()) {
+            "element-room-timing-start" -> {
+                val finish = RoomOpenTrace.beginProbe()
+                android.os.Handler(mainLooper).postDelayed({ finish() }, 600_000L)
+                writer.println("RoomTiming ready")
+            }
+            "element-room-timing-read" -> RoomOpenTrace.probeReport().lineSequence().forEach { writer.println("RoomTiming $it") }
+            "element-room-timing-stop" -> {
+                RoomOpenTrace.endProbe()
+                writer.println("RoomTiming off")
+            }
+            else -> super.dump(prefix, fd, writer, args)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Timber.tag(loggerTag.value).d("onCreate, with savedInstanceState: ${savedInstanceState != null}")

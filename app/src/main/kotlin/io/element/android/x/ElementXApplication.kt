@@ -17,10 +17,11 @@ import androidx.work.Configuration
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.createGraphFactory
 import io.element.android.call.ui.ElementCallActivity
-import io.element.android.libraries.appupdater.api.AppUpdater
 import io.element.android.features.rageshake.api.logs.ApplicationInfoLogger
+import io.element.android.libraries.appupdater.api.AppUpdater
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.di.DependencyInjectionGraphOwner
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.workmanager.api.di.MetroWorkerFactory
 import io.element.android.x.assistant.AssistantNodeLifecycle
 import io.element.android.x.call.ElementCallActivityHostDelegate
@@ -54,6 +55,9 @@ class ElementXApplication private constructor(
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate() {
         super.onCreate()
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            RoomOpenTrace.sink = { timber.log.Timber.d("RoomOpen %s", it) }
+        }
 
         io.element.android.x.assistant.retireConversationBubble(this)
         enableStrictMode()

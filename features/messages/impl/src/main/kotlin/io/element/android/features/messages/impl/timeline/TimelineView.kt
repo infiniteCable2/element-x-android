@@ -87,9 +87,9 @@ import androidx.compose.ui.window.PopupProperties
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureView
-import io.element.android.features.messages.impl.timeline.components.FloatingDateBadgeOverlay
 import io.element.android.features.messages.impl.timeline.activity.ActivityHistory
 import io.element.android.features.messages.impl.timeline.activity.LocalChatActivity
+import io.element.android.features.messages.impl.timeline.components.FloatingDateBadgeOverlay
 import io.element.android.features.messages.impl.timeline.components.TimelineItemRow
 import io.element.android.features.messages.impl.timeline.components.toText
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
@@ -112,6 +112,7 @@ import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.utils.animateScrollToItemCenter
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.testtags.TestTag
@@ -126,6 +127,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
@@ -228,6 +230,14 @@ fun TimelineView(
         val activity = LocalChatActivity.current
         val history = remember(activity) { ActivityHistory() }
         val projection = history.project(activity, state.timelineItems)
+        if (RoomOpenTrace.sink != null && state.hasAnyEvent) {
+            LaunchedEffect(lazyListState, projection) {
+                snapshotFlow {
+                    lazyListState.layoutInfo.visibleItemsInfo.any { projection.items.getOrNull(it.index) is TimelineItem.Event }
+                }.first { it }
+                RoomOpenTrace.mark(RoomOpenTrace.Stage.FIRST_LAYOUT)
+            }
+        }
         val timelineItemsInsertions = remember(itemAnimationScope) { TimelineItemsInsertions(itemAnimationScope) }
         val timelineItemResizes = rememberTimelineItemResizes(lazyListState)
         val timelineItemsInsertion = if (state.areTimelineAnimationsEnabled) {
@@ -264,7 +274,7 @@ fun TimelineView(
                     contentType = { _, timelineItem -> timelineItem.contentType() },
                     key = { _, timelineItem -> timelineItem.identifier() },
                 ) { index, timelineItem ->
-                    history.Read(activity, timelineItem)
+                    val inspected = history.read(activity, timelineItem)
                     val rowModifier = Modifier
                         .then(
                             if (state.areTimelineAnimationsEnabled) {
@@ -280,42 +290,46 @@ fun TimelineView(
                                 Modifier
                             }
                         )
-                    TimelineItemRow(
-                        modifier = rowModifier,
-                        // animateTimelineItem animates the resizes itself
-                        animateSizeChanges = !state.areTimelineAnimationsEnabled,
-                        timelineItem = timelineItem,
-                        timelineMode = state.timelineMode,
-                        timelineRoomInfo = state.timelineRoomInfo,
-                        timelineProtectionState = timelineProtectionState,
-                        isLastOutgoingMessage = state.isLastOutgoingMessage(timelineItem.identifier()),
-                        focusedEventId = state.focusedEventId,
-                        displayThreadSummaries = state.displayThreadSummaries,
-                        selectionData = TimelineItemSelectionData(
-                            isSelectionModeActive = isSelectionModeActive,
-                            progress = selectionProgressProvider,
-                            isSelected = state.isSelected(timelineItem),
-                            canBeSelected = state.canSelect(timelineItem),
-                        ),
-                        onUserDataClick = onUserDataClick,
-                        onLinkClick = onLinkClick,
-                        onLinkLongClick = ::onLinkLongClick,
-                        onContentClick = { event ->
-                            if (state.canSelect(event)) onToggleSelection(event) else onContentClick(event)
-                        },
-                        onGalleryItemClick = onGalleryItemClick,
-                        onLongClick = { event ->
-                            if (state.canSelect(event)) onToggleSelection(event) else onMessageLongClick(event)
-                        },
-                        inReplyToClick = ::inReplyToClick,
-                        onReactionClick = onReactionClick,
-                        onReactionLongClick = onReactionLongClick,
-                        onMoreReactionsClick = onMoreReactionsClick,
-                        onReadReceiptClick = onReadReceiptClick,
-                        onSwipeToReply = onSwipeToReply,
-                        onJoinCallClick = onJoinCallClick,
-                        eventSink = state.eventSink,
-                    )
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        io.element.android.features.messages.impl.timeline.activity.LocalHistoryEntry provides inspected,
+                    ) {
+                        TimelineItemRow(
+                            modifier = rowModifier,
+                            // animateTimelineItem animates the resizes itself
+                            animateSizeChanges = !state.areTimelineAnimationsEnabled,
+                            timelineItem = timelineItem,
+                            timelineMode = state.timelineMode,
+                            timelineRoomInfo = state.timelineRoomInfo,
+                            timelineProtectionState = timelineProtectionState,
+                            isLastOutgoingMessage = state.isLastOutgoingMessage(timelineItem.identifier()),
+                            focusedEventId = state.focusedEventId,
+                            displayThreadSummaries = state.displayThreadSummaries,
+                            selectionData = TimelineItemSelectionData(
+                                isSelectionModeActive = isSelectionModeActive,
+                                progress = selectionProgressProvider,
+                                isSelected = state.isSelected(timelineItem),
+                                canBeSelected = state.canSelect(timelineItem),
+                            ),
+                            onUserDataClick = onUserDataClick,
+                            onLinkClick = onLinkClick,
+                            onLinkLongClick = ::onLinkLongClick,
+                            onContentClick = { event ->
+                                if (state.canSelect(event)) onToggleSelection(event) else onContentClick(event)
+                            },
+                            onGalleryItemClick = onGalleryItemClick,
+                            onLongClick = { event ->
+                                if (state.canSelect(event)) onToggleSelection(event) else onMessageLongClick(event)
+                            },
+                            inReplyToClick = ::inReplyToClick,
+                            onReactionClick = onReactionClick,
+                            onReactionLongClick = onReactionLongClick,
+                            onMoreReactionsClick = onMoreReactionsClick,
+                            onReadReceiptClick = onReadReceiptClick,
+                            onSwipeToReply = onSwipeToReply,
+                            onJoinCallClick = onJoinCallClick,
+                            eventSink = state.eventSink,
+                        )
+                    }
                 }
             }
 

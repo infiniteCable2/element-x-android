@@ -19,6 +19,7 @@ import io.element.android.libraries.matrix.api.notificationsettings.Notification
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomMembershipObserver
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.api.roomlist.awaitLoaded
 import io.element.android.libraries.matrix.impl.room.join.map
@@ -101,14 +102,18 @@ class RustRoomFactory(
     )
 
     suspend fun getJoinedRoomOrPreview(roomId: RoomId, serverNames: List<String>): GetRoomResult? = withContext(dispatcher) {
+        RoomOpenTrace.mark(RoomOpenTrace.Stage.FACTORY, roomId)
         mutex.withLock {
+            RoomOpenTrace.mark(RoomOpenTrace.Stage.LOCK_ACQUIRED, roomId)
             if (isDestroyed.get()) {
                 Timber.d("Room factory is destroyed, returning null for $roomId")
                 return@withContext null
             }
 
             val sdkRoom = awaitRoomInRoomList(roomId) ?: return@withLock null
+            RoomOpenTrace.mark(RoomOpenTrace.Stage.ROOM_LOOKUP, roomId)
             val roomInfo = sdkRoom.roomInfo()
+            RoomOpenTrace.mark(RoomOpenTrace.Stage.ROOM_INFO, roomId)
 
             val parentTransaction = analyticsService.getLongRunningTransaction(AnalyticsLongRunningTransaction.OpenRoom)
 
@@ -146,6 +151,7 @@ class RustRoomFactory(
                         )
                     }
 
+                    RoomOpenTrace.mark(RoomOpenTrace.Stage.TIMELINE, roomId)
                     GetRoomResult.Joined(
                         JoinedRustRoom(
                             baseRoom = getBaseRoom(sdkRoom, roomInfo),
@@ -191,6 +197,7 @@ class RustRoomFactory(
         var sdkRoom = innerRoomListService.roomOrNull(roomId)
         if (sdkRoom == null) {
             // ... otherwise, lets wait for the SS to load all rooms and check again.
+            RoomOpenTrace.mark(RoomOpenTrace.Stage.ROOM_LIST_MISS, roomId)
             roomListService.allRooms.awaitLoaded()
             sdkRoom = innerRoomListService.roomOrNull(roomId)
         }

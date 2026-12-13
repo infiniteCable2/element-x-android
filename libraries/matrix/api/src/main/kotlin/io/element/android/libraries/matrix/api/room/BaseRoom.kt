@@ -13,6 +13,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.encryption.identity.IdentityStateChange
 import io.element.android.libraries.matrix.api.room.draft.ComposerDraft
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPermissions
 import io.element.android.libraries.matrix.api.room.powerlevels.RoomPowerLevelsValues
@@ -29,6 +30,9 @@ import java.io.Closeable
  * This interface represents the common functionality for a local room, whether it's joined, invited, knocked, or left.
  */
 interface BaseRoom : Closeable {
+    /** Observe trust changes without constructing a live message timeline. */
+    val identityStateChangesFlow: Flow<List<IdentityStateChange>>
+
     /**
      * The session id of the current user.
      */

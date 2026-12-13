@@ -18,7 +18,11 @@ import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.api.store.AssistantProgressRoute
 import io.element.android.libraries.preferences.api.store.AssistantProgressSource
 import io.element.android.libraries.preferences.api.store.ProgressEnvelope
+import io.element.android.libraries.preferences.api.store.ProgressQuery
+import io.element.android.libraries.preferences.api.store.ProgressReply
 import io.element.android.libraries.preferences.api.store.ProgressStop
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -43,13 +47,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
-internal fun cancelRequest(room: RoomId, stop: ProgressStop, version: Int) = buildJsonObject {
-    require(version == 2 || version == 3)
-    put("v", version)
+internal fun cancelRequest(room: RoomId, stop: ProgressStop) = buildJsonObject {
+    put("v", 3)
     put("kind", "cancel")
     put("room_id", room.value)
     put("subscription_id", stop.subscription)
@@ -59,11 +66,25 @@ internal fun cancelRequest(room: RoomId, stop: ProgressStop, version: Int) = bui
     stop.thread?.let { put("thread_id", it) }
 }.toString()
 
-internal fun progressRequest(room: RoomId, subscription: String, subscribe: Boolean, version: Int = 1) = buildJsonObject {
-    put("v", version)
+internal fun progressRequest(room: RoomId, subscription: String, subscribe: Boolean) = buildJsonObject {
+    put("v", 3)
     put("kind", if (subscribe) "subscribe" else "unsubscribe")
     put("room_id", room.value)
     put("subscription_id", subscription)
+}.toString()
+
+internal fun detailsRequest(room: RoomId, subscription: String, query: ProgressQuery) = buildJsonObject {
+    put("v", 3)
+    put("kind", "details")
+    put("room_id", room.value)
+    put("subscription_id", subscription)
+    put("request_event_id", query.request)
+    put("turn_id", query.turn)
+    put("phase", query.phase)
+    put("step_id", query.step)
+    put("detail_id", query.nonce)
+    put("offset", query.offset)
+    query.thread?.let { put("thread_id", it) }
 }.toString()
 
 @ContributesBinding(AppScope::class)
@@ -77,7 +98,11 @@ class VerifiedAssistantProgress(
     @AppCoroutineScope private val scope: CoroutineScope,
 ) : AssistantProgressSource {
     private class Lease(val owner: CoroutineScope, val stream: Flow<ProgressEnvelope>, var readers: Int = 0)
-    private class Sender(val subscription: String, val send: suspend (ProgressStop) -> Boolean)
+    private class Sender(
+        val subscription: String,
+        val send: suspend (String) -> Boolean,
+        val query: suspend (ProgressQuery) -> ProgressReply?,
+    )
     private val senders = mutableMapOf<AssistantChat, Sender>()
     private val leases = mutableMapOf<AssistantChat, Lease>()
 
@@ -93,9 +118,12 @@ class VerifiedAssistantProgress(
             .distinctUntilChanged()
             .map { chat ->
                 if (chat?.confirmedAssistantUserId == null || chat.confirmedAssistantDeviceId == null) null
-                else AssistantProgressRoute(chat, shared(chat)) { command ->
+                else AssistantProgressRoute(chat, shared(chat), details = { query ->
+                    val sender = synchronized(leases) { senders[chat] }
+                    sender?.query?.invoke(query)
+                }) { command ->
                     val sender = synchronized(leases) { senders[chat]?.takeIf { it.subscription == command.subscription } }
-                    sender?.send?.invoke(command) == true
+                    sender?.send?.invoke(cancelRequest(chat.roomId, command)) == true
                 }
             }
             .catch { emit(null) }
@@ -135,8 +163,7 @@ class VerifiedAssistantProgress(
 
     private fun subscribe(chat: AssistantChat): Flow<ProgressEnvelope> = channelFlow {
         val confirmed = capability.inspect(chat) ?: error("No capability proof")
-        val version = confirmed.progressVersion
-        if (version == null || !chat.hasSameConfirmedAssistantAs(confirmed.agent.chat)) {
+        if (confirmed.progressVersion != 3 || !chat.hasSameConfirmedAssistantAs(confirmed.agent.chat)) {
             send(ProgressEnvelope("", "", disconnected = true))
             return@channelFlow
         }
@@ -144,40 +171,72 @@ class VerifiedAssistantProgress(
         val user = UserId(checkNotNull(chat.confirmedAssistantUserId))
         val peer = MatrixDevicePeer(user, DeviceId(checkNotNull(chat.confirmedAssistantDeviceId)), requireVerified = true)
         val subscription = UUID.randomUUID().toString().replace("-", "")
-        val type = "io.openclaw.progress.v$version"
+        val type = "io.openclaw.progress.v3"
+        val pending = ConcurrentHashMap<String, CompletableDeferred<ProgressReply?>>()
         val channel = channels.create(client, peer, setOf(type))
         // Register before sending. The first snapshot may arrive immediately, even before send returns.
         val receiver = launch(start = CoroutineStart.UNDISPATCHED) {
             channel.messages.collect { message ->
                 if (message.eventType == type && channel.isActive && message.contentJson.length <= 20 * 1024) {
-                    send(ProgressEnvelope(subscription, message.contentJson, SystemClock.elapsedRealtime(), version))
+                    val raw = message.contentJson
+                    if (raw.toByteArray().size > 20 * 1024) return@collect
+                    val obj = try {
+                        Json.parseToJsonElement(raw) as? JsonObject
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    } ?: return@collect
+                    if (obj["v"] != JsonPrimitive(3) || obj["subscription_id"] != JsonPrimitive(subscription)) return@collect
+                    // Never put personal detail replies in the shared replay buffer.
+                    when (obj["kind"]) {
+                        JsonPrimitive("details_result") -> {
+                            val nonce = (obj["detail_id"] as? JsonPrimitive)?.content ?: return@collect
+                            pending[nonce]?.complete(ProgressReply(subscription, raw))
+                        }
+                        JsonPrimitive("snapshot"), JsonPrimitive("cancel_result") ->
+                            send(ProgressEnvelope(subscription, raw, SystemClock.elapsedRealtime()))
+                        else -> Unit
+                    }
                 }
             }
             error("Progress channel closed")
         }
         try {
             withTimeout(10_000) { channel.awaitReady() }
-            if (version >= 2) {
-                val sender = Sender(subscription) { command ->
-                    withContext(Dispatchers.IO) {
-                        if (client.verifiedAssistantPeer(chat.sessionId, chat.roomId) != user) return@withContext false
-                        val current = directory.navigation(chat.sessionId).first()
-                        val target = current.chats[chat.roomId]
-                        if (!current.visible || target?.confirmedAssistantUserId != chat.confirmedAssistantUserId ||
-                            target?.confirmedAssistantDeviceId != chat.confirmedAssistantDeviceId
-                        ) return@withContext false
-                        val active = synchronized(leases) {
-                            senders[chat]?.subscription == subscription && (leases[chat]?.readers ?: 0) > 0
-                        }
-                        active && receiver.isActive && channel.isActive && channel.send(type, cancelRequest(chat.roomId, command, version)).isSuccess
+            suspend fun authorised(): Boolean {
+                val current = directory.navigation(chat.sessionId).first()
+                val target = current.chats[chat.roomId]
+                if (!current.visible || target?.confirmedAssistantUserId != chat.confirmedAssistantUserId ||
+                    target?.confirmedAssistantDeviceId != chat.confirmedAssistantDeviceId
+                ) return false
+                return receiver.isActive && channel.isActive && synchronized(leases) {
+                    senders[chat]?.subscription == subscription && (leases[chat]?.readers ?: 0) > 0
+                }
+            }
+            suspend fun transmit(payload: String): Boolean = withContext(Dispatchers.IO) {
+                client.verifiedAssistantPeer(chat.sessionId, chat.roomId) == user &&
+                    authorised() && channel.send(type, payload).isSuccess
+            }
+            val sender = Sender(subscription, ::transmit) { query ->
+                withContext(Dispatchers.IO) {
+                    val reply = CompletableDeferred<ProgressReply?>()
+                    if (pending.putIfAbsent(query.nonce, reply) != null) return@withContext null
+                    try {
+                        if (!transmit(detailsRequest(chat.roomId, subscription, query))) return@withContext null
+                        reply.await()?.takeIf { authorised() }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        pending.remove(query.nonce)
                     }
                 }
-                synchronized(leases) { senders[chat] = sender }
             }
+            synchronized(leases) { senders[chat] = sender }
             while (receiver.isActive) {
                 withTimeout(10_000) {
                     check(client.verifiedAssistantPeer(chat.sessionId, chat.roomId) == user)
-                    channel.send(type, progressRequest(chat.roomId, subscription, true, version)).getOrThrow()
+                    channel.send(type, progressRequest(chat.roomId, subscription, true)).getOrThrow()
                 }
                 delay(30_000)
             }
@@ -185,10 +244,11 @@ class VerifiedAssistantProgress(
             synchronized(leases) {
                 if (senders[chat]?.subscription == subscription) senders.remove(chat)
             }
+            pending.values.forEach { it.complete(null) }
             // If the device is offline or revoked the server lease expires without further messages.
             withContext(NonCancellable) {
                 withTimeoutOrNull(1_500) {
-                    if (channel.isActive) channel.send(type, progressRequest(chat.roomId, subscription, false, version))
+                    if (channel.isActive) channel.send(type, progressRequest(chat.roomId, subscription, false))
                 }
             }
             receiver.cancel()

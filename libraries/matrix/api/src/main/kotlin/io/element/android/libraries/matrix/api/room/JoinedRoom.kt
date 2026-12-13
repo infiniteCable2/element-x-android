@@ -13,7 +13,6 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.core.SendHandle
 import io.element.android.libraries.matrix.api.core.UserId
-import io.element.android.libraries.matrix.api.encryption.identity.IdentityStateChange
 import io.element.android.libraries.matrix.api.room.history.RoomHistoryVisibility
 import io.element.android.libraries.matrix.api.room.join.JoinRule
 import io.element.android.libraries.matrix.api.room.knock.KnockRequest
@@ -42,9 +41,6 @@ interface JoinedRoom : BaseRoom {
 
     /** The members currently typing in the room, never including the current user; starts as an empty list. */
     val roomTypingMembersFlow: Flow<List<UserId>>
-
-    /** Emits when the verification state of other members' identities changes, for instance after a member resets their identity. */
-    val identityStateChangesFlow: Flow<List<IdentityStateChange>>
 
     /**
      * The notification settings that apply to this room.

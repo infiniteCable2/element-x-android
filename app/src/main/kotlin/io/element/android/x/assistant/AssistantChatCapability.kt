@@ -171,7 +171,7 @@ internal object AssistantCapabilityEvent {
 
     fun progressVersion(json: String): Int? {
         val event = parse(json) ?: return null
-        return (3 downTo 1).firstOrNull { event["progress_v$it"] == JsonPrimitive(true) }
+        return 3.takeIf { event["progress_v3"] == JsonPrimitive(true) }
     }
 
     fun supportsOrderedInput(json: String): Boolean = parse(json)?.get("ordered_input_v1") == JsonPrimitive(true)

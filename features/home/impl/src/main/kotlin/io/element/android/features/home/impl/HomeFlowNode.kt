@@ -59,6 +59,7 @@ import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.services.analytics.api.AnalyticsService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -187,18 +188,21 @@ class HomeFlowNode(
             fun navigateToRoom(
                 roomId: RoomId,
                 eventId: EventId?,
+                assistant: Boolean = false,
             ) {
                 if (!loadingJoinedRoomJob.value.isUninitialized()) {
                     Timber.w("Already loading a room, ignoring navigateToRoom for $roomId")
                     return
                 }
 
+                RoomOpenTrace.start(roomId, assistant)
                 val job = sessionCoroutineScope.launch {
                     runCatchingExceptions {
                         matrixClient.getJoinedRoom(roomId)
                     }.fold(
                         onSuccess = { joinedRoom ->
                             if (isActive) {
+                                RoomOpenTrace.mark(RoomOpenTrace.Stage.NAVIGATE, roomId)
                                 callback.navigateToRoom(roomId = roomId, eventId = eventId, joinedRoom = joinedRoom)
                                 loadingJoinedRoomJob.value = AsyncData.Success(coroutineContext.job)
                                 // Wait a bit before resetting the state to avoid allowing to open several rooms
@@ -229,11 +233,11 @@ class HomeFlowNode(
                         assistantHome.Render(matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings) { room, main, activity ->
                             val summary = androidx.compose.runtime.remember(room) { summaryFactory.create(room) }
                             io.element.android.features.home.impl.components.AssistantConversationRow(summary, main, activity) {
-                                navigateToRoom(room.roomId, null)
+                                navigateToRoom(room.roomId, null, assistant = true)
                             }
                         }
                     },
-                    onRoomClick = ::navigateToRoom,
+                    onRoomClick = { room, event -> navigateToRoom(room, event) },
                     onSettingsClick = callback::navigateToSettings,
                     onAddAccountClick = callback::navigateToAddAccount,
                     onSwitchToAccount = callback::navigateToSession,

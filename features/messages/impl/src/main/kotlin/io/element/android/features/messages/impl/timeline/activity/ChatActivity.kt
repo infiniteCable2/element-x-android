@@ -2,15 +2,15 @@
 package io.element.android.features.messages.impl.timeline.activity
 
 import android.os.SystemClock
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -20,9 +20,11 @@ import dev.zacsweers.metro.ContributesBinding
 import io.element.android.features.assistant.impl.AssistantActivityLabel
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.matrix.api.timeline.Timeline
-import io.element.android.libraries.preferences.api.store.AssistantProgressSource
 import io.element.android.libraries.preferences.api.store.AssistantProgressRoute
+import io.element.android.libraries.preferences.api.store.AssistantProgressSource
+import io.element.android.libraries.preferences.api.store.ProgressQuery
 import io.element.android.libraries.preferences.api.store.ProgressStop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
@@ -57,6 +60,12 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
     private var rows by mutableStateOf<Map<String, List<ProgressPhase>>>(emptyMap())
     private var terminalRevision by mutableStateOf(0)
     private val expanded = mutableStateMapOf<PhaseId, Boolean>()
+
+    suspend fun details(id: PhaseId, step: String, offset: Int): RecordPage? {
+        val query = ProgressQuery(id.request, id.turn, thread, id.phase, step, UUID.randomUUID().toString().replace("-", ""), offset)
+        val reply = withTimeoutOrNull(12_000) { route.details(query) } ?: return null
+        return withContext(Dispatchers.Default) { ExecutionRecord.decode(route.chat.roomId.value, query, reply) }
+    }
 
     fun phases() = rows
 
@@ -132,9 +141,10 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
         }
         schedule()
         route.snapshots.map { envelope ->
-            val snapshot = protocol.snapshot(envelope.json, envelope.subscription, envelope.version)
-            val result = if (snapshot == null && envelope.version >= 2) {
-                protocol.stopResult(envelope.json, envelope.subscription, envelope.version)
+            if (!envelope.disconnected) RoomOpenTrace.mark(RoomOpenTrace.Stage.LIVE_RECEIVED, route.chat.roomId)
+            val snapshot = protocol.snapshot(envelope.json, envelope.subscription)
+            val result = if (snapshot == null && !envelope.disconnected) {
+                protocol.stopResult(envelope.json, envelope.subscription)
             } else null
             Triple(envelope, snapshot, result)
         }.flowOn(Dispatchers.Default).collect { (envelope, snapshot, result) ->
@@ -183,7 +193,7 @@ internal fun rememberChatActivity(source: Flow<AssistantProgressRoute?>?, mode: 
                     val current = activity?.takeIf { it.route.chat == route.chat }
                         ?: ChatActivity(route, (mode as? Timeline.Mode.Thread)?.threadRootId?.value, scope)
                     activity = current
-                    current.receive()
+                    if (RoomOpenTrace.mode != RoomOpenTrace.Mode.NO_LIVE) current.receive()
                 }
             }
         }

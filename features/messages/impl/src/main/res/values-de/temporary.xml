@@ -109,4 +109,20 @@
     <string name="nova_progress_excerpt">Auszug</string>
     <string name="nova_progress_action">Aktion</string>
     <string name="nova_progress_ask">Erneut versuchen</string>
+    <string name="nova_record_requested">Angefordert</string>
+    <string name="nova_record_effective">Wirksame Parameter</string>
+    <string name="nova_record_started">Ausführung gestartet</string>
+    <string name="nova_record_result">Werkzeugergebnis</string>
+    <string name="nova_record_output">Ausgabe</string>
+    <string name="nova_record_finished">Ausführung beendet</string>
+    <string name="nova_record_warning">Sicherheitshinweis</string>
+    <string name="nova_record_masked">Vertraulicher Wert verdeckt</string>
+    <string name="nova_record_expired">Der Nachweis ist abgelaufen.</string>
+    <string name="nova_record_denied">Kein Zugriff auf diesen Nachweis.</string>
+    <string name="nova_record_unavailable">Kein Ausführungsnachweis verfügbar.</string>
+    <string name="nova_record_incomplete">Ein Teil der Ausgabe fehlt.</string>
+    <string name="nova_record_more">Weitere Einträge laden</string>
+    <string name="nova_record_loading">Ausführungsnachweis wird geladen …</string>
+    <string name="nova_record_heading">Ausführungsnachweis</string>
+    <string name="nova_record_refresh">Nachweis aktualisieren</string>
 </resources>

@@ -3,12 +3,17 @@ package io.element.android.features.messages.impl.timeline.activity
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineActivityModel
 import io.element.android.libraries.matrix.api.core.UniqueId
+import io.element.android.libraries.matrix.api.room.RoomOpenTrace
+import io.element.android.libraries.matrix.api.timeline.item.event.MatrixAssistantNotice
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -24,29 +29,45 @@ internal class ActivityProjection(
     fun displayIndex(index: Int) = display?.getOrNull(index) ?: index
 }
 
-internal class HistoryEntry(val event: TimelineItem.Event, val anchor: ProgressProtocol.Anchor?)
+internal class HistoryEntry(
+    val event: TimelineItem.Event,
+    val anchor: ProgressProtocol.Anchor?,
+    val notice: MatrixAssistantNotice? = null,
+)
+
+internal val LocalHistoryEntry = compositionLocalOf<HistoryEntry?> { null }
+
+internal fun inspectAssistantEvent(event: TimelineItem.Event, protocol: ProgressProtocol?): HistoryEntry {
+    val trusted = RoomOpenTrace.timed(RoomOpenTrace.Stage.SHIELD) { event.messageShieldProvider(true) == null }
+    if (!trusted) return HistoryEntry(event, null)
+    return RoomOpenTrace.timed(RoomOpenTrace.Stage.METADATA) {
+        val source = event.debugInfo
+        val raw = source.originalJson?.takeIf { source.latestEditedJson == null }
+        HistoryEntry(event, raw?.let { protocol?.anchor(it) }, raw?.let(MatrixAssistantNotice::fromEventJson))
+    }
+}
 
 internal class ActivityHistory {
     val entries = mutableStateMapOf<String, HistoryEntry>()
 
     // Load only composed events, never walk the entire SDK history to fetch decrypted JSON.
     @Composable
-    fun Read(activity: ChatActivity?, item: TimelineItem) {
-        val event = item as? TimelineItem.Event ?: return
-        val id = event.eventId?.value ?: return
-        if (activity == null || event.isMine || event.forwarder != null || event.content == TimelineItemRedactedContent ||
+    fun read(activity: ChatActivity?, item: TimelineItem): HistoryEntry? {
+        val event = item as? TimelineItem.Event ?: return null
+        val id = event.eventId?.value ?: return null
+        if (RoomOpenTrace.mode == RoomOpenTrace.Mode.NO_HISTORY || activity == null || event.isMine ||
+            event.forwarder != null || event.content == TimelineItemRedactedContent ||
             event.senderId.value != activity.route.chat.confirmedAssistantUserId
-        ) return
+        ) return null
+        val entry = entries[id]?.takeIf { it.event === event }
         LaunchedEffect(activity, event) {
-            if (entries[id]?.event === event) return@LaunchedEffect
-            val anchor = withContext(Dispatchers.Default) {
-                if (event.messageShieldProvider(true) != null) return@withContext null
-                val source = event.debugInfo
-                source.originalJson?.takeIf { source.latestEditedJson == null }?.let(activity.protocol::anchor)
-            }
-            anchor?.summary?.let { activity.delivered(it.id) }
-            entries[id] = HistoryEntry(event, anchor)
+            if (entry != null) return@LaunchedEffect
+            val result = withContext(Dispatchers.Default) { inspectAssistantEvent(event, activity.protocol) }
+            result.anchor?.summary?.let { activity.delivered(it.id) }
+            entries[id] = result
         }
+        // While verification is running, prevent the approval renderer from repeating it.
+        return entry ?: remember(event) { HistoryEntry(event, null) }
     }
 
     @Composable
@@ -59,8 +80,14 @@ internal class ActivityHistory {
             }
         }
         val live = activity.phases()
-        val known = entries.toMap()
-        return remember(items, known, live) { projectActivity(items, known, live) }
+        val known by remember(live) {
+            derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+                entries.toMap().filter { (id, entry) -> entry.anchor?.summary != null || id in live }
+            }
+        }
+        return remember(items, known, live) {
+            RoomOpenTrace.timed(RoomOpenTrace.Stage.PROJECTION) { projectActivity(items, known, live) }
+        }
     }
 }
 

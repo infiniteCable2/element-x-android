@@ -20,7 +20,6 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.core.SendHandle
 import io.element.android.libraries.matrix.api.core.UserId
-import io.element.android.libraries.matrix.api.encryption.identity.IdentityStateChange
 import io.element.android.libraries.matrix.api.notificationsettings.NotificationSettingsService
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
@@ -72,7 +71,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.DateDividerMode
-import org.matrix.rustcomponents.sdk.IdentityStatusChangeListener
 import org.matrix.rustcomponents.sdk.KnockRequestsListener
 import org.matrix.rustcomponents.sdk.LiveLocationException
 import org.matrix.rustcomponents.sdk.RoomMessageEventMessageType
@@ -92,7 +90,6 @@ import uniffi.matrix_sdk.RoomPowerLevelChanges
 import uniffi.matrix_sdk_ui.TimelineEventFocusThreadMode
 import uniffi.matrix_sdk_ui.TimelineReadReceiptTracking
 import kotlin.coroutines.cancellation.CancellationException
-import org.matrix.rustcomponents.sdk.IdentityStatusChange as RustIdentityStateChange
 import org.matrix.rustcomponents.sdk.KnockRequest as InnerKnockRequest
 import org.matrix.rustcomponents.sdk.Timeline as InnerTimeline
 
@@ -118,23 +115,6 @@ class JoinedRustRoom(
                     typingUserIds
                         .filter { it != sessionId.value }
                         .map(::UserId)
-                )
-            }
-        })
-    }
-
-    override val identityStateChangesFlow: Flow<List<IdentityStateChange>> = mxCallbackFlow {
-        val initial = emptyList<IdentityStateChange>()
-        channel.trySend(initial)
-        innerRoom.subscribeToIdentityStatusChanges(object : IdentityStatusChangeListener {
-            override fun call(identityStatusChange: List<RustIdentityStateChange>) {
-                channel.trySend(
-                    identityStatusChange.map {
-                        IdentityStateChange(
-                            userId = UserId(it.userId),
-                            identityState = it.changedTo.map(),
-                        )
-                    }
                 )
             }
         })

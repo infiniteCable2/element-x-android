@@ -15,29 +15,29 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Test
 
-class ProgressV2Test {
+class ActivityContinuityTest {
     private val sub = "abba".repeat(8)
     private val protocol = ProgressProtocol("!room:example.org", null)
-    private val data = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress-v2.json")).readText()).jsonObject
+    private val data = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/nova-progress-v3.json")).readText()).jsonObject
     private val wire = data.getValue("snapshot").toString()
-    private val first = checkNotNull(protocol.snapshot(wire, sub, 2))
+    private val first = checkNotNull(protocol.snapshot(wire, sub))
 
     private fun event(key: String) = """{"type":"m.room.message","content":${data[key]}}"""
 
     @Test
-    fun `dual format keeps details and only a live v2 packet can offer stop`() {
+    fun `only a live packet can offer stop`() {
         val history = checkNotNull(protocol.summary(event("comment")))
         assertThat(history.id).isEqualTo(first.id)
         assertThat(history.steps.map { it.tool }).containsExactly("web_search", "web_fetch").inOrder()
         assertThat(history.cancellable).isFalse()
         assertThat(first.cancellable).isTrue()
         assertThat(first.subscription).isEqualTo(sub)
-        assertThat(protocol.snapshot(wire, sub, 1)).isNull()
+        assertThat(protocol.snapshot(wire.replace("\"v\":3", "\"v\":1"), sub)).isNull()
         assertThat(protocol.snapshot(wire, "0".repeat(32))).isNull()
         assertThat(protocol.summary(event("answer").replace("web_fetch", "bad tool"))).isNull()
-        assertThat(protocol.summary(event("answer").replace("\"v\":2", "\"v\":2,\"cancellable\":true"))).isNull()
+        assertThat(protocol.summary(event("answer").replace("\"v\":3", "\"v\":3,\"cancellable\":true"))).isNull()
         assertThat(protocol.snapshot(wire.replace("web_fetch", "bad\\u202e"), sub)).isNull()
-        assertThat(protocol.snapshot(wire.replace("\"tool\":", "\"params\":{} ,\"tool\":"), sub)).isNull()
+        assertThat(protocol.snapshot(wire.replace("\"tool\":", "\"bogus\":{} ,\"tool\":"), sub)).isNull()
         assertThat(protocol.snapshot(wire.replace("\"cancellable\":true", "\"cancellable\":\"true\""), sub)).isNull()
     }
 
@@ -134,11 +134,9 @@ class ProgressV2Test {
     }
 
     @Test
-    fun `command excerpts accept only safe literal commands`() {
-        val safe = wire.replace("\"web_fetch\"", "\"exec\",\"language\":\"shell\",\"detail\":\"git status\"")
-        assertThat(protocol.snapshot(safe, sub)?.steps?.last()?.detail).isEqualTo("git status")
-        assertThat(protocol.snapshot(safe.replace("git status", "git status --other"), sub)?.steps?.last()?.detail).isNull()
-        assertThat(protocol.snapshot(safe.replace("shell", "other"), sub)?.steps?.last()?.detail).isNull()
+    fun `command excerpts cannot travel with the timeline`() {
+        val raw = wire.replace("\"web_fetch\"", "\"exec\",\"language\":\"shell\",\"detail\":\"git status\"")
+        assertThat(protocol.snapshot(raw, sub)).isNull()
     }
 
     @Test

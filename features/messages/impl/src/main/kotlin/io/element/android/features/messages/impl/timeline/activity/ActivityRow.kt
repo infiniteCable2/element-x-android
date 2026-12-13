@@ -3,24 +3,8 @@ package io.element.android.features.messages.impl.timeline.activity
 
 import android.animation.ValueAnimator
 import android.os.SystemClock
-import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.font.FontFamily
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,16 +13,34 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -47,13 +49,18 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.R
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -105,17 +112,25 @@ private fun WorkError.label(): Int = when (this) {
 private fun String.displayName() = replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) }
 
 @Composable
-private fun WorkStep.title(active: Boolean = false): String = action ?: tool?.displayName() ?: stringResource(kind.label(active))
+private fun WorkStep.title(active: Boolean = false): String {
+    val translated = if (LocalConfiguration.current.locales[0].language == "de") actionDe else null
+    return translated ?: action ?: tool?.displayName() ?: stringResource(kind.label(active))
+}
 
 @Composable
 private fun JsonPrimitive.parameterValue(): String = when (booleanOrNull) {
     true -> stringResource(R.string.nova_progress_param_yes)
     false -> stringResource(R.string.nova_progress_param_no)
-    null -> content.replace('.', java.text.DecimalFormatSymbols.getInstance().decimalSeparator)
+    null -> content.replace('.', java.text.DecimalFormatSymbols.getInstance(LocalConfiguration.current.locales[0]).decimalSeparator)
 }
 
 @Composable
 internal fun ProgressPhase.headline(): String {
+    if (state == WorkState.RUNNING || state == WorkState.SEALED || state == WorkState.COMPLETED) {
+        title?.let { label ->
+            return if (parallel > 1 && active) stringResource(R.string.nova_progress_parallel, label, parallel) else label
+        }
+    }
     if (state == WorkState.RUNNING || state == WorkState.WAITING) {
         val active = parallel
         val step = current
@@ -258,7 +273,7 @@ internal fun ActivityRow(
                         StateIcon(if (frozen) WorkState.STALE else step.state, detail = true)
                         Column(Modifier.weight(1f)) {
                             Text(
-                                step.detail ?: step.title(),
+                                step.title(),
                                 color = colors.textPrimary, style = fonts.fontBodyMdMedium,
                             )
                             val caption = when {
@@ -268,7 +283,7 @@ internal fun ActivityRow(
                             }
                             val detail = step.exitCode?.let { stringResource(R.string.nova_progress_exit, stringResource(caption), it) }
                             val context = listOfNotNull(
-                                step.tool?.takeIf { step.action != null || step.detail != null },
+                                step.tool?.takeIf { step.action != null || step.actionDe != null },
                                 detail ?: stringResource(caption),
                             ).joinToString(" · ")
                             Text(context, color = colors.textSecondary, style = fonts.fontBodySmRegular)
@@ -300,7 +315,10 @@ private fun StepDetails(phase: ProgressPhase, step: WorkStep, close: () -> Unit)
     ModalBottomSheet(
         onDismissRequest = close,
         containerColor = colors.bgCanvasDefault,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
@@ -320,29 +338,107 @@ private fun StepDetails(phase: ProgressPhase, step: WorkStep, close: () -> Unit)
                 Text(stringResource(caption), Modifier.weight(1f), color = colors.textPrimary, style = fonts.fontBodyMdMedium)
                 if (step.state.terminal) step.durationMs?.let { DurationText(it) }
             }
-            step.detail?.let { detail ->
-                val code = step.language != null
-                val label = if (code) stringResource(R.string.nova_progress_excerpt) + " · " + step.language
-                else stringResource(R.string.nova_progress_action)
-                Text(label, color = colors.textPrimary, style = fonts.fontBodyMdMedium)
-                SelectionContainer {
-                    Text(
-                        detail, Modifier.fillMaxWidth().background(colors.bgSubtlePrimary, RoundedCornerShape(12.dp)).padding(12.dp),
-                        fontFamily = if (code) FontFamily.Monospace else null, color = colors.textPrimary, style = fonts.fontBodySmRegular,
-                    )
-                }
-            }
             HorizontalDivider(color = colors.borderDisabled)
             step.error?.let { DetailPair(R.string.nova_progress_param_reason, stringResource(it.label())) }
             step.tool?.let { DetailPair(R.string.nova_progress_tool, it) }
             for ((name, value) in step.parameters) {
-                DetailPair(name.displayName(), value.parameterValue())
+                val field = step.labels[name]
+                val label = if (LocalConfiguration.current.locales[0].language == "de") field?.de else field?.en
+                DetailPair(label ?: name.displayName(), value.parameterValue() + field?.unit?.let { " $it" }.orEmpty())
             }
             DetailPair(R.string.nova_progress_order, stringResource(R.string.nova_progress_position, phase.steps.indexOf(step) + 1, phase.steps.size))
             step.exitCode?.let { DetailPair(R.string.nova_progress_code, it.toString()) }
-            if (step.redacted) {
+            if (step.hasDetails) {
+                val chat = LocalChatActivity.current
+                if (chat != null) key(chat, phase.id, step.id) { RecordView(chat, phase.id, step.id) }
+            }
+            if (step.redacted && !step.hasDetails) {
                 Text(stringResource(R.string.nova_progress_safe), color = colors.textSecondary, style = fonts.fontBodySmRegular)
             }
+        }
+    }
+}
+
+@Composable
+private fun RecordView(chat: ChatActivity, phase: PhaseId, step: String) {
+    val owner = LocalLifecycleOwner.current
+    var pages by remember { mutableStateOf<List<RecordPage>>(emptyList()) }
+    var offset by remember { mutableIntStateOf(0) }
+    var generation by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(owner, generation) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            loading = true
+            val page = chat.details(phase, step, offset) ?: RecordPage(Availability.UNAVAILABLE)
+            pages = if (offset == 0 || page.status != Availability.OK) listOf(page) else pages + page
+            loading = false
+        }
+    }
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                awaitCancellation()
+            } finally {
+                pages = emptyList()
+                offset = 0
+            }
+        }
+    }
+    HorizontalDivider(color = ElementTheme.colors.borderDisabled)
+    Text(stringResource(R.string.nova_record_heading), style = ElementTheme.typography.fontBodyMdMedium)
+    for (page in pages) {
+        val message = when (page.status) {
+            Availability.EXPIRED -> R.string.nova_record_expired
+            Availability.DENIED -> R.string.nova_record_denied
+            Availability.UNAVAILABLE -> R.string.nova_record_unavailable
+            Availability.OK -> if (page.entries.isEmpty()) R.string.nova_record_unavailable else null
+        }
+        message?.let { Text(stringResource(it)) }
+        for (line in page.entries) {
+            val label = when (line.kind) {
+                Evidence.REQUESTED -> R.string.nova_record_requested
+                Evidence.EFFECTIVE -> R.string.nova_record_effective
+                Evidence.STARTED -> R.string.nova_record_started
+                Evidence.RESULT -> R.string.nova_record_result
+                Evidence.OUTPUT -> R.string.nova_record_output
+                Evidence.FINISHED -> R.string.nova_record_finished
+                Evidence.WARNING -> R.string.nova_record_warning
+            }
+            val locale = LocalConfiguration.current.locales[0]
+            val time = remember(line, locale) {
+                java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM, locale).format(java.util.Date(line.time))
+            }
+            if (line.kind == Evidence.WARNING) {
+                Text(
+                    stringResource(label) + " · " + time, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = ElementTheme.colors.textCriticalPrimary, style = ElementTheme.typography.fontBodyMdMedium,
+                )
+            } else {
+                DetailPair(label, time)
+            }
+            if (line.masked) Text(stringResource(R.string.nova_record_masked), style = ElementTheme.typography.fontBodySmMedium)
+            SelectionContainer {
+                Text(
+                    line.text, Modifier.fillMaxWidth().background(ElementTheme.colors.bgSubtlePrimary, RoundedCornerShape(12.dp)).padding(12.dp),
+                    fontFamily = FontFamily.Monospace, color = ElementTheme.colors.textPrimary, style = ElementTheme.typography.fontBodySmRegular,
+                )
+            }
+        }
+        if (page.truncated) Text(stringResource(R.string.nova_record_incomplete))
+    }
+    val next = pages.lastOrNull()?.next
+    if (loading) {
+        Text(stringResource(R.string.nova_record_loading), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    } else {
+        TextButton(
+            onClick = {
+                offset = next ?: 0
+                loading = true
+                generation++
+            },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(if (next == null) R.string.nova_record_refresh else R.string.nova_record_more))
         }
     }
 }

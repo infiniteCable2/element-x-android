@@ -7,8 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-internal const val PROGRESS_KEY = "io.openclaw.progress.v1"
-private val historyKeys = mapOf("io.openclaw.progress.v3" to 3, "io.openclaw.progress.v2" to 2, PROGRESS_KEY to 1)
+internal const val PROGRESS_KEY = "io.openclaw.progress.v3"
 internal const val STALE_MS = 75_000L
 
 internal enum class WorkState {
@@ -25,6 +24,8 @@ internal enum class WorkKind(val wire: String) {
 
 internal enum class WorkError { TIMEOUT, DENIED, UNAVAILABLE, INVALID_INPUT, FAILED }
 
+internal data class ParameterLabel(val en: String, val de: String, val unit: String?)
+
 internal data class WorkStep(
     val id: String,
     val kind: WorkKind,
@@ -33,8 +34,9 @@ internal data class WorkStep(
     val exitCode: Int? = null,
     val tool: String? = null,
     val action: String? = null,
-    val detail: String? = null,
-    val language: String? = null,
+    val actionDe: String? = null,
+    val labels: Map<String, ParameterLabel> = emptyMap(),
+    val hasDetails: Boolean = false,
     val parameters: Map<String, JsonPrimitive> = emptyMap(),
     val error: WorkError? = null,
     val redacted: Boolean = false,
@@ -61,6 +63,7 @@ internal data class ProgressPhase(
     val omitted: Int = 0,
     val cancellable: Boolean = false,
     val subscription: String? = null,
+    val title: String? = null,
 ) {
     val active get() = state == WorkState.RUNNING || state == WorkState.WAITING
     val parallel get() = steps.count { it.operation && it.state == WorkState.RUNNING }
@@ -71,18 +74,17 @@ internal data class ProgressPhase(
 }
 
 internal class ProgressProtocol(private val room: String, private val thread: String?) {
-    fun snapshot(json: String, subscription: String, version: Int? = null): ProgressPhase? {
+    fun snapshot(json: String, subscription: String): ProgressPhase? {
         if (json.length > MAX_BYTES || !token.matches(subscription)) return null
         val obj = parse(json) ?: return null
-        val limit = if (obj["v"] == JsonPrimitive(1)) 12_288 else MAX_BYTES
-        if (json.toByteArray().size > limit || (version != null && obj["v"] != JsonPrimitive(version))) return null
+        if (json.toByteArray().size > MAX_BYTES) return null
         return decode(obj, subscription)
     }
 
-    fun stopResult(json: String, subscription: String, version: Int = 2): StopResult? {
-        if (version !in 2..3 || json.length > 4096 || !token.matches(subscription)) return null
+    fun stopResult(json: String, subscription: String): StopResult? {
+        if (json.length > 4096 || !token.matches(subscription)) return null
         val obj = parse(json) ?: return null
-        if (obj.keys.any { it !in resultKeys } || obj["v"] != JsonPrimitive(version) || obj.string("kind") != "cancel_result") return null
+        if (obj.keys.any { it !in resultKeys } || obj["v"] != JsonPrimitive(3) || obj.string("kind") != "cancel_result") return null
         if (obj.string("room_id") != room || obj["thread_id"] != thread?.let(::JsonPrimitive) ||
             obj.string("subscription_id") != subscription
         ) return null
@@ -109,20 +111,17 @@ internal class ProgressProtocol(private val room: String, private val thread: St
         if (relation?.string("rel_type") == "m.replace" || "m.new_content" in content) return null
         if (thread != null && (relation?.string("rel_type") != "m.thread" || relation.string("event_id") != thread)) return null
         if (thread == null && relation?.string("rel_type") == "m.thread") return null
-        for ((key, version) in historyKeys) {
-            if (key !in content) continue
-            val obj = content[key] as? JsonObject ?: return null
-            if (obj["v"] != JsonPrimitive(version) || (version >= 2 && obj.toString().toByteArray().size > MAX_BYTES)) return null
+        if (PROGRESS_KEY in content) {
+            val obj = content[PROGRESS_KEY] as? JsonObject ?: return null
+            if (obj.toString().toByteArray().size > MAX_BYTES) return null
             return decode(obj, null)?.let(::Anchor)
         }
         return if (content.string("msgtype") == "m.text" || content.string("msgtype") == "m.notice") Anchor(null) else null
     }
 
     private fun decode(obj: JsonObject, subscription: String?): ProgressPhase? {
-        val v3 = obj["v"] == JsonPrimitive(3)
-        val extended = v3 || obj["v"] == JsonPrimitive(2)
-        if (!extended && obj["v"] != JsonPrimitive(1)) return null
-        if (obj.keys.any { it !in keys && !(extended && it in extraKeys) }) return null
+        if (obj["v"] != JsonPrimitive(3) || obj.keys.any { it !in keys }) return null
+        val title = if ("title" in obj) obj.label("title", 200) ?: return null else null
         if ("cancellable" in obj && (subscription == null || obj["cancellable"] !in bools)) return null
         val omitted = if ("omitted_count" in obj) obj.number("omitted_count")?.takeIf { it in 0..1_000_000 }?.toInt() ?: return null else 0
         if (obj.string("room_id") != room || obj["thread_id"] != thread?.let(::JsonPrimitive)) return null
@@ -138,16 +137,15 @@ internal class ProgressProtocol(private val room: String, private val thread: St
         val state = obj.state()?.takeUnless { it in extraStates } ?: return null
         if (subscription == null && !state.terminal) return null
         val items = obj["steps"] as? JsonArray ?: return null
-        if (items.size > (if (extended) 64 else 24)) return null
+        if (items.size > 64) return null
         val ids = mutableSetOf<String>()
         val steps = items.map {
             val step = it as? JsonObject ?: return null
-            if (step.keys.any { name -> name !in stepKeys && !(extended && name in detailKeys) && !(v3 && name in contextKeys) }) return null
+            if (step.keys.any { name -> name !in stepKeys && name !in detailKeys && name !in contextKeys }) return null
             val id = step.string("id")?.takeIf(stepId::matches) ?: return null
             if (!ids.add(id)) return null
             val kind = WorkKind.entries.find { candidate -> candidate.wire == step.string("kind") } ?: return null
             val status = step.state()?.takeUnless { value -> value == WorkState.SEALED } ?: return null
-            if (!extended && status in extraStates) return null
             val ms = if ("duration_ms" in step) step.number("duration_ms")?.takeIf { value -> value in 0..604_800_000L } ?: return null else null
             val exit = if ("exit_code" in step) {
                 if ((kind != WorkKind.CODE && kind != WorkKind.TEST) || (status != WorkState.COMPLETED && status != WorkState.FAILED)) return null
@@ -157,13 +155,10 @@ internal class ProgressProtocol(private val room: String, private val thread: St
                 if (key !in step) continue
                 val value = step.string(key) ?: return null
                 if (value.isBlank() || value.length > limit || invisible.containsMatchIn(value)) return null
-                if ((key == "tool" || key == "language") && !technical.matches(value)) return null
+                if (key == "tool" && !technical.matches(value)) return null
             }
             val tool = step.string("tool")
-            // Only already issued v2 receipts carry literal shell previews. V3 uses typed fields from the tool definition.
-            val command = step.string("detail")?.takeIf {
-                !v3 && tool in legacyShellTools && step.string("language") == "shell" && it in legacyCommands
-            }
+            if ("has_details" in step && step["has_details"] != JsonPrimitive(true)) return null
             if ("redacted" in step && step["redacted"] != JsonPrimitive(true)) return null
             val error = if ("error_kind" in step) {
                 if (status !in failureStates) return null
@@ -172,16 +167,27 @@ internal class ProgressProtocol(private val room: String, private val thread: St
             val parameters = if ("params" in step) {
                 decodeParameters(step["params"] as? JsonObject ?: return null) ?: return null
             } else emptyMap()
+            val labels = if ("params_labels" in step) {
+                val fields = step["params_labels"] as? JsonObject ?: return null
+                fields.mapValues { (key, data) ->
+                    if (key !in parameters || data !is JsonObject || data.keys.any { it !in labelKeys }) return null
+                    ParameterLabel(
+                        data.label("en", 48) ?: return null,
+                        data.label("de", 48) ?: return null,
+                        if ("unit" in data) data.label("unit", 12) ?: return null else null,
+                    )
+                }
+            } else emptyMap()
             WorkStep(
-                id, kind, status, ms, exit, tool, step.string("action"), command, command?.let { "shell" },
-                parameters, error, redacted = "redacted" in step || ("detail" in step && command == null),
+                id, kind, status, ms, exit, tool, step.string("action"), step.string("action_de"),
+                labels, "has_details" in step, parameters, error, redacted = "redacted" in step,
             )
         }
         val duration = if ("duration_ms" in obj) obj.number("duration_ms")?.takeIf { it in 0..604_800_000L } ?: return null else null
         return ProgressPhase(
             PhaseId(request, turn, phase), after, revision, state, steps, duration,
             omitted = omitted, cancellable = !state.terminal && obj["cancellable"] == JsonPrimitive(true),
-            subscription = if (extended) subscription else null,
+            subscription = subscription, title = title,
         )
     }
 
@@ -195,6 +201,10 @@ internal class ProgressProtocol(private val room: String, private val thread: St
             }
             value
         }
+    }
+
+    private fun JsonObject.label(key: String, limit: Int) = string(key)?.takeIf {
+        it.isNotBlank() && it.length <= limit && !invisible.containsMatchIn(it)
     }
 
     private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -217,19 +227,17 @@ internal class ProgressProtocol(private val room: String, private val thread: St
         val numeric = Regex("""-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?""")
         val maxParameter = 10_000.toBigDecimal()
         val failureStates = setOf(WorkState.FAILED, WorkState.BLOCKED, WorkState.REJECTED)
-        val contextKeys = setOf("params", "redacted", "error_kind")
+        val contextKeys = setOf("params", "redacted", "error_kind", "has_details", "params_labels")
         val extraStates = setOf(WorkState.UNKNOWN, WorkState.BLOCKED)
         val technical = Regex("[a-zA-Z0-9._+:-]{1,96}")
         val invisible = Regex("""[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]""")
         const val MAX_BYTES = 20 * 1024
-        val detailKeys = mapOf("tool" to 32, "action" to 64, "detail" to 96, "language" to 16)
-        val legacyShellTools = setOf("exec", "bash", "shell")
-        val legacyCommands = setOf("pwd", "git status", "git diff --stat", "node --version", "pnpm test", "npm test")
-        val extraKeys = setOf("omitted_count", "cancellable")
+        val detailKeys = mapOf("tool" to 32, "action" to 64, "action_de" to 64)
+        val labelKeys = setOf("en", "de", "unit")
         val stepKeys = setOf("id", "kind", "state", "duration_ms", "exit_code")
         val keys = setOf(
             "v", "kind", "room_id", "subscription_id", "thread_id", "request_event_id", "after_event_id", "phase", "turn_id", "rev", "state", "steps",
-            "duration_ms",
+            "duration_ms", "title", "omitted_count", "cancellable",
         )
     }
 }
