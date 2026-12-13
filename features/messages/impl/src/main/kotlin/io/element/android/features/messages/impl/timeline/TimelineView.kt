@@ -112,7 +112,6 @@ import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.utils.animateScrollToItemCenter
 import io.element.android.libraries.matrix.api.core.EventId
-import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.testtags.TestTag
@@ -127,7 +126,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
@@ -230,14 +228,6 @@ fun TimelineView(
         val activity = LocalChatActivity.current
         val history = remember(activity) { ActivityHistory() }
         val projection = history.project(activity, state.timelineItems)
-        if (RoomOpenTrace.sink != null && state.hasAnyEvent) {
-            LaunchedEffect(lazyListState, projection) {
-                snapshotFlow {
-                    lazyListState.layoutInfo.visibleItemsInfo.any { projection.items.getOrNull(it.index) is TimelineItem.Event }
-                }.first { it }
-                RoomOpenTrace.mark(RoomOpenTrace.Stage.FIRST_LAYOUT)
-            }
-        }
         val timelineItemsInsertions = remember(itemAnimationScope) { TimelineItemsInsertions(itemAnimationScope) }
         val timelineItemResizes = rememberTimelineItemResizes(lazyListState)
         val timelineItemsInsertion = if (state.areTimelineAnimationsEnabled) {

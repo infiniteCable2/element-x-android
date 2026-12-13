@@ -27,7 +27,6 @@ import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.assistant.impl.AssistantHomeContent
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.MatrixClient
-import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
@@ -44,7 +43,6 @@ class AssistantHomeScreen(
         client: MatrixClient, list: LazyListState, add: () -> Unit, openSettings: () -> Unit,
         conversation: @Composable (RoomSummary, Boolean, String?) -> Unit,
     ) {
-        val scenario by RoomOpenTrace.scenario.collectAsState()
         val account = client.sessionId
         val context = LocalContext.current
         val voice by remember { preferences.getAndroidAssistantChatFlow() }.collectAsState(initial = null)
@@ -75,8 +73,7 @@ class AssistantHomeScreen(
             previousOperator?.hasSameConfirmedAssistantAs(primary) == false)
         AssistantHomeList(list, conversations, primary, navigation != null, add, ::settings,
             review = openSettings.takeIf { needsReview }) { room, main ->
-            val status = if (scenario != RoomOpenTrace.Mode.NO_LIST_ACTIVITY) activityLabel.title(account, room.roomId) else null
-            conversation(room, main, status)
+            conversation(room, main, activityLabel.title(account, room.roomId))
         }
     }
 }

@@ -70,7 +70,8 @@ fun TimelineItemVirtualRow(
                 // the LazyColumn, so its opaque background hides the new items while they slide in from below it.
                 // The padding is a Spacer next to TypingNotificationView rather than part of its modifier, which isn't laid out while it's hidden.
                 Column(modifier = Modifier.fillMaxWidth().background(ElementTheme.colors.bgCanvasDefault)) {
-                    if (LocalChatActivity.current?.live.isNullOrEmpty()) {
+                    // Only a confirmed, enabled assistant DM supplies a chat activity. Its first snapshot can arrive after m.typing.
+                    if (LocalChatActivity.current == null) {
                         TypingNotificationView(state = timelineRoomInfo.typingNotificationState)
                     }
                     Spacer(modifier = Modifier.height(TIMELINE_BOTTOM_PADDING))

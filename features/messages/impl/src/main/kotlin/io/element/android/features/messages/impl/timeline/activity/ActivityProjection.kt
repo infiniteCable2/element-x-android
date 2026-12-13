@@ -12,7 +12,6 @@ import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineActivityModel
 import io.element.android.libraries.matrix.api.core.UniqueId
-import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.matrix.api.timeline.item.event.MatrixAssistantNotice
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -38,13 +37,10 @@ internal class HistoryEntry(
 internal val LocalHistoryEntry = compositionLocalOf<HistoryEntry?> { null }
 
 internal fun inspectAssistantEvent(event: TimelineItem.Event, protocol: ProgressProtocol?): HistoryEntry {
-    val trusted = RoomOpenTrace.timed(RoomOpenTrace.Stage.SHIELD) { event.messageShieldProvider(true) == null }
-    if (!trusted) return HistoryEntry(event, null)
-    return RoomOpenTrace.timed(RoomOpenTrace.Stage.METADATA) {
-        val source = event.debugInfo
-        val raw = source.originalJson?.takeIf { source.latestEditedJson == null }
-        HistoryEntry(event, raw?.let { protocol?.anchor(it) }, raw?.let(MatrixAssistantNotice::fromEventJson))
-    }
+    if (event.messageShieldProvider(true) != null) return HistoryEntry(event, null)
+    val source = event.debugInfo
+    val raw = source.originalJson?.takeIf { source.latestEditedJson == null }
+    return HistoryEntry(event, raw?.let { protocol?.anchor(it) }, raw?.let(MatrixAssistantNotice::fromEventJson))
 }
 
 internal class ActivityHistory {
@@ -55,7 +51,7 @@ internal class ActivityHistory {
     fun read(activity: ChatActivity?, item: TimelineItem): HistoryEntry? {
         val event = item as? TimelineItem.Event ?: return null
         val id = event.eventId?.value ?: return null
-        if (RoomOpenTrace.mode == RoomOpenTrace.Mode.NO_HISTORY || activity == null || event.isMine ||
+        if (activity == null || event.isMine ||
             event.forwarder != null || event.content == TimelineItemRedactedContent ||
             event.senderId.value != activity.route.chat.confirmedAssistantUserId
         ) return null
@@ -86,7 +82,7 @@ internal class ActivityHistory {
             }
         }
         return remember(items, known, live) {
-            RoomOpenTrace.timed(RoomOpenTrace.Stage.PROJECTION) { projectActivity(items, known, live) }
+            projectActivity(items, known, live)
         }
     }
 }

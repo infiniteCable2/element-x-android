@@ -20,7 +20,6 @@ import dev.zacsweers.metro.ContributesBinding
 import io.element.android.features.assistant.impl.AssistantActivityLabel
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
-import io.element.android.libraries.matrix.api.room.RoomOpenTrace
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.preferences.api.store.AssistantProgressRoute
 import io.element.android.libraries.preferences.api.store.AssistantProgressSource
@@ -147,7 +146,6 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
         }
         schedule()
         route.snapshots.map { envelope ->
-            if (!envelope.disconnected) RoomOpenTrace.mark(RoomOpenTrace.Stage.LIVE_RECEIVED, route.chat.roomId)
             val snapshot = protocol.snapshot(envelope.json, envelope.subscription)
             val result = if (snapshot == null && !envelope.disconnected) {
                 protocol.stopResult(envelope.json, envelope.subscription)
@@ -199,7 +197,7 @@ internal fun rememberChatActivity(source: Flow<AssistantProgressRoute?>?, mode: 
                     val current = activity?.takeIf { it.route.chat == route.chat }
                         ?: ChatActivity(route, (mode as? Timeline.Mode.Thread)?.threadRootId?.value, scope)
                     activity = current
-                    if (RoomOpenTrace.mode != RoomOpenTrace.Mode.NO_LIVE) current.receive()
+                    current.receive()
                 }
             }
         }
