@@ -51,6 +51,8 @@ internal sealed interface ConsolePage {
 
 internal enum class PairingStep { EnterCode, Waiting, Unconfirmed, NewCode }
 
+internal class SetupOffer(val target: OperatorTarget, val operator: String)
+
 internal sealed interface ConsoleContent {
     data object Loading : ConsoleContent
     data class Report(val data: GatewayReport.Snapshot) : ConsoleContent
@@ -63,7 +65,13 @@ internal sealed interface ConsoleContent {
     data class Inbox(val items: AttentionItems) : ConsoleContent
     data class Approval(val review: ApprovalReview, val canDecide: Boolean) : ConsoleContent
     data class Question(val question: AgentQuestion, val canAnswer: Boolean) : ConsoleContent
-    data class Devices(val devices: GatewayDevices, val methods: Set<String>, val dashboard: String?, val canUpgrade: Boolean) : ConsoleContent
+    data class Devices(
+        val devices: GatewayDevices,
+        val methods: Set<String>,
+        val dashboard: String?,
+        val canUpgrade: Boolean,
+        val offer: SetupOffer? = null,
+    ) : ConsoleContent
     data class Device(val device: GatewayDevice, val previous: GatewayDevice?, val methods: Set<String>, val operatorId: String?) : ConsoleContent
     data class History(val entries: List<kotlin.Pair<String, ApprovalRef>>, val nextCursor: String?) : ConsoleContent
 }
@@ -154,7 +162,8 @@ internal class AssistantConsoleModel(
                     DeviceAdministration(session).list(),
                     session.methods,
                     session.controlUiUrl,
-                    session.canRequestPairingAccess
+                    session.canRequestPairingAccess,
+                    session.operatorId?.takeIf { it.isNotBlank() && NODE_SETUP in session.methods }?.let { SetupOffer(current, it) },
                 )
                 is ConsolePage.Device -> {
                     val list = DeviceAdministration(session).list()
@@ -312,6 +321,11 @@ internal class AssistantConsoleModel(
             // A mutation may already have committed. Open a new link and read the same object once.
         }
         return load(current, page)
+    }
+
+    suspend fun issueSetup(offer: SetupOffer, peer: SetupPeer): SetupGrant {
+        check((content.value as? ConsoleContent.Devices)?.offer === offer && target == offer.target)
+        return access.issueSetup(offer.target, offer.operator, peer)
     }
 
     fun requestPairingAccess() {

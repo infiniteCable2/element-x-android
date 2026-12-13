@@ -49,6 +49,11 @@ import java.util.Date
 
 @Composable
 internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, model: AssistantConsoleModel, back: () -> Unit) {
+    var setup by remember(content) { mutableStateOf(false) }
+    if (setup && content is ConsoleContent.Devices && content.offer != null) {
+        NodeSetupScreen(model, content) { setup = false }
+        return
+    }
     Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -143,6 +148,11 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                         is ConsoleContent.Approval -> ApprovalPanel(content.review, content.canDecide, model::decide)
                         is ConsoleContent.Question -> QuestionPanel(content.question, content.canAnswer, model::answer)
                         is ConsoleContent.Devices -> {
+                            if (content.offer != null) {
+                                Button(onClick = { setup = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.screen_node_title))
+                                }
+                            }
                             content.dashboard?.let { url ->
                                 Text(stringResource(R.string.screen_assistant_dashboard_scope), style = ElementTheme.typography.fontBodySmRegular)
                                 val uriHandler = LocalUriHandler.current
