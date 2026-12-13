@@ -290,6 +290,7 @@ class MatrixOperatorConnection(
                 for (suffix in listOf("list", "approve", "reject", "remove")) put("$prefix.$suffix", "operator.pairing")
             }
             put("device.token.revoke", "operator.pairing")
+            put(NODE_SETUP, "operator.pairing")
             put("device.pair.rename", "operator.pairing")
             put("node.rename", "operator.pairing")
         }
