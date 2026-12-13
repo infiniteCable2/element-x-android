@@ -33,7 +33,10 @@ import kotlinx.serialization.json.put
 @ContributesIntoSet(AppScope::class)
 class DeviceStatusToolModule @Inject constructor(@ApplicationContext private val context: Context) : AndroidToolModule {
     override val capability = Capabilities.DEVICE
-    override val definitions = listOf(AndroidToolDefinition("device.status", "Battery and network", parameterSchema(), requiresForeground = false))
+    override val definitions = listOf(AndroidToolDefinition(
+        "device.status", "Battery and network", parameterSchema(), requiresForeground = false,
+        activityLabel = R.string.screen_assistant_toolbox_device_status,
+    ))
     override fun isAvailable(launcher: AndroidToolLauncher) = true
 
     override suspend fun execute(command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>): AndroidToolResult {
@@ -111,6 +114,7 @@ class DeviceSensorToolModule @Inject constructor(private val reader: ToolboxDevi
             put("enum", JsonArray(kinds.map(::JsonPrimitive)))
         }), "sensor"),
         requiresForeground = false,
+        activityLabel = R.string.screen_tool_activity_device_sensors_read,
     )
 
     override suspend fun execute(command: String, params: JsonObject, launcher: AndroidToolLauncher, grants: suspend () -> Set<String>): AndroidToolResult {

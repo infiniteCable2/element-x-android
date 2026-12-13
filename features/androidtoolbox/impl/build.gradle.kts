@@ -10,7 +10,10 @@ plugins {
     id("io.element.android-library")
 }
 
-android { namespace = "io.element.android.features.androidtoolbox.impl" }
+android {
+    namespace = "io.element.android.features.androidtoolbox.impl"
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
 setupDependencyInjection()
 
 dependencies {

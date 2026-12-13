@@ -55,6 +55,7 @@ class DeviceLocationToolModule @Inject constructor(
                     })
                 })
             },
+            activityLabel = R.string.screen_assistant_toolbox_location_read,
         ),
     )
 

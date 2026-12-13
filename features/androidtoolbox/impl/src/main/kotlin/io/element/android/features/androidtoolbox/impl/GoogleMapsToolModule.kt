@@ -32,18 +32,21 @@ class GoogleMapsToolModule : AndroidToolModule {
             "Search places",
             parameters("query", mapOf("query" to string(), "placeId" to string())),
             enabledWithLegacyGroup = true,
+            activityLabel = R.string.screen_assistant_toolbox_maps_search,
         ),
         AndroidToolDefinition(
             "maps.directions",
             "Route preview",
             routeParameters(directionModes),
             enabledWithLegacyGroup = true,
+            activityLabel = R.string.screen_assistant_toolbox_maps_directions,
         ),
         AndroidToolDefinition(
             "maps.navigate",
             "Nav handoff; may preview",
             routeParameters(navigationModes),
             enabledWithLegacyGroup = true,
+            activityLabel = R.string.screen_tool_activity_maps_navigate,
         ),
         AndroidToolDefinition(
             "maps.show",
@@ -54,6 +57,7 @@ class GoogleMapsToolModule : AndroidToolModule {
                 "basemap" to choice(baseMaps),
                 "layer" to choice(layers),
             )),
+            activityLabel = R.string.screen_assistant_toolbox_maps_show,
         ),
         AndroidToolDefinition(
             "maps.street_view",
@@ -65,11 +69,13 @@ class GoogleMapsToolModule : AndroidToolModule {
                 "pitch" to number(-90, 90),
                 "fov" to number(10, 100),
             )),
+            activityLabel = R.string.screen_assistant_toolbox_maps_street_view,
         ),
         AndroidToolDefinition(
             "maps.shortlist",
             "Place shortlist",
             parameters("placeIds", mapOf("placeIds" to array(string(), 20))),
+            activityLabel = R.string.screen_assistant_toolbox_maps_shortlist,
         ),
     ).map { it.copy(supportsAppHandoff = true) }
 

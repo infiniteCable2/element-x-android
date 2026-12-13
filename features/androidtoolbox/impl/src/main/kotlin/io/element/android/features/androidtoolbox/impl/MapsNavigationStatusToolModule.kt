@@ -33,6 +33,7 @@ class MapsNavigationStatusToolModule(private val status: MapsNavigationStatus) :
             },
             requiresForeground = false,
             enabledWithLegacyGroup = true,
+            activityLabel = R.string.screen_tool_activity_maps_navigation_status,
         ),
     )
 

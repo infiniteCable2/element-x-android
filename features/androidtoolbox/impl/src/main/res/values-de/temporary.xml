@@ -2,4 +2,39 @@
 <resources>
     <string name="toolbox_media_session_access">Android Toolbox (Mediensitzungen)</string>
     <string name="toolbox_app_notification_access">Android Toolbox (App-Benachrichtigungen)</string>
+    <string name="screen_assistant_toolbox_location_read">Aktuellen Standort lesen</string>
+    <string name="screen_assistant_toolbox_maps_search">Orte suchen</string>
+    <string name="screen_assistant_toolbox_maps_directions">Routenvorschau öffnen</string>
+    <string name="screen_assistant_toolbox_maps_show">Kartenansicht öffnen</string>
+    <string name="screen_assistant_toolbox_maps_street_view">Street View öffnen</string>
+    <string name="screen_assistant_toolbox_maps_shortlist">Ortsliste öffnen</string>
+    <string name="screen_assistant_toolbox_alarm_set">Wecker stellen</string>
+    <string name="screen_assistant_toolbox_alarm_show">Wecker anzeigen</string>
+    <string name="screen_assistant_toolbox_alarm_dismiss">Weckruf verwerfen</string>
+    <string name="screen_assistant_toolbox_alarm_next">Nächsten Systemwecker lesen</string>
+    <string name="screen_assistant_toolbox_timer_set">Timer stellen</string>
+    <string name="screen_assistant_toolbox_timer_show">Timer anzeigen</string>
+    <string name="screen_assistant_toolbox_timer_dismiss">Timer verwerfen</string>
+    <string name="screen_assistant_toolbox_timer_list">Timer-Benachrichtigungen lesen</string>
+    <string name="screen_assistant_toolbox_calendar_draft">Terminentwurf öffnen</string>
+    <string name="screen_assistant_toolbox_calendar_list">Ausgewählte Kalender lesen</string>
+    <string name="screen_assistant_toolbox_sms_draft">SMS-Entwurf öffnen</string>
+    <string name="screen_assistant_toolbox_email_draft">E-Mail-Entwurf öffnen</string>
+    <string name="screen_assistant_toolbox_dial">Wählansicht öffnen</string>
+    <string name="screen_assistant_toolbox_media_status">Wiedergabestatus lesen</string>
+    <string name="screen_assistant_toolbox_media_play">Wiedergeben</string>
+    <string name="screen_assistant_toolbox_media_pause">Pausieren</string>
+    <string name="screen_assistant_toolbox_device_status">Akku und Verbindung prüfen</string>
+    <string name="screen_assistant_toolbox_notifications_read">Aktive Benachrichtigungen lesen</string>
+
+    <string name="screen_tool_activity_device_sensors_read">Sensordaten abrufen</string>
+    <string name="screen_tool_activity_maps_navigation_status">Navigationsstatus abrufen</string>
+    <string name="screen_tool_activity_maps_navigate">Navigation anfordern</string>
+    <string name="screen_tool_activity_media_item_open">Titel oder Playlist öffnen</string>
+    <string name="screen_tool_activity_media_playback_next">Zum nächsten Titel wechseln</string>
+    <string name="screen_tool_activity_media_playback_previous">Zum vorherigen Titel wechseln</string>
+    <string name="screen_tool_activity_clock_alarm_snooze">Wecker schlummern lassen</string>
+    <string name="screen_tool_activity_charger_read">Wallbox prüfen</string>
+    <string name="screen_tool_activity_charger_history">Ladehistorie abrufen</string>
+    <string name="screen_tool_activity_charger_stop">Ladestopp anfordern</string>
 </resources>

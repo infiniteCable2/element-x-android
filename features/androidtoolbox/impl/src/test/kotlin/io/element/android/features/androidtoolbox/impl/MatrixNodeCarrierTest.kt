@@ -173,6 +173,33 @@ class MatrixNodeCarrierTest {
 
     private fun carrier(clock: () -> Long = { 0L }) = MatrixNodeCarrier(room, clock, link)
 
+    @Test
+    fun onlyTheOutstandingCatalogAndItsMatchingResponseGetExtraSpace() {
+        val content = "ä".repeat(6400)
+        fun request(method: String, data: String = content) = Json.parseToJsonElement(
+            """{"type":"req","id":"c","method":"$method","params":{"tools":[{"description":"$data"}]}}"""
+        ) as JsonObject
+        fun reply(id: String, seq: Long = 1, data: String = content) = envelope("frame", seq).replace(
+            frame.toString(), """{"type":"res","id":"$id","ok":true,"payload":{"tools":[{"description":"$data"}]}}"""
+        )
+        fun connected() = carrier().also {
+            it.open()
+            it.receive(envelope("frame", 0))
+        }
+        val link = connected()
+        assertThrows(IllegalArgumentException::class.java) { link.frame(request("node.event")) }
+        assertThrows(IllegalArgumentException::class.java) { link.frame(request("node.pluginTools.update", content.repeat(2))) }
+        val update = request("node.pluginTools.update")
+        link.frame(update)
+        assertThat(link.receive(reply("c"))).isInstanceOf(MatrixNodeCarrier.Incoming.Frame::class.java)
+        assertThat(link.receive(reply("c", 2))).isEqualTo(MatrixNodeCarrier.Incoming.Invalid)
+        assertThat(connected().receive(reply("c"))).isEqualTo(MatrixNodeCarrier.Incoming.Invalid)
+        val pending = connected().also { it.frame(update) }
+        assertThat(pending.receive(reply("other"))).isEqualTo(MatrixNodeCarrier.Incoming.Invalid)
+        val oversized = connected().also { it.frame(update) }
+        assertThat(oversized.receive(reply("c", data = content.repeat(2)))).isEqualTo(MatrixNodeCarrier.Incoming.Invalid)
+    }
+
     private fun invokeEnvelope(seq: Long, expires: String?): String {
         val native = """{"type":"event","event":"node.invoke.request","payload":{"id":"sample-invoke"}}"""
         return envelope("frame", seq).replace(frame.toString(), native).dropLast(1) +

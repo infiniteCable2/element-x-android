@@ -1269,6 +1269,7 @@ class AssistantNodeCoordinatorTest {
                 every { connectivity } returns networkStatus
                 every { isNetworkBlocked } returns networkBlocked
             },
+            mockk { every { resolve(any()) } returns kotlinx.serialization.json.buildJsonObject {} },
         )
 
         suspend fun status() = coordinator.observeStatus(chat).first()

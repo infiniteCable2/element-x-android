@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import io.element.android.features.androidtoolbox.api.AndroidToolDefinition
 import io.element.android.features.androidtoolbox.api.AndroidToolCapabilities as Capabilities
 import io.element.android.features.androidtoolbox.impl.AndroidLocationPermission
 import io.element.android.features.androidtoolbox.impl.AndroidToolCalendar
@@ -147,7 +148,7 @@ internal fun AssistantToolboxSettings(
             val compatible = !checksIntentSupport || candidate?.supportedCommands?.contains(command) == true
             if (!compatible && !alreadyGranted) continue
             PreferenceSwitch(
-                title = toolboxCommandLabel(command),
+                title = toolboxCommandLabel(definition),
                 subtitle = unverified.takeUnless { compatible },
                 isChecked = alreadyGranted,
                 onCheckedChange = { enabled -> scope.launch { prefs.setAssistantToolAppAction(chat, category, granted.alias, command, enabled) } },
@@ -248,7 +249,7 @@ internal fun AssistantToolboxSettings(
             legacyMaps -> category in chat.toolCapabilities && definition.isSelected(chat.toolCapabilities)
             else -> definition.isSelected(chat.toolCapabilities)
         }
-        PreferenceSwitch(title = toolboxCommandLabel(definition.command), isChecked = selected, onCheckedChange = { checked ->
+        PreferenceSwitch(title = toolboxCommandLabel(definition), isChecked = selected, onCheckedChange = { checked ->
             if (legacyMaps && checked && category !in chat.toolCapabilities) {
                 scope.launch {
                     for (legacy in details.filter { it.enabledWithLegacyGroup && it.command != Capabilities.MAPS_NAVIGATION_STATUS }) {
@@ -302,36 +303,16 @@ private val toolboxCategories = linkedMapOf(
 )
 
 @Composable
-private fun toolboxCommandLabel(command: String): String = stringResource(when (command) {
-    "maps.search" -> R.string.screen_assistant_toolbox_maps_search
-    "maps.directions" -> R.string.screen_assistant_toolbox_maps_directions
-    "maps.navigate" -> R.string.screen_assistant_toolbox_maps_navigate
-    "maps.show" -> R.string.screen_assistant_toolbox_maps_show
-    "maps.street_view" -> R.string.screen_assistant_toolbox_maps_street_view
-    "maps.shortlist" -> R.string.screen_assistant_toolbox_maps_shortlist
-    Capabilities.MAPS_NAVIGATION_STATUS -> R.string.screen_assistant_settings_maps_status
-    "clock.alarm.set" -> R.string.screen_assistant_toolbox_alarm_set
-    "clock.alarm.show" -> R.string.screen_assistant_toolbox_alarm_show
-    "clock.alarm.dismiss" -> R.string.screen_assistant_toolbox_alarm_dismiss
-    "clock.alarm.snooze" -> R.string.screen_assistant_toolbox_alarm_snooze
-    Capabilities.CLOCK_ALARM_NEXT -> R.string.screen_assistant_toolbox_alarm_next
-    "clock.timer.set" -> R.string.screen_assistant_toolbox_timer_set
-    "clock.timer.show" -> R.string.screen_assistant_toolbox_timer_show
-    "clock.timer.dismiss" -> R.string.screen_assistant_toolbox_timer_dismiss
-    Capabilities.CLOCK_TIMER_CURRENT -> R.string.screen_assistant_toolbox_timer_list
-    "calendar.event.draft" -> R.string.screen_assistant_toolbox_calendar_draft
-    "calendar.events.list" -> R.string.screen_assistant_toolbox_calendar_list
-    "messages.sms.draft" -> R.string.screen_assistant_toolbox_sms_draft
-    "messages.email.draft" -> R.string.screen_assistant_toolbox_email_draft
-    "phone.dial" -> R.string.screen_assistant_toolbox_dial
-    "media.playback.status" -> R.string.screen_assistant_toolbox_media_status
-    "media.playback.play" -> R.string.screen_assistant_toolbox_media_play
-    "media.playback.pause" -> R.string.screen_assistant_toolbox_media_pause
-    "media.playback.next" -> R.string.screen_assistant_toolbox_media_next
-    "media.playback.previous" -> R.string.screen_assistant_toolbox_media_previous
-    "media.item.open" -> R.string.screen_assistant_toolbox_media_open_item
-    "device.status" -> R.string.screen_assistant_toolbox_device_status
-    "device.sensors.read" -> R.string.screen_assistant_toolbox_device_sensors
-    "android.notifications.read" -> R.string.screen_assistant_toolbox_notifications_read
-    else -> R.string.screen_assistant_toolbox_location_read
-})
+private fun toolboxCommandLabel(definition: AndroidToolDefinition): String {
+    val label = when (definition.command) {
+        "device.sensors.read" -> R.string.screen_assistant_toolbox_device_sensors
+        "maps.navigation_status" -> R.string.screen_assistant_settings_maps_status
+        "maps.navigate" -> R.string.screen_assistant_toolbox_maps_navigate
+        "media.item.open" -> R.string.screen_assistant_toolbox_media_open_item
+        "media.playback.next" -> R.string.screen_assistant_toolbox_media_next
+        "media.playback.previous" -> R.string.screen_assistant_toolbox_media_previous
+        "clock.alarm.snooze" -> R.string.screen_assistant_toolbox_alarm_snooze
+        else -> definition.activityLabel ?: return definition.command
+    }
+    return stringResource(label)
+}

@@ -27,6 +27,7 @@ import io.element.android.features.androidtoolbox.api.OpenClawNodeTools
 import io.element.android.features.androidtoolbox.impl.AndroidToolTargets
 import io.element.android.features.androidtoolbox.impl.ApprovedWifiAccess
 import io.element.android.features.androidtoolbox.impl.StandaloneAndroidToolLauncher
+import io.element.android.features.androidtoolbox.impl.ToolActivityLabels
 import io.element.android.features.networkmonitor.api.NetworkMonitor
 import io.element.android.features.networkmonitor.api.NetworkStatus
 import io.element.android.libraries.matrix.api.MatrixClientProvider
@@ -93,6 +94,7 @@ class AssistantNodeCoordinator(
     private val wifi: ApprovedWifiAccess,
     private val toolboxSyncRequest: ToolboxSyncRequest,
     private val networkMonitor: NetworkMonitor,
+    private val activityLabels: ToolActivityLabels,
 ) : AssistantNodePairing {
     private val active = Mutex()
     private val standaloneOwner = Mutex()
@@ -532,7 +534,7 @@ class AssistantNodeCoordinator(
                 BuildConfig.VERSION_NAME,
                 identities,
                 credentials,
-                tools = { id -> OpenClawNodeTools(id, executeSession, catalogSession) },
+                tools = { id -> OpenClawNodeTools(id, executeSession, catalogSession, activityLabels::resolve) },
                 setup = setup,
                 isCurrent = ::current,
                 send = { frame -> send(carrier.frame(frame)) },

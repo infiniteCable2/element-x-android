@@ -32,10 +32,14 @@ class ClockReadToolModule @Inject constructor(
 ) : AndroidToolModule {
     override val capability = AndroidToolCapabilities.CLOCK
     override val definitions = listOf(
-        AndroidToolDefinition(ALARM_NEXT, "Next system alarm", parameterSchema(), requiresForeground = false),
+        AndroidToolDefinition(
+            ALARM_NEXT, "Next system alarm", parameterSchema(), requiresForeground = false,
+            activityLabel = R.string.screen_assistant_toolbox_alarm_next,
+        ),
         AndroidToolDefinition(
             TIMER_CURRENT, "Clock app countdowns", parameterSchema(mapOf("app" to appAliasSchema)),
             requiresForeground = false, requiresTargetApp = true,
+            activityLabel = R.string.screen_assistant_toolbox_timer_list,
         ),
     )
 

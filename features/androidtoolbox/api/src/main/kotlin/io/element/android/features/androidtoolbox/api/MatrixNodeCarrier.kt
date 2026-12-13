@@ -6,6 +6,7 @@
 package io.element.android.features.androidtoolbox.api
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -24,6 +25,7 @@ class MatrixNodeCarrier(
     private var closeSent = false
     private var sent = 0L
     private var received = 0L
+    private var catalogRequestId: String? = null
     private var heartbeatsSent = 0L
     private var openedAtMs: Long? = null
     private var serverChallengeAtMs: Long? = null
@@ -43,7 +45,12 @@ class MatrixNodeCarrier(
     @Synchronized
     fun frame(frame: JsonObject): String {
         check(opened && !closed && sent < Long.MAX_VALUE)
-        return encode("frame", frame).also { sent++ }
+        val catalog = frame.isCatalogUpdate()
+        if (catalog) check(catalogRequestId == null)
+        return encode("frame", frame).also {
+            if (catalog) catalogRequestId = frame.text("id")
+            sent++
+        }
     }
 
     @Synchronized
@@ -63,14 +70,21 @@ class MatrixNodeCarrier(
     @Synchronized
     fun receive(content: String): Incoming {
         if (!opened || closed) return Incoming.Ignored
+        val bytes = content.toByteArray(Charsets.UTF_8).size
         val envelope = try {
-            require(content.toByteArray(Charsets.UTF_8).size <= MAX_BYTES)
+            require(bytes <= MAX_CATALOG_BYTES)
             Json.parseToJsonElement(content) as? JsonObject ?: error("Invalid carrier.")
         } catch (_: Exception) {
             return fail()
         }
         if (envelope.text("room_id") != roomId || envelope.text("link_id") != linkId) return Incoming.Ignored
         if (envelope["version"] != JsonPrimitive(1)) return fail()
+        val response = envelope["frame"] as? JsonObject
+        val catalogReply = catalogRequestId != null && response?.text("type") == "res" && response.text("id") == catalogRequestId
+        if (bytes > MAX_BYTES) {
+            if (!catalogReply || response["ok"] != JsonPrimitive(true)) return fail()
+            if ((response["payload"] as? JsonObject)?.get("tools") !is JsonArray) return fail()
+        }
         return when (envelope.text("kind")) {
             "heartbeat" -> {
                 val sequence = (envelope["seq"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
@@ -111,6 +125,7 @@ class MatrixNodeCarrier(
                         } else {
                             null
                         }
+                        if (catalogReply) catalogRequestId = null
                         received++
                         Incoming.Frame(frame, deadline)
                     }
@@ -152,7 +167,13 @@ class MatrixNodeCarrier(
         }
     }.toString().also {
         val bytes = it.toByteArray(Charsets.UTF_8).size
-        require(bytes <= MAX_BYTES) { "Matrix node envelope is $bytes bytes. The limit is $MAX_BYTES bytes." }
+        val limit = if (frame?.isCatalogUpdate() == true) MAX_CATALOG_BYTES else MAX_BYTES
+        require(bytes <= limit) { "Matrix node envelope is $bytes bytes. The limit is $limit bytes." }
+    }
+
+    private fun JsonObject.isCatalogUpdate(): Boolean {
+        return text("type") == "req" && text("method") == "node.pluginTools.update" &&
+            text("id") != null && (get("params") as? JsonObject)?.get("tools") is JsonArray
     }
 
     sealed interface Incoming {
@@ -166,6 +187,8 @@ class MatrixNodeCarrier(
     companion object {
         const val EVENT_TYPE = "io.openclaw.node"
         const val MAX_BYTES = 12 * 1024
+        // Only a full bilingual catalog and its correlated response may use the additional space.
+        const val MAX_CATALOG_BYTES = 16 * 1024
         private val BASE_KEYS = setOf("version", "room_id", "link_id", "kind")
         private val FRAME_KEYS = BASE_KEYS + setOf("seq", "frame")
     }

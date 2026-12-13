@@ -377,6 +377,7 @@ class ConsolidatedToolboxTest : RobolectricTest() {
             GoEChargerToolModule(chargerNetwork, preferences),
         )
         val definitions = modules.flatMap { it.definitions }
+        val labels = ToolActivityLabels(androidx.test.core.app.ApplicationProvider.getApplicationContext())
         val sensorGrants = setOf(Capabilities.DEVICE_LIGHT, Capabilities.DEVICE_PRESSURE, Capabilities.DEVICE_ACCELERATION, Capabilities.DEVICE_GYROSCOPE)
         val grants = modules.map { it.capability }.toSet() + definitions.filterNot { it.enabledWithLegacyGroup }.map { it.command } + sensorGrants
         val toolbox = DefaultAndroidToolbox(modules, testCoroutineDispatchers())
@@ -406,13 +407,18 @@ class ConsolidatedToolboxTest : RobolectricTest() {
             "26.11.0.20",
             identities,
             credentials,
-            tools = { OpenClawNodeTools(it, AndroidToolSession(toolbox, apkApps) { grants }) },
+            tools = { OpenClawNodeTools(it, AndroidToolSession(toolbox, apkApps) { grants }, publicActivity = labels::resolve) },
             setup = null,
             isCurrent = { true },
             send = { request ->
                 val bytes = carrier.frame(request).toByteArray(Charsets.UTF_8).size
                 println("${request.getValue("method").jsonPrimitive.content} Matrix envelope (128-byte room ID): $bytes bytes")
-                assertThat(bytes).isAtMost(MatrixNodeCarrier.MAX_BYTES - 128)
+                val limit = if (request["method"] == JsonPrimitive("node.pluginTools.update")) {
+                    MatrixNodeCarrier.MAX_CATALOG_BYTES
+                } else {
+                    MatrixNodeCarrier.MAX_BYTES
+                }
+                assertThat(bytes).isAtMost(limit - 128)
                 requests.add(request)
             },
             elapsedRealtimeMs = { 0L },
@@ -440,6 +446,22 @@ class ConsolidatedToolboxTest : RobolectricTest() {
         assertThat(updateParams.keys).containsExactly("tools")
         val tools = updateParams.getValue("tools").jsonArray
         assertThat(tools).hasSize(35)
+        val titles = tools.associate { item ->
+            val tool = item.jsonObject
+            val activity = tool.getValue("publicActivity").jsonObject
+            assertThat(activity.keys).containsExactly("actions")
+            val actions = activity.getValue("actions").jsonObject
+            assertThat(actions.keys).containsExactly("en", "de")
+            for (value in actions.values) {
+                val text = value.jsonPrimitive.content
+                assertThat(text).matches("""[\p{L}\p{N} °%._+():-]{1,64}""")
+            }
+            assertThat(actions["en"]).isNotEqualTo(actions["de"])
+            tool.getValue("command").jsonPrimitive.content to actions
+        }
+        assertThat(titles.getValue("maps.search")["de"]).isEqualTo(JsonPrimitive("Orte suchen"))
+        assertThat(titles.getValue("maps.search")["en"]).isEqualTo(JsonPrimitive("Search places"))
+        assertThat(titles.getValue("device.sensors.read")["de"]).isEqualTo(JsonPrimitive("Sensordaten abrufen"))
         val commandsByPlugin = tools.map { it.jsonObject }.groupBy(
             keySelector = { it.getValue("pluginId").jsonPrimitive.content },
             valueTransform = { it.getValue("command").jsonPrimitive.content },

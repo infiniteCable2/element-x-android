@@ -41,17 +41,20 @@ class GoEChargerToolModule @Inject constructor(
                 put("properties", JsonObject(emptyMap()))
             },
             requiresForeground = false,
+            activityLabel = R.string.screen_tool_activity_charger_read,
             enabledWithLegacyGroup = true,
             nodePluginId = GoEChargerProfile.PLUGIN_ID,
         ),
         deviceDefinition(
             AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
             "Charger status",
+            R.string.screen_tool_activity_charger_read,
             legacyGroup = true,
         ),
         deviceDefinition(
             GoEChargeOperations.HISTORY_COMMAND,
             "Completed charges",
+            R.string.screen_tool_activity_charger_history,
             legacyGroup = true,
             history = true,
             selectionCommand = AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
@@ -59,6 +62,7 @@ class GoEChargerToolModule @Inject constructor(
         deviceDefinition(
             GoEChargeOperations.STOP_COMMAND,
             "Stop request; confirm on unlocked phone",
+            R.string.screen_tool_activity_charger_stop,
         ),
     )
 
@@ -157,6 +161,7 @@ class GoEChargerToolModule @Inject constructor(
 private fun deviceDefinition(
     command: String,
     description: String,
+    activityLabel: Int,
     legacyGroup: Boolean = false,
     history: Boolean = false,
     selectionCommand: String? = null,
@@ -187,6 +192,7 @@ private fun deviceDefinition(
     },
     // The charger stop has its own local confirmation, including on a verified profile link.
     requiresForeground = false,
+    activityLabel = activityLabel,
     enabledWithLegacyGroup = legacyGroup,
     selectionCommand = selectionCommand,
     nodePluginId = GoEChargerProfile.PLUGIN_ID,

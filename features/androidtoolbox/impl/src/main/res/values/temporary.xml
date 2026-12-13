@@ -2,4 +2,39 @@
 <resources>
     <string name="toolbox_media_session_access">Android Toolbox (media sessions)</string>
     <string name="toolbox_app_notification_access">Android Toolbox (app notifications)</string>
+    <string name="screen_assistant_toolbox_location_read">Read current location</string>
+    <string name="screen_assistant_toolbox_maps_search">Search places</string>
+    <string name="screen_assistant_toolbox_maps_directions">Open route preview</string>
+    <string name="screen_assistant_toolbox_maps_show">Open map view</string>
+    <string name="screen_assistant_toolbox_maps_street_view">Open Street View</string>
+    <string name="screen_assistant_toolbox_maps_shortlist">Open place list</string>
+    <string name="screen_assistant_toolbox_alarm_set">Set an alarm</string>
+    <string name="screen_assistant_toolbox_alarm_show">Show alarms</string>
+    <string name="screen_assistant_toolbox_alarm_dismiss">Dismiss an alarm</string>
+    <string name="screen_assistant_toolbox_alarm_next">Read the next system alarm</string>
+    <string name="screen_assistant_toolbox_timer_set">Set a timer</string>
+    <string name="screen_assistant_toolbox_timer_show">Show timers</string>
+    <string name="screen_assistant_toolbox_timer_dismiss">Dismiss a timer</string>
+    <string name="screen_assistant_toolbox_timer_list">Read timer notifications</string>
+    <string name="screen_assistant_toolbox_calendar_draft">Open an event draft</string>
+    <string name="screen_assistant_toolbox_calendar_list">Read selected calendars</string>
+    <string name="screen_assistant_toolbox_sms_draft">Open an SMS draft</string>
+    <string name="screen_assistant_toolbox_email_draft">Open an email draft</string>
+    <string name="screen_assistant_toolbox_dial">Open the dialler</string>
+    <string name="screen_assistant_toolbox_media_status">Read playback status</string>
+    <string name="screen_assistant_toolbox_media_play">Play</string>
+    <string name="screen_assistant_toolbox_media_pause">Pause</string>
+    <string name="screen_assistant_toolbox_device_status">Check battery and connectivity</string>
+    <string name="screen_assistant_toolbox_notifications_read">Read active notifications</string>
+
+    <string name="screen_tool_activity_device_sensors_read">Read sensor data</string>
+    <string name="screen_tool_activity_maps_navigation_status">Read navigation status</string>
+    <string name="screen_tool_activity_maps_navigate">Request navigation</string>
+    <string name="screen_tool_activity_media_item_open">Open track or playlist</string>
+    <string name="screen_tool_activity_media_playback_next">Skip to next track</string>
+    <string name="screen_tool_activity_media_playback_previous">Return to previous track</string>
+    <string name="screen_tool_activity_clock_alarm_snooze">Snooze alarm</string>
+    <string name="screen_tool_activity_charger_read">Check charger</string>
+    <string name="screen_tool_activity_charger_history">Read charging history</string>
+    <string name="screen_tool_activity_charger_stop">Request charging stop</string>
 </resources>

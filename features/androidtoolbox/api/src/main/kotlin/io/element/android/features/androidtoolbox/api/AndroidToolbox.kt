@@ -25,6 +25,8 @@ data class AndroidToolDefinition(
     private val selectionCommand: String? = null,
     val nodePluginId: String = "android-toolbox",
     val supportsAppHandoff: Boolean = false,
+    /** Static string resource owned by this command. Never derive activity from arguments or app names. */
+    val activityLabel: Int? = null,
 ) {
     val selectionKey: String
         get() {

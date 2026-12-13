@@ -77,6 +77,7 @@ class CalendarReadToolModule @Inject constructor(private val calendars: ToolboxC
         parameterSchema(mapOf("startMs" to integerSchema(1, MAX_CALENDAR_TIME), "endMs" to integerSchema(1, MAX_CALENDAR_TIME),
             "limit" to integerSchema(1, 40)), "startMs", "endMs"),
         requiresForeground = false,
+        activityLabel = R.string.screen_assistant_toolbox_calendar_list,
     ))
     override fun isAvailable(launcher: AndroidToolLauncher) = true
 

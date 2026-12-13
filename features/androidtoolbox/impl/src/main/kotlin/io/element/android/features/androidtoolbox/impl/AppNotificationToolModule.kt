@@ -70,6 +70,7 @@ class AppNotificationToolModule @Inject constructor(
         parameterSchema(mapOf("app" to appAliasSchema, "limit" to integerSchema(1, 8))),
         requiresForeground = false,
         requiresTargetApp = true,
+        activityLabel = R.string.screen_assistant_toolbox_notifications_read,
     ))
     override fun isAvailable(launcher: AndroidToolLauncher) = true
 

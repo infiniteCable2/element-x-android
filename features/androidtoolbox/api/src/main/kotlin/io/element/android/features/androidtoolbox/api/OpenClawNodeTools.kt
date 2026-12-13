@@ -29,6 +29,7 @@ class OpenClawNodeTools(
     private val nodeId: String,
     private val session: AndroidToolSession,
     private val catalogSession: AndroidToolSession = session,
+    private val publicActivity: (Int) -> JsonObject? = { null },
 ) {
     private val mutex = Mutex()
     private val requests = mutableMapOf<String, CompletedRequest>()
@@ -49,6 +50,7 @@ class OpenClawNodeTools(
                     put("command", tool.command)
                     put("description", tool.description)
                     put("parameters", tool.parameters)
+                    tool.activityLabel?.let(publicActivity)?.let { put("publicActivity", it) }
                 })
             }
         })

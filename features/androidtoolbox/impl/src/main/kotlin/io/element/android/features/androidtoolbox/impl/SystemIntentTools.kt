@@ -239,6 +239,7 @@ private fun JsonObject.number(key: String) = checkNotNull(integerField(key))
 private class IntentRoute(
     command: String,
     description: String,
+    activityLabel: Int,
     val template: Intent,
     private val args: Map<String, Argument> = emptyMap(),
     private val required: Set<String> = emptySet(),
@@ -247,6 +248,7 @@ private class IntentRoute(
 ) {
     val definition = AndroidToolDefinition(
         command, description, parameterSchema(args.mapValues { it.value.schema } + ("app" to appAliasSchema), *required.toTypedArray()),
+        activityLabel = activityLabel,
         requiresTargetApp = true,
         supportsAppHandoff = true,
     )
@@ -265,13 +267,13 @@ private fun normaliseNumber(number: String?) = number?.replace(Regex("[ ()-]"), 
 private val intentActions = mapOf(
     Capabilities.CLOCK to listOf(
         IntentRoute(
-            "clock.alarm.set", "Submit local alarm",
+            "clock.alarm.set", "Submit local alarm", R.string.screen_assistant_toolbox_alarm_set,
             Intent(AlarmClock.ACTION_SET_ALARM), label + mapOf("hour" to int(0, 23), "minute" to int(0, 59)), setOf("hour", "minute"),
         ) { intent, p -> intent.putExtra(AlarmClock.EXTRA_HOUR, p.number("hour").toInt()).putExtra(AlarmClock.EXTRA_MINUTES, p.number("minute").toInt())
             .putExtra(AlarmClock.EXTRA_MESSAGE, p.textField("label")).putExtra(AlarmClock.EXTRA_SKIP_UI, false) },
-        IntentRoute("clock.alarm.show", "Show alarms", Intent(AlarmClock.ACTION_SHOW_ALARMS)),
+        IntentRoute("clock.alarm.show", "Show alarms", R.string.screen_assistant_toolbox_alarm_show, Intent(AlarmClock.ACTION_SHOW_ALARMS)),
         IntentRoute(
-            "clock.alarm.dismiss", "Dismiss alarm",
+            "clock.alarm.dismiss", "Dismiss alarm", R.string.screen_assistant_toolbox_alarm_dismiss,
             Intent(AlarmClock.ACTION_DISMISS_ALARM), label,
         ) { intent, p ->
             val message = p.textField("label")
@@ -279,20 +281,20 @@ private val intentActions = mapOf(
             intent.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, mode).putExtra(AlarmClock.EXTRA_MESSAGE, message)
         },
         IntentRoute(
-            "clock.alarm.snooze", "Snooze alarm",
+            "clock.alarm.snooze", "Snooze alarm", R.string.screen_tool_activity_clock_alarm_snooze,
             Intent(AlarmClock.ACTION_SNOOZE_ALARM), mapOf("minutes" to int(1, 60)),
         ) { intent, p -> intent.apply { p.integerField("minutes")?.let { putExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, it.toInt()) } } },
         IntentRoute(
-            "clock.timer.set", "Submit timer", Intent(AlarmClock.ACTION_SET_TIMER),
+            "clock.timer.set", "Submit timer", R.string.screen_assistant_toolbox_timer_set, Intent(AlarmClock.ACTION_SET_TIMER),
             label + ("seconds" to int(1, 86_400)), setOf("seconds"),
         ) { intent, p -> intent.putExtra(AlarmClock.EXTRA_LENGTH, p.number("seconds").toInt())
             .putExtra(AlarmClock.EXTRA_MESSAGE, p.textField("label")).putExtra(AlarmClock.EXTRA_SKIP_UI, false) },
-        IntentRoute("clock.timer.show", "Show timers", Intent(AlarmClock.ACTION_SHOW_TIMERS)),
-        IntentRoute("clock.timer.dismiss", "Clear expired",
+        IntentRoute("clock.timer.show", "Show timers", R.string.screen_assistant_toolbox_timer_show, Intent(AlarmClock.ACTION_SHOW_TIMERS)),
+        IntentRoute("clock.timer.dismiss", "Clear expired", R.string.screen_assistant_toolbox_timer_dismiss,
             Intent(AlarmClock.ACTION_DISMISS_TIMER)),
     ),
     Capabilities.CALENDAR to listOf(IntentRoute(
-        "calendar.event.draft", "Event draft (Unix ms)",
+        "calendar.event.draft", "Event draft (Unix ms)", R.string.screen_assistant_toolbox_calendar_draft,
         Intent(Intent.ACTION_INSERT).setDataAndType(CalendarContract.Events.CONTENT_URI, "vnd.android.cursor.dir/event"),
         mapOf("title" to text(240), "startMs" to int(1, MAX_CALENDAR_TIME), "durationMinutes" to int(1, 1440),
             "location" to text(240), "description" to text(2000)),
@@ -303,14 +305,14 @@ private val intentActions = mapOf(
         .putExtra(CalendarContract.Events.EVENT_LOCATION, p.textField("location"))
         .putExtra(CalendarContract.Events.DESCRIPTION, p.textField("description")) }),
     Capabilities.SMS to listOf(IntentRoute(
-        "messages.sms.draft", "SMS draft only", Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+        "messages.sms.draft", "SMS draft only", R.string.screen_assistant_toolbox_sms_draft, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
         mapOf("to" to text(40), "body" to text(2000)), setOf("to"),
         dataDependsOnArguments = true,
     ) { intent, p -> normaliseNumber(p.textField("to"))?.let { to ->
         intent.setData(Uri.fromParts("smsto", to, null)).putExtra("sms_body", p.textField("body"))
     } }),
     Capabilities.EMAIL to listOf(IntentRoute(
-        "messages.email.draft", "Email draft only", Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")),
+        "messages.email.draft", "Email draft only", R.string.screen_assistant_toolbox_email_draft, Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")),
         mapOf("to" to text(254), "subject" to text(240), "body" to text(2000)), setOf("to"),
         dataDependsOnArguments = true,
     ) { intent, p -> p.textField("to")?.takeIf(email::matches)?.let { to ->
@@ -319,7 +321,7 @@ private val intentActions = mapOf(
         intent.setData(Uri.parse(data))
     } }),
     Capabilities.PHONE to listOf(IntentRoute(
-        "phone.dial", "Open dialler only", Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
+        "phone.dial", "Open dialler only", R.string.screen_assistant_toolbox_dial, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
         mapOf("number" to text(40)), setOf("number"),
         dataDependsOnArguments = true,
     ) { intent, p -> normaliseNumber(p.textField("number"))?.let { intent.setData(Uri.fromParts("tel", it, null)) } }),

@@ -66,11 +66,17 @@ class ToolboxMediaSessions(@ApplicationContext private val context: Context) {
 @ContributesIntoSet(AppScope::class)
 class MediaPlaybackToolModule @Inject constructor(private val sessions: ToolboxMediaSessions, private val targets: AndroidToolTargets) : AndroidToolModule {
     override val capability = AndroidToolCapabilities.MEDIA
-    override val definitions = listOf("status", "play", "pause", "next", "previous").map { action ->
+    override val definitions = listOf(
+        "status" to R.string.screen_assistant_toolbox_media_status,
+        "play" to R.string.screen_assistant_toolbox_media_play,
+        "pause" to R.string.screen_assistant_toolbox_media_pause,
+        "next" to R.string.screen_tool_activity_media_playback_next,
+        "previous" to R.string.screen_tool_activity_media_playback_previous,
+    ).map { (action, label) ->
         val description = if (action == "status") "Media state" else "Request $action"
         AndroidToolDefinition(
             "media.playback.$action", description, parameterSchema(mapOf("app" to appAliasSchema)),
-            requiresForeground = false, requiresTargetApp = true,
+            requiresForeground = false, requiresTargetApp = true, activityLabel = label,
         )
     }
     override fun isAvailable(launcher: AndroidToolLauncher) = true
