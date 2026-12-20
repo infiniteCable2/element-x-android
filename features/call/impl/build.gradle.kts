@@ -19,6 +19,14 @@ plugins {
 
 val viewportWidgetAssets = providers.gradleProperty("elementCallViewportAssets").orNull
 
+if (viewportWidgetAssets != null) {
+    val expectedVersion = libs.element.call.embedded.get().version
+    val marker = file(viewportWidgetAssets).resolve(".viewport-version")
+    require(marker.isFile && marker.readText().trim() == expectedVersion) {
+        "Rebuild Element Call $expectedVersion using tools/element-call-viewport/build.mjs before supplying elementCallViewportAssets"
+    }
+}
+
 val prepareWidget = tasks.register<extension.CallWidgetAssetsTask>("prepareElementCallWidget") {
     recipe.set(rootProject.layout.projectDirectory.dir("tools/element-call-viewport"))
     assets.set(layout.buildDirectory.dir("generated/elementCallWidget"))
