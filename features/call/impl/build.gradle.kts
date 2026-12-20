@@ -2,6 +2,7 @@ import extension.buildConfigFieldStr
 import extension.readLocalProperty
 import extension.setupDependencyInjection
 import extension.testCommonDependencies
+import java.security.MessageDigest
 
 /*
  * Copyright (c) 2025 Element Creations Ltd.
@@ -22,7 +23,13 @@ val viewportWidgetAssets = providers.gradleProperty("elementCallViewportAssets")
 if (viewportWidgetAssets != null) {
     val expectedVersion = libs.element.call.embedded.get().version
     val marker = file(viewportWidgetAssets).resolve(".viewport-version")
-    require(marker.isFile && marker.readText().trim() == expectedVersion) {
+    val patchMarker = marker.resolveSibling(".viewport-patch-sha256")
+    val patch = rootProject.file("tools/element-call-viewport/element-call-v$expectedVersion.patch")
+    val patchHash = MessageDigest.getInstance("SHA-256").digest(patch.readBytes()).joinToString("") { "%02x".format(it) }
+    require(
+        marker.isFile && marker.readText().trim() == expectedVersion &&
+            patchMarker.isFile && patchMarker.readText().trim() == patchHash
+    ) {
         "Rebuild Element Call $expectedVersion using tools/element-call-viewport/build.mjs before supplying elementCallViewportAssets"
     }
 }

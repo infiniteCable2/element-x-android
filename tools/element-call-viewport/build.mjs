@@ -48,4 +48,5 @@ if (readdirSync(join(out, "assets")).some(name => name.startsWith("matrix_sdk_cr
 const entry = /<script[^>]+type="module"[^>]+src="\.\/(assets\/[^"]+\.js)"/.exec(html)?.[1];
 if (!entry || !readFileSync(join(out, entry), "utf8").includes("io.openclaw.avatar.viewport.v1"))
   throw new Error("The generated entry does not contain avatar negotiation");
+writeFileSync(join(assets, ".viewport-patch-sha256"), hash + "\n");
 writeFileSync(marker, version + "\n");

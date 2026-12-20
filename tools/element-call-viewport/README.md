@@ -9,9 +9,9 @@ node tools/element-call-viewport/build.mjs /path/to/widget-work /path/to/widget-
 ./gradlew :app:assembleGplayRelease -PelementCallViewportAssets=/path/to/widget-assets
 ```
 
-Rebuild offline assets after a widget update. The recipe writes `.viewport-version` beside the `element-call` directory. Gradle rejects missing or outdated markers against the embedded version in the Android catalog. Retain the marker when copying the generated output. It is a version check, not an integrity signature.
+Rebuild offline assets after a widget update. Retain both `.viewport-version` and `.viewport-patch-sha256` beside the `element-call` directory. Gradle checks the catalog version and source patch hash to reject stale copies even within the same upstream release. These markers identify the recipe. They do not authenticate the output.
 
-The embedded build delegates Matrix encryption to the Android host. Keep the upstream `callIntent` option and use `applicationData` only for the optional avatar capability. The patch also pins compatible dependency fixes in the pnpm lockfile.
+The embedded build delegates Matrix encryption to the Android host. Keep the upstream `callIntent` option and use `applicationData` only for the optional avatar capability. The Android patch omits Codecov bundle uploads and uses built-in Rolldown injection for browser globals plus an events alias. It does not install a Node crypto polyfill. Test the glob and css-what overrides with the frozen lockfile, HTML entry build and browser tests when updating.
 
 The embedded entry is `element-call/index.html`. The avatar channel activates for a verified assistant device, and measures its camera tile in grid and spotlight layouts. The Android assistant dot uses the native MatrixRTC renderer. Custom widget URLs retain their own implementation.
 
