@@ -45,11 +45,11 @@ private const val versionMonth = 12
  * Monotonic Android version-code counter for this fork. Keep increasing it within the month,
  * independently of the upstream release number, so existing installations can update in place.
  */
-private const val versionReleaseNumber = 57
+private const val versionReleaseNumber = 58
 
 /** Upstream version 26.12.3, followed by the fork's release counter based on it. */
 private const val upstreamReleaseNumber = 3
-private const val forkReleaseNumber = 57
+private const val forkReleaseNumber = 58
 
 object Versions {
     /**
