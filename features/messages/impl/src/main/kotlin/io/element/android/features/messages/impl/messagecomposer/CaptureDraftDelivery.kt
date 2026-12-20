@@ -1,31 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
 package io.element.android.features.messages.impl.messagecomposer
 
+import io.element.android.libraries.androidutils.file.OutgoingFiles
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.media.OrderedMessagePart
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProvider
 import io.element.android.libraries.mediaupload.api.MediaSender
 import io.element.android.libraries.mediaupload.api.MediaUploadInfo
-import io.element.android.libraries.mediaupload.api.allFiles
 import io.element.android.libraries.preferences.api.store.OrderedInputSupport
 import io.element.android.libraries.preferences.api.store.VideoCompressionPreset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
 
 internal suspend fun CaptureDraft.deliver(
     route: OrderedInputSupport.Route,
     sender: MediaSender,
     optimization: MediaOptimizationConfigProvider,
+    outgoingFiles: OutgoingFiles,
     reply: EventId? = null,
     sendText: suspend (String) -> Unit,
 ) {
     val items = parts.value
     if (items.isEmpty()) return
-    val preparedFiles = mutableSetOf<File>()
-    val directories = mutableSetOf<File>()
+    val directory = outgoingFiles.newDirectory()
+    var cancelled = false
     suspend fun prepare(part: CapturePart): MediaUploadInfo {
         val defaults = optimization.get()
         val config = defaults.copy(
@@ -33,17 +33,12 @@ internal suspend fun CaptureDraft.deliver(
             videoCompressionPreset = part.videoPreset?.let(VideoCompressionPreset::valueOf)
                 ?: if (part.sendAsFile) VideoCompressionPreset.HIGH else defaults.videoCompressionPreset,
         )
-        val media = sender.preProcessMedia(uri(part), requireNotNull(part.mime), config).getOrThrow()
-        preparedFiles += media.allFiles()
+        val media = sender.preProcessMedia(uri(part), requireNotNull(part.mime), directory.newChild(), config).getOrThrow()
         val name = part.displayName?.substringAfterLast('/')?.substringAfterLast('\\')?.filterNot(Char::isISOControl)?.take(160)
         val file = if (!name.isNullOrBlank() && name != "." && name != ".." && media.file.name != name) {
             withContext(Dispatchers.IO) {
-                val parent = File(media.file.parentFile, "composer-upload-" + UUID.randomUUID())
-                check(parent.mkdir())
-                directories += parent
-                File(parent, name).also { named ->
+                directory.newChild().newFileNamed(name).also { named ->
                     check(media.file.renameTo(named))
-                    preparedFiles += named
                 }
             }
         } else media.file
@@ -81,10 +76,11 @@ internal suspend fun CaptureDraft.deliver(
                 sender.sendGallery(media, fallback, null, reply, ordered).getOrThrow()
             }
         }
+    } catch (failure: CancellationException) {
+        // Rust may still need the directory. Leave it to the startup sweep.
+        cancelled = true
+        throw failure
     } finally {
-        withContext(NonCancellable + Dispatchers.IO) {
-            preparedFiles.forEach { it.delete() }
-            directories.forEach { it.delete() }
-        }
+        if (!cancelled) withContext(NonCancellable + Dispatchers.IO) { directory.delete() }
     }
 }

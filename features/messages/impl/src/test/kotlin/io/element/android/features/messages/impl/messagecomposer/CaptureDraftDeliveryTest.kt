@@ -2,6 +2,7 @@
 package io.element.android.features.messages.impl.messagecomposer
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.libraries.androidutils.file.OutgoingFiles
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.media.AudioInfo
 import io.element.android.libraries.matrix.api.media.OrderedMessagePart
@@ -52,7 +53,7 @@ class CaptureDraftDeliveryTest : RobolectricTest() {
                 return Result.success(Unit)
             }
         }
-        draft.deliver(OrderedInputSupport.Route.VerifiedAssistant, sender, optimization) { error("Separate text event") }
+        draft.deliver(OrderedInputSupport.Route.VerifiedAssistant, sender, optimization, OutgoingFiles(folder.root)) { error("Separate text event") }
         assertThat(galleries).isEqualTo(1)
         assertThat(draft.parts.value).isEmpty()
     }
@@ -79,7 +80,7 @@ class CaptureDraftDeliveryTest : RobolectricTest() {
                 return Result.success(Unit)
             }
         }
-        draft.deliver(OrderedInputSupport.Route.OrdinaryChat, sender, optimization, reply) { delivered += it }
+        draft.deliver(OrderedInputSupport.Route.OrdinaryChat, sender, optimization, OutgoingFiles(folder.root), reply) { delivered += it }
         assertThat(delivered).containsExactly("Before", "voice", "Between", "audio", "After").inOrder()
         assertThat(draft.parts.value).isEmpty()
     }
@@ -90,7 +91,7 @@ class CaptureDraftDeliveryTest : RobolectricTest() {
         val before = draft.parts.value
         var uploads = 0
         val sender = FakeMediaSender(preProcessMediaResult = { uploads++; error("Unexpected upload") })
-        val result = runCatching { draft.deliver(OrderedInputSupport.Route.Unavailable, sender, optimization) { error("Separate text event") } }
+        val result = runCatching { draft.deliver(OrderedInputSupport.Route.Unavailable, sender, optimization, OutgoingFiles(folder.root)) { error("Separate text event") } }
         assertThat(result.isFailure).isTrue()
         assertThat(uploads).isEqualTo(0)
         assertThat(draft.parts.value).isEqualTo(before)

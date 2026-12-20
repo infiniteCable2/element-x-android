@@ -40,6 +40,7 @@ import io.element.android.features.messages.impl.draft.ComposerDraftService
 import io.element.android.features.messages.impl.messagecomposer.suggestions.RoomAliasSuggestionsDataSource
 import io.element.android.features.messages.impl.messagecomposer.suggestions.SuggestionsProcessor
 import io.element.android.features.messages.impl.timeline.TimelineController
+import io.element.android.libraries.androidutils.file.OutgoingFiles
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
@@ -143,6 +144,7 @@ class MessageComposerPresenter(
     private val mentionSpanProvider: MentionSpanProvider,
     private val pillificationHelper: TextPillificator,
     private val suggestionsProcessor: SuggestionsProcessor,
+    private val outgoingFiles: OutgoingFiles,
     private val mediaOptimizationConfigProvider: MediaOptimizationConfigProvider,
     private val notificationConversationService: NotificationConversationService,
     private val slashCommandService: SlashCommandService,
@@ -420,7 +422,7 @@ class MessageComposerPresenter(
                                 if (route == OrderedInputSupport.Route.Unavailable) {
                                     snackbarDispatcher.post(SnackbarMessage(R.string.error_capture_gateway))
                                 } else {
-                                    draft.deliver(route, mediaSender, mediaOptimizationConfigProvider, reply) { text ->
+                                    draft.deliver(route, mediaSender, mediaOptimizationConfigProvider, outgoingFiles, reply) { text ->
                                         timelineController.invokeOnCurrentTimeline {
                                             if (reply == null) sendMessage(text, null, emptyList()).getOrThrow()
                                             else replyMessage(reply, text, null, emptyList()).getOrThrow()
