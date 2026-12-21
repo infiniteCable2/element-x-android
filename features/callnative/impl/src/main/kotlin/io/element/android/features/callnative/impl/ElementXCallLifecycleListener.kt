@@ -51,7 +51,7 @@ class ElementXCallLifecycleListener(
         if (previous != null && previous.attempt.end()) {
             sessionCoroutineScope.launch { ringingCallTracker.onCallEnded(previous) }
         }
-        currentCallTracker.onCallStarted(CurrentCall.RoomCall(callData.roomId()))
+        currentCallTracker.onCallStarted(CurrentCall.RoomCall(callData.roomId()), checkNotNull(owner).attempt)
         // Keeps the sync running with the app in the background: the call's membership, its to-device media keys
         // and the client's offline state all come through it, and SyncOrchestrator stops it otherwise.
         appForegroundStateService.updateIsInCallState(true)
@@ -73,8 +73,7 @@ class ElementXCallLifecycleListener(
         val ended = owner
         activeCall = null
         owner = null
-        currentCallTracker.onCallEnded()
-        appForegroundStateService.updateIsInCallState(false)
+        if (currentCallTracker.onCallEnded(ended?.attempt)) appForegroundStateService.updateIsInCallState(false)
         if (ended != null && ended.attempt.end()) {
             sessionCoroutineScope.launch { ringingCallTracker.onCallEnded(ended) }
         }

@@ -14,10 +14,14 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import io.element.android.features.call.api.CallAudioHandoff
 import io.element.android.libraries.architecture.bindings
 import io.element.android.x.BuildConfig
 import io.element.android.x.di.AppBindings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -43,7 +47,7 @@ internal object AssistantWakeWord {
     private val mutableStatus = MutableStateFlow(Status.Off)
     val status = mutableStatus.asStateFlow()
     private val serviceLifetime = Mutex()
-    private var captureJob: Deferred<Boolean>? = null
+    private val handoff = CallMicrophoneHandoff()
 
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -60,6 +64,11 @@ internal object AssistantWakeWord {
                     return@collectLatest
                 }
                 while (isActive()) {
+                    if (handoff.inCall) {
+                        mutableStatus.value = Status.Paused
+                        delay(250)
+                        continue
+                    }
                     val target = controller.wakeWordTarget()
                     if (target == null) {
                         mutableStatus.value = if (controller.hasCallInProgress()) Status.Paused else Status.Unavailable
@@ -68,10 +77,13 @@ internal object AssistantWakeWord {
                     }
                     mutableStatus.value = Status.Starting
                     val detected = supervisorScope {
-                        val capture = async(Dispatchers.IO) {
+                        val capture = async(Dispatchers.IO, start = CoroutineStart.LAZY) {
                             listen(context) { isActive() && controller.wakeWordTarget() == target }
                         }
-                        captureJob = capture
+                        if (!handoff.register(capture)) {
+                            capture.cancel()
+                            return@supervisorScope false
+                        }
                         try {
                             capture.await()
                         } catch (_: CancellationException) {
@@ -84,7 +96,7 @@ internal object AssistantWakeWord {
                             mutableStatus.value = Status.Failed
                             false
                         } finally {
-                            if (captureJob === capture) captureJob = null
+                            handoff.unregister(capture)
                         }
                     }
                     if (detected && isActive() && controller.wakeWordTarget() == target && AssistantVoiceService.activateFromWakeWord(target)) {
@@ -99,9 +111,7 @@ internal object AssistantWakeWord {
         }
     }
 
-    suspend fun pauseCaptureForCall() {
-        captureJob?.cancelAndJoin()
-    }
+    suspend fun takeMicrophone(): AutoCloseable? = handoff.acquire()
 
     private suspend fun listen(context: Context, canContinue: suspend () -> Boolean): Boolean {
         val input = File.createTempFile("assistant-wakeword", ".tflite", context.cacheDir)
@@ -157,6 +167,47 @@ internal object AssistantWakeWord {
             }
         } finally {
             recorder.release()
+        }
+    }
+}
+
+@ContributesBinding(AppScope::class)
+class DefaultCallAudioHandoff : CallAudioHandoff {
+    override suspend fun acquire(): AutoCloseable? = AssistantWakeWord.takeMicrophone()
+}
+
+/** One owner across accounts and engines. Register a lazy reader before it can touch AudioRecord. */
+internal class CallMicrophoneHandoff {
+    private var owner: Any? = null
+    private var reader: Deferred<Boolean>? = null
+    val inCall: Boolean get() = synchronized(this) { owner != null }
+
+    @Synchronized
+    fun register(job: Deferred<Boolean>): Boolean {
+        if (owner != null || reader != null) return false
+        reader = job
+        return true
+    }
+
+    @Synchronized
+    fun unregister(job: Deferred<Boolean>) {
+        if (reader === job) reader = null
+    }
+
+    suspend fun acquire(): AutoCloseable? {
+        val token = Any()
+        val previous = synchronized(this) {
+            if (owner != null) return null
+            owner = token
+            reader
+        }
+        val lease = AutoCloseable { synchronized(this) { if (owner === token) owner = null } }
+        try {
+            previous?.cancelAndJoin()
+            return lease
+        } catch (failure: Throwable) {
+            lease.close()
+            throw failure
         }
     }
 }

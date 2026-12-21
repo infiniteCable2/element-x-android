@@ -17,7 +17,7 @@ package io.element.android.features.call.api
  * depend on that impl to report a call it is running itself.
  */
 interface CurrentCallTracker {
-    fun onCallStarted(call: CurrentCall)
+    fun onCallStarted(call: CurrentCall, owner: CallAttempt)
 
-    fun onCallEnded()
+    fun onCallEnded(owner: CallAttempt?): Boolean
 }

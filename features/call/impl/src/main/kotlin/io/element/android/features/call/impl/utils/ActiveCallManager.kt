@@ -60,7 +60,10 @@ import kotlin.math.min
 /**
  * Manages the active call state.
  */
-interface ActiveCallManager {
+interface ActiveCallManager : RingingCallTracker {
+    override suspend fun onCallJoined(callData: CallData) = joinedCall(callData)
+    override suspend fun onCallEnded(callData: CallData) = hangUpCall(callData)
+
     /**
      * The active call state flow, which will be updated when the active call changes.
      */
@@ -105,15 +108,13 @@ class DefaultActiveCallManager(
     private val appForegroundStateService: AppForegroundStateService,
     private val imageLoaderHolder: ImageLoaderHolder,
     private val systemClock: SystemClock,
-) : ActiveCallManager, RingingCallTracker {
-    /**
-     * The two [RingingCallTracker] entry points are the existing methods under the names a caller
-     * outside this module can reach. Deliberately not new behaviour: answering has always had to do
-     * exactly this, and the native path simply could not say so from another module.
-     */
-    override suspend fun onCallJoined(callData: CallData) = joinedCall(callData)
-
-    override suspend fun onCallEnded(callData: CallData) = hangUpCall(callData)
+) : ActiveCallManager {
+    override fun isCurrentInvitation(data: CallData): Boolean {
+        val invitation = data.answerTo ?: return true
+        val ringing = (activeCall.value?.callState as? CallState.Ringing)?.notificationData ?: return false
+        return ringing.eventId == invitation && ringing.sessionId == data.sessionId && ringing.roomId == data.roomId &&
+            ringing.audioOnly == data.isAudioCall && systemClock.epochMillis() < ringing.expirationTimestamp
+    }
 
     private var latestJoin = 0L
     private val tag = "ActiveCallManager"
@@ -130,7 +131,6 @@ class DefaultActiveCallManager(
 
     init {
         observeRingingCall()
-        observeCurrentCall()
     }
 
     override suspend fun registerIncomingCall(notificationData: CallNotificationData) {
@@ -262,6 +262,7 @@ class DefaultActiveCallManager(
             activeWakeLock.release()
         }
         timedOutCallJob?.cancel()
+        defaultCurrentCallService.onCallEnded(callData.attempt)
         activeCall.value = null
     }
 
@@ -277,6 +278,7 @@ class DefaultActiveCallManager(
         }
         timedOutCallJob?.cancel()
 
+        defaultCurrentCallService.onCallStarted(CurrentCall.RoomCall(callData.roomId), attempt)
         activeCall.value = ActiveCall(
             callData = callData,
             callState = CallState.InCall,
@@ -379,25 +381,6 @@ class DefaultActiveCallManager(
             .onEach { (ringing, state) ->
                 val (ongoing, joined) = state
                 if (!ongoing || joined) incomingCallTimedOut(displayMissedCallNotification = !ongoing, expected = ringing)
-            }
-            .launchIn(coroutineScope)
-    }
-
-    private fun observeCurrentCall() {
-        activeCall
-            .onEach { value ->
-                if (value == null) {
-                    defaultCurrentCallService.onCallEnded()
-                } else {
-                    when (value.callState) {
-                        is CallState.Ringing -> {
-                            // Nothing to do
-                        }
-                        is CallState.InCall -> {
-                            defaultCurrentCallService.onCallStarted(CurrentCall.RoomCall(value.callData.roomId))
-                        }
-                    }
-                }
             }
             .launchIn(coroutineScope)
     }

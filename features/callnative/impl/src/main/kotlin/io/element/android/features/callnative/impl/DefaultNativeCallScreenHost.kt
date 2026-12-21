@@ -52,7 +52,7 @@ class DefaultNativeCallScreenHost(
     override fun CallScreenContent(content: @Composable (style: ElementCallStyle?) -> Unit) {
         // The call is always dark, and the style's avatars are drawn with Compound's colours.
         ElementTheme(theme = Theme.Dark, applySystemBarsUpdate = false) {
-            content(rememberElementXCallStyle())
+            controllers.ObserveTiles { content(rememberElementXCallStyle()) }
         }
     }
 }

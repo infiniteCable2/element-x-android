@@ -14,6 +14,7 @@ import androidx.core.content.getSystemService
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.call.api.CallData
+import io.element.android.features.call.api.CurrentCall
 import io.element.android.features.call.impl.notifications.RingingCallNotificationCreator
 import io.element.android.features.call.impl.notifications.aCallNotificationData
 import io.element.android.libraries.matrix.api.core.EventId
@@ -536,6 +537,36 @@ class DefaultActiveCallManagerTest : RobolectricTest() {
 
         assertThat(manager.activeWakeLock?.isHeld).isFalse()
         verify(exactly = 0) { notificationManagerCompat.notify(notificationId, any()) }
+    }
+
+    @Test
+    fun answerIsBoundToOneLiveInvitation() = runTest {
+        setupShadowPowerManager()
+        val manager = createActiveCallManager()
+        val ring = aCallNotificationData()
+        val answer = CallData(ring.sessionId, ring.roomId, ring.audioOnly, ring.eventId)
+        assertThat(manager.isCurrentInvitation(answer)).isFalse()
+        manager.registerIncomingCall(ring)
+        assertThat(manager.isCurrentInvitation(answer)).isTrue()
+        assertThat(manager.isCurrentInvitation(answer.copy(answerTo = AN_EVENT_ID_2))).isFalse()
+        manager.incomingCallTimedOut(displayMissedCallNotification = false)
+        assertThat(manager.isCurrentInvitation(answer)).isFalse()
+    }
+
+    @Test
+    fun lateEndFromAnotherStackCannotClearRedial() {
+        val service = DefaultCurrentCallService()
+        val first = CallData(A_SESSION_ID, A_ROOM_ID, true)
+        val next = first.copy()
+        val call = CurrentCall.RoomCall(A_ROOM_ID)
+        service.onCallStarted(call, first.attempt)
+        service.onCallStarted(call, next.attempt)
+        assertThat(service.onCallEnded(first.attempt)).isFalse()
+        assertThat(service.onCallEnded(null)).isFalse()
+        assertThat(service.currentCall.value).isEqualTo(call)
+        assertThat(service.onCallEnded(next.attempt)).isTrue()
+        service.onCallStarted(call, first.attempt)
+        assertThat(service.currentCall.value).isEqualTo(CurrentCall.None)
     }
 
     private fun setupShadowPowerManager() {

@@ -7,6 +7,7 @@
 
 package io.element.android.features.call.test
 
+import io.element.android.features.call.api.CallAttempt
 import io.element.android.features.call.api.CurrentCall
 import io.element.android.features.call.api.CurrentCallTracker
 
@@ -14,11 +15,12 @@ class FakeCurrentCallTracker : CurrentCallTracker {
     /** Every transition in order, so a test can assert the call was reported before it was cleared. */
     val calls = mutableListOf<CurrentCall>()
 
-    override fun onCallStarted(call: CurrentCall) {
+    override fun onCallStarted(call: CurrentCall, owner: CallAttempt) {
         calls += call
     }
 
-    override fun onCallEnded() {
+    override fun onCallEnded(owner: CallAttempt?): Boolean {
         calls += CurrentCall.None
+        return true
     }
 }

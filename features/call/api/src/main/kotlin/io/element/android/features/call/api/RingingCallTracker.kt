@@ -17,6 +17,9 @@ package io.element.android.features.call.api
  * that anyone answering a call needs.
  */
 interface RingingCallTracker {
+    /** Reject an expired notification, including a previous ring in the same room. */
+    fun isCurrentInvitation(data: CallData): Boolean = data.answerTo == null
+
     /**
      * The user is now in the call: stop ringing, take down the incoming-call UI, and cancel the
      * timeout that would otherwise post a missed call.

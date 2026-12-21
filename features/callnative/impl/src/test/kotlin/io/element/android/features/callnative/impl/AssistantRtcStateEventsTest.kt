@@ -663,6 +663,24 @@ class AssistantRtcStateEventsTest {
         assertThat(rows()).isEmpty()
     }
 
+    @Test
+    fun ordinaryVideoAdvertisesOnlyAvatarForThePreparedMembership() {
+        val data = ElementCallData(RoomId(ROOM), MatrixRtcCallIntent.VIDEO, true, true)
+        var active = data
+        val video = AssistantRtcStateEvents(CALLER, activeCallData = { active })
+        video.videoCall = data
+        fun decorate(body: String) = video.outgoing(ROOM, MEMBER_TYPE, "_" + CALLER + "_" + CALLER_DEVICE + "_m.call", CALLER_DEVICE, body)
+        val join = Json.parseToJsonElement(decorate(JOIN)).jsonObject
+        assertThat(join["io.openclaw.avatar.viewport.v1"]).isEqualTo(JsonPrimitive(true))
+        val original = Json.parseToJsonElement(JOIN).jsonObject
+        assertThat(join[NAMESPACE]).isEqualTo(original[NAMESPACE])
+        val ordinary = JsonObject(original - NAMESPACE).toString()
+        assertThat(Json.parseToJsonElement(decorate(ordinary)).jsonObject.containsKey(NAMESPACE)).isFalse()
+        assertThat(decorate("{}")).isEqualTo("{}")
+        active = data.copy()
+        assertThat(decorate(JOIN)).isEqualTo(JOIN)
+    }
+
     private fun requestId() = Json.parseToJsonElement(outgoing()).jsonObject.getValue(NAMESPACE)
         .jsonObject.getValue("request_id").jsonPrimitive.content
 

@@ -12,8 +12,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import io.element.android.features.call.api.CallAvatarViewport
-import io.element.android.features.call.api.CallAvatarViewports
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.service.voice.VoiceInteractionService
@@ -24,14 +22,16 @@ import dev.zacsweers.metro.SingleIn
 import io.element.android.call.api.ElementCallConnection
 import io.element.android.call.api.ElementCallController
 import io.element.android.call.api.rtc.id.RoomId
+import io.element.android.features.call.api.CallAvatarViewport
+import io.element.android.features.call.api.CallAvatarViewports
 import io.element.android.features.call.api.CurrentCall
 import io.element.android.features.call.api.CurrentCallService
 import io.element.android.features.callnative.impl.AssistantOpeningAudioResult
 import io.element.android.features.callnative.impl.AssistantOpeningAudioSender
 import io.element.android.features.callnative.impl.AssistantVoiceAttempt
 import io.element.android.features.callnative.impl.ElementCallControllers
-import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.features.lockscreen.api.LockScreenLockState
+import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.MatrixClientProvider
@@ -60,8 +60,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration.Companion.seconds
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 /** The call belongs to the app, so hiding or recreating the system overlay leaves it running. */
 @SingleIn(AppScope::class)
@@ -137,7 +137,6 @@ class AssistantVoiceController(
                     try {
                         val options = voiceOptions.first().overlay
                         overlay.update(attemptId) { it.copy(panels = AssistantOverlayPanels.start(options)) }
-                        AssistantWakeWord.pauseCaptureForCall()
                         start(attemptId, prepared.expectedChat, prepared.fromWakeWord)
                     } finally {
                         AssistantCallNotification.hide(context)
@@ -316,8 +315,6 @@ class AssistantVoiceController(
         controller = call
         controllerAttempt = attemptId
         avatarSize?.let { viewport?.layout(it.first, it.second) }
-        controllers.setStartingFromAssistant(target.sessionId)
-        if (restricted) controllers.setLockscreenAssistantCall(target.sessionId)
         var nodeJob: Job? = null
         var readyToneJob: Job? = null
         var attemptActive = true
@@ -338,12 +335,10 @@ class AssistantVoiceController(
         try {
             if (activeAttempt.value != attemptId) return
             if (!restricted) AssistantCallNotification.show(context, attemptId)
-            call.startCall(callData)
-            // The native controller publishes the submitted CallData instance in its snapshots.
-            // Room IDs alone cannot identify a redial of the same chat.
-            if (withTimeoutOrNull(8.seconds) { call.state.first { it?.callData === callData } } == null) {
-                return update(attemptId, AssistantVoicePhase.Failed)
+            if (!controllers.start(target.sessionId, call, callData, locked = restricted)) {
+                return update(attemptId, AssistantVoicePhase.Busy)
             }
+            if (call.state.value?.callData !== callData) return update(attemptId, AssistantVoicePhase.Failed)
             call.setMaximized(false)
             if (!restricted) controllers.setStartingFromAssistant(null)
             if (restricted) {
@@ -491,12 +486,9 @@ class AssistantVoiceController(
                     }
                     withTimeoutOrNull(4.seconds) {
                         call.state.first { it?.callData !== callData }
-                        call.awaitAssistantAudioRelease()
                     }
                 }
             }
-            if (restricted) controllers.setLockscreenAssistantCall(null)
-            controllers.setStartingFromAssistant(null)
             controller = null
             controllerAttempt = null
         }

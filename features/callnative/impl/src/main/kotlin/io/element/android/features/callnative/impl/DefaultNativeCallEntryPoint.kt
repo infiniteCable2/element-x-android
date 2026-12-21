@@ -23,13 +23,7 @@ import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.MatrixClientProvider
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import timber.log.Timber
-import kotlin.time.Duration.Companion.seconds
-
-private val CALL_STATE_TIMEOUT = 5.seconds
 
 /**
  * Starts a call on the native MatrixRTC stack.
@@ -48,15 +42,16 @@ class DefaultNativeCallEntryPoint(
     override fun startCall(callData: CallData) {
         appCoroutineScope.launch {
             val controller = controllers.getOrBuild(callData.sessionId) ?: return@launch
-            controller.startCall(
-                ElementCallData(
-                    roomId = RoomId(callData.roomId.value),
-                    intent = if (callData.isAudioCall) MatrixRtcCallIntent.AUDIO else MatrixRtcCallIntent.VIDEO,
-                    // Temporary, to be removed from the library soon: the core already skips the ring when anyone else is in the call.
-                    isStartingCall = true,
-                    isDm = isDm(callData),
-                )
+            val room = matrixClientProvider.getOrRestore(callData.sessionId).getOrNull()
+                ?.getRoom(callData.roomId)?.use { it.roomInfoFlow.value }
+            val data = ElementCallData(
+                roomId = RoomId(callData.roomId.value),
+                intent = if (callData.isAudioCall) MatrixRtcCallIntent.AUDIO else MatrixRtcCallIntent.VIDEO,
+                isStartingCall = callData.answerTo == null && room?.hasRoomCall != true,
+                isDm = room?.isDm == true,
             )
+            if (!controllers.start(callData.sessionId, controller, data, regular = callData)) return@launch
+            if (controller.state.value?.callData !== data) return@launch
             // The call screen asks for the microphone itself, and is where the answer normally comes
             // from. This covers the case it cannot reach: a call answered from a notification while
             // the app is in the background has no call screen composed yet, and a call waiting on a
@@ -70,22 +65,10 @@ class DefaultNativeCallEntryPoint(
             // answering from the ringing screen or its notification has no overlay in front, so this is
             // what shows the call there, over the lock screen if need be. It is `singleTask`, so the
             // overlay opening it too brings back the same screen.
-            val hasCall = withTimeoutOrNull(CALL_STATE_TIMEOUT) { controller.state.first { it != null } } != null
-            if (hasCall) {
-                ElementCallActivity.start(context)
-            } else {
-                Timber.w("NativeCall: no call state after $CALL_STATE_TIMEOUT, not opening the call screen")
-            }
+            if (controller.state.value?.callData === data) ElementCallActivity.start(context)
         }
     }
 
     private fun hasMicrophonePermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-
-    // A room we cannot read is taken as a group: the lobby then shows, rather than a DM's ring going out unasked.
-    private suspend fun isDm(callData: CallData): Boolean =
-        matrixClientProvider.getOrRestore(callData.sessionId).getOrNull()
-            ?.getRoom(callData.roomId)
-            ?.use { it.roomInfoFlow.value.isDm }
-            ?: false
 }

@@ -8,6 +8,7 @@
 package io.element.android.features.callnative.impl
 
 import android.content.Context
+import androidx.compose.runtime.Composable
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
@@ -18,16 +19,22 @@ import io.element.android.call.api.ElementCallOptions
 import io.element.android.call.api.ElementCallRoomContext
 import io.element.android.call.api.ElementCallRoomContextProvider
 import io.element.android.call.api.audio.CallAudioDeviceController
+import io.element.android.call.api.rtc.MatrixRtcConnectionState
 import io.element.android.call.api.rtc.MatrixRtcLogLevel
 import io.element.android.call.api.rtc.MatrixRtcLoggingConfiguration
-import io.element.android.call.api.rtc.id.RoomId as CallRoomId
+import io.element.android.call.api.rtc.MatrixRtcTileKind
 import io.element.android.call.impl.ElementCallStack
 import io.element.android.call.impl.audio.DefaultCallAudioDeviceController
 import io.element.android.call.ui.ElementCallActivity
+import io.element.android.features.call.api.CallAudioHandoff
+import io.element.android.features.call.api.CallAvatarViewport
+import io.element.android.features.call.api.CallAvatarViewports
+import io.element.android.features.call.api.CallData
 import io.element.android.features.call.api.CurrentCallTracker
 import io.element.android.features.call.api.RingingCallTracker
 import io.element.android.features.callnative.api.MatrixRtcBackendFactory
 import io.element.android.features.callnative.impl.analytics.ElementXCallAnalytics
+import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
@@ -40,9 +47,17 @@ import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.push.api.notifications.ForegroundServiceType
 import io.element.android.libraries.push.api.notifications.NotificationIdProvider
 import io.element.android.services.appnavstate.api.AppForegroundStateService
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -54,9 +69,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.matrix.rtc.FfiToDeviceRecipient
 import org.matrix.rtc.MatrixBackend
 import timber.log.Timber
+import io.element.android.call.api.rtc.id.RoomId as CallRoomId
 
 /**
  * The native call controller of a session, built on demand.
@@ -70,6 +88,17 @@ interface ElementCallControllers {
      * session - logged out, or a session id that cannot be restored.
      */
     suspend fun getOrBuild(sessionId: SessionId): ElementCallController?
+
+    suspend fun start(
+        session: SessionId,
+        controller: ElementCallController,
+        data: ElementCallData,
+        regular: CallData? = null,
+        locked: Boolean = false,
+    ): Boolean
+
+    @Composable
+    fun ObserveTiles(content: @Composable () -> Unit) = content()
 
     /**
      * The session's controller once its stack exists, and null until then. Never builds one.
@@ -129,6 +158,10 @@ class DefaultElementCallControllers(
     private val appPreferencesStore: AppPreferencesStore,
     private val featureFlagService: FeatureFlagService,
     private val analytics: ElementXCallAnalytics,
+    private val handoff: CallAudioHandoff,
+    private val integration: NativeCallMedia,
+    private val viewports: CallAvatarViewports,
+    @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ElementCallControllers {
     // A flow rather than a plain map because what draws the call has to see the stack appear.
     private val stacks = MutableStateFlow<Map<SessionId, SessionCallStack>>(emptyMap())
@@ -137,6 +170,85 @@ class DefaultElementCallControllers(
     // One at a time across every session: two calls placed at once must not race into two stacks for
     // the same session, because only one of them would ever be closed.
     private val mutex = Mutex()
+
+    private val regularVideo = MutableStateFlow<NativeVideoViewport?>(null)
+    private val releasing = MutableStateFlow<CompletableDeferred<Unit>?>(null)
+
+    @Composable
+    override fun ObserveTiles(content: @Composable () -> Unit) {
+        integration.ObserveTiles({ id, w, h -> regularVideo.value?.layout(id, w, h) }, content)
+    }
+
+    override suspend fun start(
+        session: SessionId,
+        controller: ElementCallController,
+        data: ElementCallData,
+        regular: CallData?,
+        locked: Boolean,
+    ): Boolean {
+        val stack = stacks.value[session]?.takeIf { it.stack.controller === controller } ?: return false
+        if (withRunningCall() != null) return false
+        // State can be empty while AudioRecord and the previous route are still being released.
+        val previous = releasing.value
+        if (previous != null && withTimeoutOrNull(4_000) { previous.await() } == null) return false
+        val lease = handoff.acquire() ?: return false
+        val released = CompletableDeferred<Unit>()
+        var transferred = false
+        var video: NativeVideoViewport? = null
+
+        fun release() {
+            regularVideo.compareAndSet(video, null)
+            stack.stateEvents.videoCall = null
+            if (locked) setLockscreenAssistantCall(null)
+            if (regular == null) setStartingFromAssistant(null)
+            try {
+                video?.close()
+            } finally {
+                lease.close()
+                releasing.compareAndSet(released, null)
+                released.complete(Unit)
+            }
+        }
+
+        try {
+            if (regular != null && data.isDm && !regular.isAudioCall && integration.reportsTiles) {
+                val viewport = viewports.open(appScope, session, regular.roomId, dot = false)
+                if (viewport != null) {
+                    video = NativeVideoViewport(controller, viewport)
+                    stack.stateEvents.videoCall = data
+                    regularVideo.value = video
+                }
+            }
+            if (stacks.value[session] !== stack || withRunningCall() != null) return false
+            if (regular != null && !ringingCallTracker.isCurrentInvitation(regular)) return false
+            if (regular == null) setStartingFromAssistant(session)
+            if (locked) setLockscreenAssistantCall(session)
+            currentCoroutineContext().ensureActive()
+            // Once admitted, the controller owns the recorder even if the initiating UI disappears.
+            withContext(NonCancellable) {
+                if (integration.start(controller, data)) {
+                    transferred = true
+                    releasing.value = released
+                    appScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        val monitor = video?.let { launch { it.follow() } }
+                        try {
+                            combine(controller.state, stacks) { state, current -> state == null || current[session] !== stack }.first { it }
+                        } finally {
+                            monitor?.cancel()
+                            try {
+                                withContext(NonCancellable) { integration.awaitRelease(controller) }
+                            } finally {
+                                release()
+                            }
+                        }
+                    }
+                }
+            }
+            return transferred
+        } finally {
+            if (!transferred) release()
+        }
+    }
 
     override suspend fun getOrBuild(sessionId: SessionId): ElementCallController? = mutex.withLock {
         stacks.value[sessionId]?.let { return@withLock it.stack.controller }
@@ -288,4 +400,48 @@ class DefaultElementCallControllers(
     }
 
     private data class SessionCallStack(val stack: ElementCallStack, val stateEvents: AssistantRtcStateEvents, val backend: MatrixBackend)
+}
+
+/** The app selects the appropriate SDK at build time. */
+interface NativeCallMedia {
+    val reportsTiles: Boolean
+    suspend fun start(controller: ElementCallController, data: ElementCallData): Boolean
+    suspend fun awaitRelease(controller: ElementCallController)
+
+    @Composable
+    fun ObserveTiles(onLayout: (String, Int, Int) -> Unit, content: @Composable () -> Unit)
+}
+
+internal class NativeVideoViewport(
+    private val controller: ElementCallController,
+    private val viewport: CallAvatarViewport,
+) : AutoCloseable {
+    private val slots = MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
+
+    fun layout(id: String, width: Int, height: Int) {
+        slots.update { if (width > 0 && height > 0) it + (id to (width to height)) else it - id }
+    }
+
+    suspend fun follow() {
+        var visible = false
+        combine(controller.state, slots) { state, sizes ->
+            state?.takeIf { it.isCameraEnabled && it.isCameraPermissionGranted }?.roster?.ranked?.firstOrNull {
+                it.id.kind == MatrixRtcTileKind.PERSON && it.id != state.ownTile?.id &&
+                    it.connection == MatrixRtcConnectionState.CONNECTED && it.deviceId != null && it.unableToDecrypt == null &&
+                    it.userId.value + ":" + it.deviceId + ":0" == viewport.tileId
+            }?.let { sizes[it.id.memberId] }
+        }.distinctUntilChanged().collectLatest { bounds ->
+            if (bounds != null) {
+                visible = true
+                viewport.layout(bounds.first, bounds.second)
+            } else if (visible) {
+                // A re-layout or a PiP transition can briefly unmount both slots.
+                delay(300)
+                viewport.hide()
+                visible = false
+            }
+        }
+    }
+
+    override fun close() = viewport.close()
 }

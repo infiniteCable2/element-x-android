@@ -62,6 +62,9 @@ internal class AssistantRtcStateEvents(
     override val toDeviceEventTypes = setOf(CAPTION_TYPE, PREVIEW_TYPE, TALK_TYPE, ASSISTANT_MEDIA_EVENT_TYPE)
     private var current: Attempt? = null
 
+    @Volatile
+    internal var videoCall: ElementCallData? = null
+
     @Synchronized
     fun begin(
         roomId: String,
@@ -85,6 +88,14 @@ internal class AssistantRtcStateEvents(
 
     @Synchronized
     override fun outgoing(roomId: String, eventType: String, stateKey: String, deviceId: String, contentJson: String): String {
+        val video = videoCall
+        if (video != null && video.roomId.value == roomId && activeCallData() === video &&
+            eventType.isCallMemberType() && isDefaultStateKey(stateKey, userId, deviceId)
+        ) {
+            val content = parseObject(contentJson) ?: return contentJson
+            if (!content.isDefaultCall() || content.string("device_id") != deviceId) return contentJson
+            return JsonObject(content + ("io.openclaw.avatar.viewport.v1" to JsonPrimitive(true))).toString()
+        }
         val attempt = current?.takeIf { it.roomId == roomId } ?: return contentJson
         if (!eventType.isCallMemberType() || !isDefaultStateKey(stateKey, userId, deviceId)) return contentJson
         if (attempt.callData != null && activeCallData() !== attempt.callData) return contentJson

@@ -10,6 +10,7 @@ package io.element.android.features.call.api
 
 import android.os.Parcelable
 import io.element.android.libraries.architecture.NodeInputs
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.parcelize.IgnoredOnParcel
@@ -21,11 +22,15 @@ import java.util.concurrent.atomic.AtomicLong
 data class CallData(
     val sessionId: SessionId,
     val roomId: RoomId,
-    val isAudioCall: Boolean
+    val isAudioCall: Boolean,
+    val answerTo: EventId? = null,
 ) : NodeInputs, Parcelable {
     // Every presentation gets a fresh owner, including a redial with identical navigation arguments.
     @IgnoredOnParcel
     val attempt = CallAttempt()
+
+    // Keep the notification event reference out of diagnostics.
+    override fun toString(): String = "CallData(sessionId=$sessionId, roomId=$roomId, isAudioCall=$isAudioCall)"
 }
 
 class CallAttempt internal constructor() {

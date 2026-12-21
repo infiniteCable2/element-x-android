@@ -12,6 +12,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.element.android.features.call.api.CallAttempt
 import io.element.android.features.call.api.CurrentCall
 import io.element.android.features.call.api.CurrentCallService
 import io.element.android.features.call.api.CurrentCallTracker
@@ -23,11 +24,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class DefaultCurrentCallService : CurrentCallService, CurrentCallTracker {
     override val currentCall = MutableStateFlow<CurrentCall>(CurrentCall.None)
 
-    override fun onCallStarted(call: CurrentCall) {
+    private var active: CallAttempt? = null
+    private var latestGeneration = 0L
+
+    @Synchronized
+    override fun onCallStarted(call: CurrentCall, owner: CallAttempt) {
+        if (owner.isEnded || owner.generation <= latestGeneration) return
+        latestGeneration = owner.generation
+        active = owner
         currentCall.value = call
     }
 
-    override fun onCallEnded() {
+    @Synchronized
+    override fun onCallEnded(owner: CallAttempt?): Boolean {
+        if (active !== owner) return false
+        active = null
         currentCall.value = CurrentCall.None
+        return true
     }
 }

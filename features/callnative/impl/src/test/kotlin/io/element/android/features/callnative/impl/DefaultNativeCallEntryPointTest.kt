@@ -18,6 +18,7 @@ import io.element.android.call.test.FakeElementCallController
 import io.element.android.call.ui.ElementCallActivity
 import io.element.android.features.call.api.CallData
 import io.element.android.libraries.matrix.api.room.RoomInfo
+import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
@@ -50,6 +51,12 @@ class DefaultNativeCallEntryPointTest : RobolectricTest() {
         // The call screen normally answers this, but it is not composed when a call is answered from
         // a notification with the app in the background - and a call waiting on a permission nobody
         // is there to grant sits unanswered and refuses every later attempt.
+        assertThat(controller.microphonePermissionAnswers).isEmpty()
+        controller.state.value = ElementCallSnapshot(
+            callData = controller.startedCalls.single(),
+            connection = ElementCallConnection.RequestingPermission,
+        )
+        runCurrent()
         assertThat(controller.microphonePermissionAnswers).containsExactly(true)
     }
 
@@ -151,6 +158,7 @@ class DefaultNativeCallEntryPointTest : RobolectricTest() {
         runCurrent()
 
         assertThat(controller.startedCalls.single().isDm).isTrue()
+        assertThat(controller.startedCalls.single().isStartingCall).isTrue()
     }
 
     @Test
@@ -163,6 +171,38 @@ class DefaultNativeCallEntryPointTest : RobolectricTest() {
         runCurrent()
 
         assertThat(controller.startedCalls.single().isDm).isFalse()
+    }
+
+    @Test
+    fun answeringNeverStartsAnotherRing() = runTest {
+        val controller = FakeElementCallController()
+        val entry = createEntryPoint(controller, roomInfo = aRoomInfo(isDm = true))
+        entry.startCall(A_CALL_DATA.copy(answerTo = AN_EVENT_ID))
+        runCurrent()
+        assertThat(controller.startedCalls.single().isStartingCall).isFalse()
+    }
+
+    @Test
+    fun existingDirectCallIsJoinedWithoutRinging() = runTest {
+        val controller = FakeElementCallController()
+        createEntryPoint(controller, roomInfo = aRoomInfo(isDm = true, hasRoomCall = true)).startCall(A_CALL_DATA)
+        runCurrent()
+        assertThat(controller.startedCalls.single().isStartingCall).isFalse()
+    }
+
+    @Test
+    fun identicalRoomAndIntentDoNotAuthorizeAnotherAttempt() = runTest {
+        grantMicrophonePermission()
+        val controller = FakeElementCallController()
+        createEntryPoint(controller).startCall(A_CALL_DATA)
+        runCurrent()
+        controller.state.value = ElementCallSnapshot(
+            callData = controller.startedCalls.single().copy(),
+            connection = ElementCallConnection.RequestingPermission,
+        )
+        advanceTimeBy(10.seconds)
+        assertThat(controller.microphonePermissionAnswers).isEmpty()
+        assertThat(shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity).isNull()
     }
 
     private fun grantMicrophonePermission() {

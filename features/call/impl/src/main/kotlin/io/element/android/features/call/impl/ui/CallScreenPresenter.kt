@@ -9,8 +9,6 @@
 package io.element.android.features.call.impl.ui
 
 import android.net.Uri
-import io.element.android.features.call.api.CallAvatarViewport
-import io.element.android.features.call.api.CallAvatarViewports
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +23,9 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.MobileScreen
+import io.element.android.features.call.api.CallAudioHandoff
+import io.element.android.features.call.api.CallAvatarViewport
+import io.element.android.features.call.api.CallAvatarViewports
 import io.element.android.features.call.api.CallData
 import io.element.android.features.call.impl.data.WidgetMessage
 import io.element.android.features.call.impl.utils.ActiveCallManager
@@ -69,6 +70,7 @@ class CallScreenPresenter(
     private val appCoroutineScope: CoroutineScope,
     private val widgetMessageSerializer: WidgetMessageSerializer,
     private val avatarViewports: CallAvatarViewports,
+    private val audioHandoff: CallAudioHandoff,
 ) : Presenter<CallScreenState> {
     @AssistedFactory
     interface Factory {
@@ -79,7 +81,8 @@ class CallScreenPresenter(
 
     @Composable
     override fun present(): CallScreenState {
-        val owner = remember { callData.copy() }
+        val owner = remember { callData.copy(answerTo = null) }
+        val lease = remember { mutableStateOf<AutoCloseable?>(null) }
         val coroutineScope = rememberCoroutineScope()
         val urlState = remember { mutableStateOf<AsyncData<String>>(AsyncData.Uninitialized) }
         val callWidgetDriver = remember { mutableStateOf<MatrixWidgetDriver?>(null) }
@@ -91,8 +94,9 @@ class CallScreenPresenter(
         fun finish(dismiss: Boolean) {
             if (!owner.attempt.end()) return
             val driver = callWidgetDriver.value
+            lease.value?.close()
             viewport.value?.close()
-            appCoroutineScope.launch { activeCallManager.hangUpCall(owner) }
+            if (lease.value != null) appCoroutineScope.launch { activeCallManager.hangUpCall(owner) }
             appCoroutineScope.launch(dispatchers.io) { driver?.close() }
             if (dismiss) navigator.close()
         }
@@ -102,7 +106,13 @@ class CallScreenPresenter(
 
         DisposableEffect(Unit) {
             coroutineScope.launch {
-                // Sets the call as joined
+                val audio = audioHandoff.acquire()
+                if (audio == null || owner.attempt.isEnded || !activeCallManager.isCurrentInvitation(callData)) {
+                    audio?.close()
+                    navigator.close()
+                    return@launch
+                }
+                lease.value = audio
                 activeCallManager.joinedCall(owner)
                 fetchRoomCallUrl(
                     callData = owner,
