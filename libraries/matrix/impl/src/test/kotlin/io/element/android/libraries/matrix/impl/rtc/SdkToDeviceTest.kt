@@ -8,13 +8,79 @@
 package io.element.android.libraries.matrix.impl.rtc
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.callnative.api.MatrixRtcApplicationEvents
+import io.element.android.tests.testutils.testCoroutineDispatchers
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.matrix.rtc.FfiToDeviceMessageIn
 import org.matrix.rtc.FfiToDeviceRecipient
+import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ShieldState
+import org.matrix.rustcomponents.sdk.TaskHandle
 import org.matrix.rustcomponents.sdk.ToDeviceMessage
+import org.matrix.rustcomponents.sdk.ToDeviceMessageListener
 import uniffi.matrix_sdk_ui.TimelineEventShieldStateCode
 
 class SdkToDeviceTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun assistantReceivesStatusBeforeAndAfterMediaSubscriptionAndStopsAtLogout() = runTest {
+        val talk = "io.openclaw.conversation.talk"
+        val client = mockk<Client>()
+        every { client.userId() } returns ALICE
+        every { client.deviceId() } returns "PHONE"
+        val listeners = mutableMapOf<String, ToDeviceMessageListener>()
+        val handles = mutableMapOf<String, TaskHandle>()
+        coEvery { client.subscribeToCustomToDeviceMessages(any(), any()) } answers {
+            val type = firstArg<List<String>>().single()
+            listeners[type] = secondArg()
+            mockk<TaskHandle>(relaxed = true).also { handles[type] = it }
+        }
+        val events = mockk<MatrixRtcApplicationEvents>()
+        every { events.toDeviceEventTypes } returns setOf(talk)
+        val delivered = mutableListOf<String>()
+        every { events.receivedToDevice(any(), true) } answers {
+            val content = firstArg<FfiToDeviceMessageIn>().contentJson
+            check(content != "bad")
+            delivered.add(content)
+            Unit
+        }
+        val session = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+        val backend = SdkMatrixBackend(client, session, testCoroutineDispatchers(), events)
+        runCurrent()
+        val message = ToDeviceMessage(
+            eventType = talk,
+            senderId = ALICE,
+            content = "early",
+            encryptionInfo = anEncryptionInfo(ALICE, ShieldState.None),
+        )
+        val listener = listeners.getValue(talk)
+        listener.onMessage(message)
+        runCurrent()
+        assertThat(delivered).containsExactly("early")
+        val media = backend.subscribeToDevice(listOf(A_KEY_TYPE), mockk(relaxed = true))
+        runCurrent()
+        media.cancel()
+        runCurrent()
+        coVerify(exactly = 1) { handles.getValue(A_KEY_TYPE).cancel() }
+        listener.onMessage(message.copy(content = "bad"))
+        listener.onMessage(message.copy(content = "after"))
+        runCurrent()
+        assertThat(delivered).containsExactly("early", "after").inOrder()
+        session.cancel()
+        runCurrent()
+        coVerify(exactly = 1) { handles.getValue(talk).cancel() }
+    }
+
     @Test
     fun `sender confirmation does not imply a fully verified device`() {
         val origin = ToDeviceMessage(

@@ -29,6 +29,7 @@ import io.element.android.features.call.api.CurrentCallService
 import io.element.android.features.callnative.impl.AssistantOpeningAudioResult
 import io.element.android.features.callnative.impl.AssistantOpeningAudioSender
 import io.element.android.features.callnative.impl.AssistantVoiceAttempt
+import io.element.android.features.callnative.impl.AssistantVoicePresentation
 import io.element.android.features.callnative.impl.ElementCallControllers
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.LockScreenService
@@ -39,14 +40,18 @@ import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.sessionstorage.api.SessionStore
+import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
@@ -55,13 +60,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
+import timber.log.Timber
 
 /** The call belongs to the app, so hiding or recreating the system overlay leaves it running. */
 @SingleIn(AppScope::class)
@@ -289,7 +295,7 @@ class AssistantVoiceController(
         val roomId = RoomId(target.roomId.value)
         // Keep the established muted-until-verified admission for lock-screen calls.
         val audio = createAssistantCallAudio(roomId, allowOpeningCapture = !restricted)
-        val callData = audio.callData
+        val callData = audio.callData.withHostReadyTone()
         val viewport = if (restricted) null else avatarViewports.open(CoroutineScope(kotlin.coroutines.coroutineContext), target.sessionId, target.roomId, dot = true)
         val attempt = controllers.beginAssistantVoice(
             sessionId = target.sessionId,
@@ -423,9 +429,10 @@ class AssistantVoiceController(
                 combine(
                     call.state,
                     attempt.presentation,
+                    attempt.presentation.delayedTalkSession(),
                     audio.openingMicrophoneReady ?: flowOf(false),
                     openingResult,
-                ) { snapshot, presentation, localMicrophoneReady, result ->
+                ) { snapshot, presentation, delayedSession, localMicrophoneReady, result ->
                     val voice = when {
                         snapshot == null -> AssistantVoiceState(AssistantVoicePhase.Ended)
                         snapshot.callData !== callData -> null
@@ -437,6 +444,8 @@ class AssistantVoiceController(
                         else -> snapshot.toVoiceState(presentation.readyPeers, presentation.talkStates, presentation.audioOutputs)
                     }
                     voice?.copy(
+                        talkDelayed = voice.waitingForTalk && delayedSession != null &&
+                            presentation.waitingTalkSession() == delayedSession,
                         localOpeningMicrophoneReady = localMicrophoneReady && result == null && !voice.muted && voice.phase.isOngoing,
                         openingAudioPending = result == null,
                     ) to result
@@ -534,3 +543,18 @@ internal fun AssistantChat.allowsAssistantConversation(selection: AssistantChat?
 
 private val readyPhases = setOf(AssistantVoicePhase.Connected, AssistantVoicePhase.Muted)
 private val terminalPhases = setOf(AssistantVoicePhase.Ended, AssistantVoicePhase.NoSpeech, AssistantVoicePhase.Failed)
+
+private fun AssistantVoicePresentation.waitingTalkSession(): String? =
+    talkStates.values.singleOrNull()?.takeIf { it.activity == null }?.sessionId
+
+/** An audio link and a confirmed speech status are distinct. Never synthesize readiness. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun Flow<AssistantVoicePresentation>.delayedTalkSession(): Flow<String?> =
+    map { it.waitingTalkSession() }.distinctUntilChanged().transformLatest { waiting ->
+        emit(null)
+        if (waiting != null) {
+            delay(5_000)
+            Timber.tag("AssistantTalk").w("No activity snapshot five seconds after the Talk offer")
+            emit(waiting)
+        }
+    }

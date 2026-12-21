@@ -18,6 +18,7 @@
     <string name="screen_assistant_chat_not_configured">In Element, open the details of a chat and choose it as your assistant chat.</string>
     <string name="screen_assistant_chat_locked">Unlock Element in the app before opening a chat from the assistant.</string>
     <string name="screen_assistant_chat_unavailable">The selected chat is unavailable. Open Element and check the selected account and chat.</string>
+    <string name="screen_assistant_status_delayed">Status unavailable</string>
     <string name="screen_assistant_speech_starting">Starting voice…</string>
     <string name="screen_assistant_parallel_speech">Speaking while processing</string>
     <string name="screen_assistant_voice_connecting">Connecting…</string>

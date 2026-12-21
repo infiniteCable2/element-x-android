@@ -7,6 +7,7 @@ package io.element.android.features.callnative.impl
 
 import io.element.android.call.api.ElementCallData
 import io.element.android.features.callnative.api.MatrixRtcApplicationEvents
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.matrix.rtc.FfiEventIn
 import org.matrix.rtc.FfiToDeviceMessageIn
-import java.util.UUID
+import timber.log.Timber
 
 /** Matches the same peer identity as the active native call roster. */
 data class AssistantVoicePeer(val userId: String, val deviceId: String, val memberId: String)
@@ -202,9 +203,12 @@ internal class AssistantRtcStateEvents(
     @Synchronized
     override fun receivedToDevice(event: FfiToDeviceMessageIn, senderVerified: Boolean) {
         val attempt = current?.takeIf { it.caller != null && it.peerId == event.sender } ?: return
-        if (event.eventType !in toDeviceEventTypes || !event.encryption.encrypted || event.encryption.senderConfirmed != true) return
+        if (event.eventType !in toDeviceEventTypes) return
+        if (event.eventType == TALK_TYPE) attempt.talkReceived++
+        if (!event.encryption.encrypted || event.encryption.senderConfirmed != true) return
         val deviceId = event.encryption.senderDeviceId ?: return
         if (attempt.peerDeviceId != null && deviceId != attempt.peerDeviceId) return
+        if (event.eventType == TALK_TYPE) attempt.talkFromPeer++
         if (event.contentJson.length > MAX_CAPTION_JSON) return
         val payload = parseObject(event.contentJson) ?: return
         if (payload["version"] != JsonPrimitive(VERSION) ||
@@ -217,7 +221,9 @@ internal class AssistantRtcStateEvents(
             return
         }
         if (event.eventType == TALK_TYPE) {
+            attempt.talkEnvelopes++
             val talk = (payload["event"] as? JsonObject)?.parseTalkEvent() ?: return
+            if (talk.activity != null) attempt.validActivities++
             attempt.talk.receive(deviceId, talk)
             attempt.publishPresentation()
             return
@@ -246,7 +252,13 @@ internal class AssistantRtcStateEvents(
 
     @Synchronized
     private fun end(attempt: Attempt) {
-        if (current === attempt) current = null
+        if (current !== attempt) return
+        current = null
+        Timber.tag("AssistantTalk").i(
+            "Talk totals: offer=%s received=%d peer=%d envelope=%d activity=%d presented=%s",
+            attempt.offered, attempt.talkReceived, attempt.talkFromPeer, attempt.talkEnvelopes,
+            attempt.validActivities, attempt.presented,
+        )
         attempt.mutableReadyPeers.value = emptySet()
         attempt.updateCaptionSessions(emptyMap(), resetCaptions = true)
         attempt.talk.clear()
@@ -284,6 +296,13 @@ internal class AssistantRtcStateEvents(
         var caller: AssistantVoicePeer? = null
         val mutableReadyPeers = MutableStateFlow<Set<AssistantVoicePeer>>(emptySet())
         override val readyPeers = mutableReadyPeers.asStateFlow()
+        // Aggregate only. Never log participants, session keys, utterances, or payloads.
+        var offered = false
+        var talkReceived = 0
+        var talkFromPeer = 0
+        var talkEnvelopes = 0
+        var validActivities = 0
+        var presented = false
         val talk = AssistantTalkEvents()
         override val talkStates = talk.states
         private val mutablePresentation = MutableStateFlow(AssistantVoicePresentation())
@@ -333,6 +352,11 @@ internal class AssistantRtcStateEvents(
         }
 
         fun publishPresentation() {
+            if (talkStates.value.isNotEmpty()) offered = true
+            if (!presented && talkStates.value.values.any { it.activity != null }) {
+                presented = true
+                Timber.tag("AssistantTalk").i("First activity bound to the current session")
+            }
             mutablePresentation.value = AssistantVoicePresentation(readyPeers.value, talkStates.value, audioOutputs.toMap())
         }
 

@@ -59,6 +59,21 @@ class SdkMatrixBackend(
     /** The core retries a failed send itself, within its own budget, so the SDK must not retry underneath it. */
     private val noRetry = RequestConfigOverride(retryLimit = 0uL, timeout = null)
 
+    init {
+        // The assistant status channel is independent of the RTC core's media-key subscription.
+        // Register it once per session, including calls where the core hasn't asked for keys yet.
+        val types = applicationEvents.toDeviceEventTypes
+        if (types.isNotEmpty()) {
+            sessionScope.deliver("assistant events", client.toDeviceMessages(types.toList(), dispatchers)) { message ->
+                if (message.event.eventType in types) {
+                    runCatchingExceptions {
+                        applicationEvents.receivedToDevice(message.event, message.senderVerified)
+                    }.onFailure { Timber.w("MatrixRTC: rejected an application event") }
+                }
+            }
+        }
+    }
+
     override fun ownUserId(): String = userId
 
     override fun ownDeviceId(): String = deviceId
@@ -141,10 +156,8 @@ class SdkMatrixBackend(
     }
 
     override fun subscribeToDevice(eventTypes: List<String>, sink: ToDeviceSink): BackendSubscription {
-        val subscribed = (eventTypes + applicationEvents.toDeviceEventTypes).distinct()
-        return JobSubscription(sessionScope.deliver("to-device events", client.toDeviceMessages(subscribed, dispatchers)) { (event, senderVerified) ->
-            if (event.eventType in applicationEvents.toDeviceEventTypes) applicationEvents.receivedToDevice(event, senderVerified)
-            if (event.eventType in eventTypes) sink.onToDeviceMessage(event)
+        return JobSubscription(sessionScope.deliver("to-device events", client.toDeviceMessages(eventTypes, dispatchers)) { (event, _) ->
+            sink.onToDeviceMessage(event)
         })
     }
 

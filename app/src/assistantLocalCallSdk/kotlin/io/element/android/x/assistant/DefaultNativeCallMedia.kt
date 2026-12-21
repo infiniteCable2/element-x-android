@@ -32,3 +32,5 @@ class DefaultNativeCallMedia : NativeCallMedia {
         CompositionLocalProvider(LocalRemoteTileObserver provides observer, content = content)
     }
 }
+
+internal fun ElementCallData.withHostReadyTone(): ElementCallData = copy(playJoinSound = false)

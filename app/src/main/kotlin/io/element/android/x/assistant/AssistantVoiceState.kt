@@ -49,6 +49,7 @@ internal data class AssistantVoiceState(
     val repeatOpeningSpeech: Boolean = false,
     val videoMemberId: String? = null,
     val waitingForTalk: Boolean = false,
+    val talkDelayed: Boolean = false,
 ) {
     val isReadyForSpeech: Boolean
         get() = !openingAudioPending && phase == AssistantVoicePhase.Connected &&

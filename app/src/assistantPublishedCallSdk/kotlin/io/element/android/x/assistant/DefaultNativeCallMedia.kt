@@ -29,3 +29,5 @@ class DefaultNativeCallMedia : NativeCallMedia {
     @Composable
     override fun ObserveTiles(onLayout: (String, Int, Int) -> Unit, content: @Composable () -> Unit) = content()
 }
+
+internal fun ElementCallData.withHostReadyTone(): ElementCallData = this

@@ -25,6 +25,7 @@ internal enum class AssistantTalkStatus(
     @StringRes val compactLabel: Int = label,
 ) {
     StartingSpeech(R.string.screen_assistant_speech_starting, AssistantVoiceSignal.Connecting),
+    StatusDelayed(R.string.screen_assistant_status_delayed, AssistantVoiceSignal.Neutral),
     PreparingInput(R.string.screen_assistant_voice_connecting, AssistantVoiceSignal.Connecting),
     Ready(R.string.screen_assistant_voice_ready, AssistantVoiceSignal.Ready),
     RepeatSpeech(R.string.screen_assistant_repeat_speech, AssistantVoiceSignal.Ready, R.string.screen_assistant_repeat_speech_compact),
@@ -50,7 +51,9 @@ internal fun AssistantVoiceState.talkStatus(): AssistantTalkStatus? {
         return if (localOpeningMicrophoneReady) AssistantTalkStatus.Ready else AssistantTalkStatus.PreparingInput
     }
     if (phase != AssistantVoicePhase.Connected && phase != AssistantVoicePhase.Muted) return null
-    if (waitingForTalk && !muted && phase == AssistantVoicePhase.Connected) return AssistantTalkStatus.StartingSpeech
+    if (waitingForTalk && !muted && phase == AssistantVoicePhase.Connected) {
+        return if (talkDelayed) AssistantTalkStatus.StatusDelayed else AssistantTalkStatus.StartingSpeech
+    }
     val talk = activity?.takeIf { it.connection == TalkActivity.Connection.READY } ?: return null
     val micMuted = muted || phase == AssistantVoicePhase.Muted
 

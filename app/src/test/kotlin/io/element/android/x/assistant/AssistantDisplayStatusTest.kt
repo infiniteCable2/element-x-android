@@ -7,7 +7,17 @@ package io.element.android.x.assistant
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.callnative.impl.AssistantOpeningAudioResult
+import io.element.android.features.callnative.impl.AssistantVoicePeer
+import io.element.android.features.callnative.impl.AssistantVoicePresentation
 import io.element.android.features.callnative.impl.TalkActivity
+import io.element.android.features.callnative.impl.TalkSessionState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class AssistantDisplayStatusTest {
@@ -18,6 +28,33 @@ class AssistantDisplayStatusTest {
         output = TalkActivity.Output(0, TalkActivity.OutputState.IDLE, null),
     )
     private val connected = AssistantVoiceState(AssistantVoicePhase.Connected)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun delayedStatusNeverTriggersReadyToneAndRecoversOnActualActivity() = runTest {
+        val peer = AssistantVoicePeer("caller", "device", "member")
+        fun offered(id: String, activity: TalkActivity? = null) =
+            AssistantVoicePresentation(talkStates = mapOf(peer to TalkSessionState(id, 1, activity)))
+        val flow = MutableStateFlow(offered("a"))
+        val seen = mutableListOf<String?>()
+        backgroundScope.launch { flow.delayedTalkSession().toList(seen) }
+        advanceTimeBy(4_000)
+        flow.value = offered("b")
+        advanceTimeBy(4_999)
+        assertThat(seen.filterNotNull()).isEmpty()
+        advanceTimeBy(1)
+        runCurrent()
+        assertThat(seen.last()).isEqualTo("b")
+        val missing = connected.copy(waitingForTalk = true, talkDelayed = true)
+        assertThat(missing.talkStatus()).isEqualTo(AssistantTalkStatus.StatusDelayed)
+        assertThat(AssistantSpeechPrompt.None.next(missing, null)).isEqualTo(AssistantSpeechPrompt.None)
+        flow.value = offered("b", ready)
+        runCurrent()
+        assertThat(seen.last()).isNull()
+        val live = connected.copy(activity = ready)
+        assertThat(AssistantSpeechPrompt.None.next(live, null)).isEqualTo(AssistantSpeechPrompt.Live)
+        assertThat(live.copy(activity = ready.copy(work = TalkActivity.Work(0, 0, 1))).showActivity).isTrue()
+    }
 
     @Test
     fun `the tone waits for usable listening and the indicator follows processing and audio independently`() {
