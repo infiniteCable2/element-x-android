@@ -79,6 +79,7 @@ class CallScreenPresenter(
 
     @Composable
     override fun present(): CallScreenState {
+        val owner = remember { callData.copy() }
         val coroutineScope = rememberCoroutineScope()
         val urlState = remember { mutableStateOf<AsyncData<String>>(AsyncData.Uninitialized) }
         val callWidgetDriver = remember { mutableStateOf<MatrixWidgetDriver?>(null) }
@@ -87,15 +88,24 @@ class CallScreenPresenter(
         var isWidgetLoaded by rememberSaveable { mutableStateOf(false) }
         var ignoreWebViewError by rememberSaveable { mutableStateOf(false) }
         var webViewError by remember { mutableStateOf<String?>(null) }
+        fun finish(dismiss: Boolean) {
+            if (!owner.attempt.end()) return
+            val driver = callWidgetDriver.value
+            viewport.value?.close()
+            appCoroutineScope.launch { activeCallManager.hangUpCall(owner) }
+            appCoroutineScope.launch(dispatchers.io) { driver?.close() }
+            if (dismiss) navigator.close()
+        }
+
         val languageTag = languageTagProvider.provideLanguageTag()
         val theme = "dark"
 
         DisposableEffect(Unit) {
             coroutineScope.launch {
                 // Sets the call as joined
-                activeCallManager.joinedCall(callData)
+                activeCallManager.joinedCall(owner)
                 fetchRoomCallUrl(
-                    callData = callData,
+                    callData = owner,
                     urlState = urlState,
                     scope = coroutineScope,
                     viewport = viewport,
@@ -104,10 +114,7 @@ class CallScreenPresenter(
                     theme = theme,
                 )
             }
-            onDispose {
-                viewport.value?.close()
-                appCoroutineScope.launch { activeCallManager.hangUpCall(callData) }
-            }
+            onDispose { finish(dismiss = false) }
         }
         screenTracker.TrackScreen(screen = MobileScreen.ScreenName.RoomCall)
         HandleMatrixClientSyncState()
@@ -130,24 +137,29 @@ class CallScreenPresenter(
                 val current = viewport.value ?: return@LaunchedEffect
                 interceptor.avatarLayouts.collect { (width, height) -> current.layout(width, height) }
             }
-            LaunchedEffect(Unit) {
-                interceptor.interceptedMessages
-                    .onEach {
-                        // We are receiving messages from the WebView, consider that the application is loaded
-                        ignoreWebViewError = true
-                        // Relay message to Widget Driver
-                        callWidgetDriver.value?.send(it)
-
-                        val parsedMessage = parseMessage(it)
-                        if (parsedMessage?.direction == WidgetMessage.Direction.FromWidget) {
-                            if (parsedMessage.action == WidgetMessage.Action.Close) {
-                                close(callWidgetDriver.value, navigator)
-                            } else if (parsedMessage.action == WidgetMessage.Action.ContentLoaded) {
-                                isWidgetLoaded = true
-                            }
-                        }
+            val driver = callWidgetDriver.value
+            LaunchedEffect(interceptor, driver) {
+                if (driver == null) return@LaunchedEffect
+                fun acceptClose(message: WidgetMessage?): Boolean {
+                    if (message?.action != WidgetMessage.Action.Close || message.direction != WidgetMessage.Direction.FromWidget) return false
+                    if (message.widgetId == driver.id && messageInterceptor.value === interceptor && callWidgetDriver.value === driver) {
+                        finish(dismiss = true)
                     }
-                    .launchIn(this)
+                    return true
+                }
+                launch {
+                    interceptor.closeRequests.collect { acceptClose(parseMessage(it)) }
+                }
+                interceptor.interceptedMessages.collect { json ->
+                    if (owner.attempt.isEnded || messageInterceptor.value !== interceptor) return@collect
+                    val message = parseMessage(json)
+                    if (acceptClose(message)) return@collect
+                    ignoreWebViewError = true
+                    if (message?.direction == WidgetMessage.Direction.FromWidget && message.action == WidgetMessage.Action.ContentLoaded) {
+                        isWidgetLoaded = true
+                    }
+                    driver.send(json)
+                }
             }
 
             LaunchedEffect(Unit) {
@@ -177,11 +189,11 @@ class CallScreenPresenter(
                             // Wait for a couple of seconds to receive the hangup message
                             // If we don't get it in time, we close the screen anyway
                             delay(2.seconds)
-                            close(callWidgetDriver.value, navigator)
+                            finish(dismiss = true)
                         }
                     } else {
                         coroutineScope.launch {
-                            close(callWidgetDriver.value, navigator)
+                            finish(dismiss = true)
                         }
                     }
                 }
@@ -224,6 +236,10 @@ class CallScreenPresenter(
                 languageTag = languageTag,
                 theme = theme,
             ).getOrThrow()
+            if (callData.attempt.isEnded) {
+                appCoroutineScope.launch(dispatchers.io) { result.driver.close() }
+                return@runCatchingUpdatingState result.url
+            }
             callWidgetDriver.value = result.driver
             Timber.d("Call widget driver initialized for sessionId: ${callData.sessionId}, roomId: ${callData.roomId}")
             if (result.url.substringBefore('?').substringBefore('#') ==
@@ -272,10 +288,5 @@ class CallScreenPresenter(
             data = null,
         )
         messageInterceptor.sendMessage(widgetMessageSerializer.serialize(message))
-    }
-
-    private fun CoroutineScope.close(widgetDriver: MatrixWidgetDriver?, navigator: CallScreenNavigator) = launch(dispatchers.io) {
-        navigator.close()
-        widgetDriver?.close()
     }
 }

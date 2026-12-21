@@ -20,6 +20,21 @@ class AssistantDisplayStatusTest {
     private val connected = AssistantVoiceState(AssistantVoicePhase.Connected)
 
     @Test
+    fun `the tone waits for usable listening and the indicator follows processing and audio independently`() {
+        val work = ready.copy(work = TalkActivity.Work(0, 0, 1))
+        val answer = ready.copy(output = TalkActivity.Output(1, TalkActivity.OutputState.STREAMING, TalkActivity.OutputPurpose.SPEECH))
+        val input = ready.copy(input = ready.input.copy(phase = TalkActivity.InputPhase.SPEECH))
+        for (activity in listOf(work, answer, input)) {
+            val state = connected.copy(activity = activity)
+            assertThat(AssistantSpeechPrompt.None.next(state, null)).isEqualTo(AssistantSpeechPrompt.None)
+            assertThat(state.showActivity).isEqualTo(activity != input)
+        }
+        assertThat(connected.copy(waitingForTalk = true).talkStatus()).isEqualTo(AssistantTalkStatus.StartingSpeech)
+        assertThat(connected.copy(activity = ready).showActivity).isFalse()
+        assertThat(AssistantSpeechPrompt.None.next(connected.copy(activity = ready), null)).isEqualTo(AssistantSpeechPrompt.Live)
+    }
+
+    @Test
     fun `transport alone does not announce speech readiness`() {
         assertThat(connected.isReadyForSpeech).isFalse()
         assertThat(connected.talkStatus()).isNull()

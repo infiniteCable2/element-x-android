@@ -58,6 +58,44 @@ class DefaultActiveCallManagerTest : RobolectricTest() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun `a stale incoming timeout and decline cannot remove an accepted call`() = runTest {
+        setupShadowPowerManager()
+        val room = FakeJoinedRoom()
+        val client = FakeMatrixClient().apply { givenGetRoomResult(A_ROOM_ID, room) }
+        val manager = createActiveCallManager(
+            matrixClientProvider = FakeMatrixClientProvider { Result.success(client) },
+            notificationManagerCompat = mockk(relaxed = true),
+        )
+        val notification = aCallNotificationData(roomId = A_ROOM_ID)
+        manager.registerIncomingCall(notification)
+        runCurrent()
+        val old = checkNotNull(manager.activeCall.value)
+        val current = old.callData.copy()
+        manager.joinedCall(current)
+        runCurrent()
+        room.baseRoom.givenDecliner(client.sessionId, notification.eventId)
+        manager.incomingCallTimedOut(true, old)
+        runCurrent()
+        assertThat(manager.activeCall.value?.callData).isSameInstanceAs(current)
+        manager.hangUpCall(current)
+    }
+
+    @Test
+    fun `the old call cannot replace or retire a redial with identical arguments`() = runTest {
+        val manager = createActiveCallManager(notificationManagerCompat = mockk(relaxed = true))
+        val first = CallData(A_SESSION_ID, A_ROOM_ID, true)
+        val next = first.copy()
+        manager.joinedCall(first)
+        manager.joinedCall(next)
+        manager.joinedCall(first)
+        manager.hangUpCall(first)
+        assertThat(manager.activeCall.value?.callData).isSameInstanceAs(next)
+        manager.hangUpCall(next)
+        assertThat(manager.activeCall.value).isNull()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun `registerIncomingCall - sets the incoming call as active`() = runTest {
         setupShadowPowerManager()
         val notificationManagerCompat = mockk<NotificationManagerCompat>(relaxed = true)
@@ -333,8 +371,8 @@ class DefaultActiveCallManagerTest : RobolectricTest() {
         assertThat(manager.activeCall.value).isNotNull()
         assertThat(manager.activeWakeLock?.isHeld).isTrue()
 
-        // The notification is always cancelled do not block the user
-        verify(exactly = 1) { notificationManagerCompat.cancel(notificationId) }
+        // A delayed end from a different call must leave the current ring alone.
+        verify(exactly = 0) { notificationManagerCompat.cancel(notificationId) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -344,14 +382,11 @@ class DefaultActiveCallManagerTest : RobolectricTest() {
         val manager = createActiveCallManager(notificationManagerCompat = notificationManagerCompat)
         assertThat(manager.activeCall.value).isNull()
 
-        manager.joinedCall(CallData(A_SESSION_ID, A_ROOM_ID, true))
+        val joined = CallData(A_SESSION_ID, A_ROOM_ID, true)
+        manager.joinedCall(joined)
         assertThat(manager.activeCall.value).isEqualTo(
             ActiveCall(
-                callData = CallData(
-                    sessionId = A_SESSION_ID,
-                    roomId = A_ROOM_ID,
-                    isAudioCall = true,
-                ),
+                callData = joined,
                 callState = CallState.InCall,
             )
         )

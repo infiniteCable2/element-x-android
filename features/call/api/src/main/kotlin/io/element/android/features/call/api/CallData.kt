@@ -12,11 +12,31 @@ import android.os.Parcelable
 import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
+import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 @Parcelize
 data class CallData(
     val sessionId: SessionId,
     val roomId: RoomId,
     val isAudioCall: Boolean
-) : NodeInputs, Parcelable
+) : NodeInputs, Parcelable {
+    // Every presentation gets a fresh owner, including a redial with identical navigation arguments.
+    @IgnoredOnParcel
+    val attempt = CallAttempt()
+}
+
+class CallAttempt internal constructor() {
+    val generation = next.incrementAndGet()
+    private val ended = AtomicBoolean()
+
+    val isEnded: Boolean get() = ended.get()
+
+    fun end(): Boolean = ended.compareAndSet(false, true)
+
+    private companion object {
+        val next = AtomicLong()
+    }
+}

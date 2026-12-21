@@ -91,6 +91,7 @@ interface ElementCallControllers {
         callData: ElementCallData,
         peerId: UserId,
         peerDeviceId: String? = null,
+        requestInputPreview: Boolean = false,
         requestOpeningAudio: Boolean = false,
         avatarViewport: Boolean = false,
     ): AssistantVoiceAttempt?
@@ -183,6 +184,7 @@ class DefaultElementCallControllers(
         callData: ElementCallData,
         peerId: UserId,
         peerDeviceId: String?,
+        requestInputPreview: Boolean,
         requestOpeningAudio: Boolean,
         avatarViewport: Boolean,
     ): AssistantVoiceAttempt? {
@@ -191,6 +193,7 @@ class DefaultElementCallControllers(
             roomId = callData.roomId.value,
             peerId = peerId.value,
             peerDeviceId = peerDeviceId,
+            requestInputPreview = requestInputPreview,
             requestOpeningAudio = requestOpeningAudio,
             avatarViewport = avatarViewport,
             callData = callData,

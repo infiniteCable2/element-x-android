@@ -11,6 +11,7 @@ package io.element.android.features.call.impl.utils
 import kotlinx.coroutines.flow.Flow
 
 interface WidgetMessageInterceptor {
+    val closeRequests: Flow<String> get() = kotlinx.coroutines.flow.emptyFlow()
     val avatarLayouts: Flow<Pair<Int, Int>> get() = kotlinx.coroutines.flow.emptyFlow()
     val interceptedMessages: Flow<String>
     fun sendMessage(message: String)

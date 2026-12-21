@@ -43,8 +43,9 @@ class WebViewWidgetMessageInterceptor(
         const val LISTENER_NAME = "elementX"
     }
 
-    // It's important to have extra capacity here to make sure we don't drop any messages
-    override val interceptedMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
+    private val inbox = WidgetInbox()
+    override val interceptedMessages = inbox.messages
+    override val closeRequests = inbox.closeRequests
 
     private val lastAvatarLayout = MutableStateFlow<Pair<Int, Int>?>(null)
     override val avatarLayouts = lastAvatarLayout.filterNotNull()
@@ -217,6 +218,19 @@ class WebViewWidgetMessageInterceptor(
 
     private fun onMessageReceived(json: String?) {
         // Here is where we would handle the messages from the WebView, passing them to the Rust SDK
-        json?.let { interceptedMessages.tryEmit(it) }
+        json?.let(inbox::receive)
+    }
+}
+
+// A terminal message has its own replay slot, even before Compose starts collecting.
+// The presenter validates the direction and widget ID against the current driver.
+internal class WidgetInbox {
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 10)
+    private val terminal = MutableStateFlow<String?>(null)
+    val closeRequests = terminal.filterNotNull()
+
+    fun receive(json: String) {
+        if (json.contains("io.element.close")) terminal.value = json
+        messages.tryEmit(json)
     }
 }

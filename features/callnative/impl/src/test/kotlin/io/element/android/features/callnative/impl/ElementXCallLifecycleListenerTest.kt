@@ -57,6 +57,7 @@ class ElementXCallLifecycleListenerTest {
         val ringingCallTracker = FakeRingingCallTracker()
         val listener = createListener(ringingCallTracker = ringingCallTracker)
 
+        listener.onCallStarted(A_CALL)
         listener.onCallJoined(A_CALL)
         runCurrent()
 
@@ -96,6 +97,24 @@ class ElementXCallLifecycleListenerTest {
         assertThat(foregroundState.isInCall.value).isTrue()
         listener.onCallEnded(nextCall, ElementCallEndReason.LEFT)
         assertThat(foregroundState.isInCall.value).isFalse()
+    }
+
+    @Test
+    fun `a late native join or end cannot take ownership back from a redial`() = runTest {
+        val rings = FakeRingingCallTracker()
+        val listener = createListener(ringingCallTracker = rings)
+        val next = A_CALL.copy()
+        listener.onCallStarted(A_CALL)
+        listener.onCallStarted(next)
+        listener.onCallJoined(next)
+        listener.onCallJoined(A_CALL)
+        listener.onCallEnded(A_CALL, ElementCallEndReason.LEFT)
+        runCurrent()
+        assertThat(rings.joined.single().attempt.isEnded).isFalse()
+        assertThat(rings.ended.single().attempt.isEnded).isTrue()
+        listener.onCallEnded(next, ElementCallEndReason.LEFT)
+        runCurrent()
+        assertThat(rings.ended.last()).isSameInstanceAs(rings.joined.single())
     }
 
     private fun TestScope.createListener(

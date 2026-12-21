@@ -14,14 +14,18 @@ import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import im.vector.app.features.analytics.plan.MobileScreen
 import io.element.android.features.call.api.CallData
+import io.element.android.features.call.impl.utils.CallWidgetProvider
 import io.element.android.features.call.impl.utils.FakeActiveCallManager
 import io.element.android.features.call.impl.utils.FakeCallWidgetProvider
 import io.element.android.features.call.impl.utils.FakeWidgetMessageInterceptor
+import io.element.android.features.call.impl.utils.WidgetInbox
+import io.element.android.features.call.impl.utils.WidgetMessageInterceptor
 import io.element.android.features.call.impl.utils.WidgetMessageSerializer
 import io.element.android.libraries.androidutils.json.DefaultJsonProvider
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.matrix.api.sync.SyncState
+import io.element.android.libraries.matrix.api.widget.MatrixWidgetDriver
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
@@ -38,6 +42,8 @@ import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.test
 import io.element.android.tests.testutils.testCoroutineDispatchers
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -49,7 +55,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
-import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CallScreenPresenterTest {
@@ -169,7 +174,7 @@ class CallScreenPresenterTest {
 
             initialState.eventSink(CallScreenEvent.SetupMessageChannels(messageInterceptor))
 
-            messageInterceptor.givenInterceptedMessage("""{"action":"io.element.close","api":"fromWidget","widgetId":"1","requestId":"1"}""")
+            messageInterceptor.givenInterceptedMessage("""{"action":"io.element.close","api":"fromWidget","widgetId":"${widgetDriver.id}","requestId":"1"}""")
 
             // Let background coroutines run
             advanceTimeBy(1.seconds)
@@ -298,11 +303,98 @@ class CallScreenPresenterTest {
         }
     }
 
+    @Test
+    fun freeQueue() = exerciseClose(0, false, false)
+
+    @Test
+    fun blockedCloseSend() = exerciseClose(0, true, false)
+
+    @Test
+    fun lastSlotAvailable() = exerciseClose(9, false, false)
+
+    @Test
+    fun fullQueueCannotDropClose() = exerciseClose(10, false, false)
+
+    @Test
+    fun nativeHangupRace() = exerciseClose(10, false, true)
+
+    private fun exerciseClose(queue: Int, blockClose: Boolean, native: Boolean) = runTest(UnconfinedTestDispatcher()) {
+        val navigator = FakeCallScreenNavigator()
+        val fake = FakeMatrixWidgetDriver()
+        val gate = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        val driver = object : MatrixWidgetDriver by fake {
+            override suspend fun send(message: String) {
+                if (message == "block" || (blockClose && message.contains("io.element.close"))) {
+                    entered.complete(Unit)
+                    gate.await()
+                }
+                fake.send(message)
+            }
+        }
+        val fallback = FakeCallWidgetProvider(fake)
+        val provider = object : CallWidgetProvider {
+            override suspend fun getWidget(
+                sessionId: io.element.android.libraries.matrix.api.core.SessionId,
+                roomId: io.element.android.libraries.matrix.api.core.RoomId,
+                isAudioCall: Boolean, clientId: String, languageTag: String?, theme: String?,
+            ) = fallback.getWidget(sessionId, roomId, isAudioCall, clientId, languageTag, theme).map { it.copy(driver = driver) }
+        }
+        val presenter = createCallScreenPresenter(
+            callData = CallData(A_SESSION_ID, A_ROOM_ID, false), widgetDriver = fake,
+            widgetProvider = provider, navigator = navigator,
+            dispatchers = testCoroutineDispatchers(useUnconfinedTestDispatcher = true),
+            screenTracker = FakeScreenTracker {},
+        )
+        val inbox = WidgetInbox()
+        val messages = inbox.messages
+        val outgoing = mutableListOf<String>()
+        val bus = object : WidgetMessageInterceptor {
+            override val interceptedMessages = messages
+            override val closeRequests = inbox.closeRequests
+            override fun sendMessage(message: String) { outgoing.add(message) }
+        }
+        presenter.test {
+            val state = awaitItem()
+            advanceTimeBy(1.seconds)
+            state.eventSink(CallScreenEvent.SetupMessageChannels(bus))
+            runCurrent()
+            assertThat(messages.subscriptionCount.value).isEqualTo(1)
+            check(messages.tryEmit("""{"action":"content_loaded","api":"fromWidget","widgetId":"${fake.id}","requestId":"0"}"""))
+            runCurrent()
+            val close = """{"action":"io.element.close","api":"fromWidget","widgetId":"${fake.id}","requestId":"1"}"""
+            if (queue > 0) {
+                check(messages.tryEmit("block"))
+                runCurrent()
+                check(entered.isCompleted)
+                repeat(queue) { check(messages.tryEmit("queue-$it")) }
+            }
+            if (native) {
+                state.eventSink(CallScreenEvent.Hangup)
+                runCurrent()
+                check(outgoing.any { it.contains("im.vector.hangup") })
+            }
+            inbox.receive(close.replace(fake.id, "old"))
+            inbox.receive(close.replace("fromWidget", "toWidget"))
+            runCurrent()
+            assertThat(navigator.closeCalled).isFalse()
+            inbox.receive(close)
+            runCurrent()
+            assertThat(navigator.closeCalled).isTrue()
+            assertThat(fake.closeCalledCount).isEqualTo(1)
+            inbox.receive(close)
+            gate.complete(Unit)
+            advanceTimeBy(3000)
+            runCurrent()
+            assertThat(fake.closeCalledCount).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
     private fun TestScope.createCallScreenPresenter(
         callData: CallData,
         navigator: CallScreenNavigator = FakeCallScreenNavigator(),
         widgetDriver: FakeMatrixWidgetDriver = FakeMatrixWidgetDriver(),
-        widgetProvider: FakeCallWidgetProvider = FakeCallWidgetProvider(widgetDriver),
+        widgetProvider: CallWidgetProvider = FakeCallWidgetProvider(widgetDriver),
         dispatchers: CoroutineDispatchers = testCoroutineDispatchers(),
         matrixClientsProvider: FakeMatrixClientProvider = FakeMatrixClientProvider(),
         activeCallManager: FakeActiveCallManager = FakeActiveCallManager(),

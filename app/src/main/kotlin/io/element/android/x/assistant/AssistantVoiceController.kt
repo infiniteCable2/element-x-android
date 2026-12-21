@@ -297,6 +297,7 @@ class AssistantVoiceController(
             callData = callData,
             peerId = peer.userId,
             peerDeviceId = target.confirmedAssistantDeviceId,
+            requestInputPreview = !restricted,
             requestOpeningAudio = audio.openingCapture != null,
             avatarViewport = viewport != null,
         ) ?: run {

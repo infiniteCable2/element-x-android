@@ -169,6 +169,8 @@ internal fun AssistantDot(
     onDragStart: () -> Unit = {},
     signal: AssistantVoiceSignal? = null,
     repeatSpeech: Boolean = false,
+    activityLabel: String? = null,
+    showActivity: Boolean = false,
     onHold: (() -> Unit)? = null,
     holdLabel: String? = null,
     hasLiveVideo: Boolean = false,
@@ -189,7 +191,7 @@ internal fun AssistantDot(
             .then(if (!hasLiveVideo || repeatSpeech) Modifier.border(2.dp, colour, CircleShape) else Modifier)
             .combinedClickable(role = Role.Button, onClickLabel = actionLabel, onClick = onTap, onLongClickLabel = holdLabel, onLongClick = onHold)
             .semantics {
-                contentDescription = status ?: actionLabel
+                contentDescription = activityLabel ?: status ?: actionLabel
                 if (repeatSpeech) liveRegion = LiveRegionMode.Polite
             }
             .pointerInteropFilter { event ->
@@ -243,6 +245,7 @@ internal fun AssistantDot(
             )
         }
         if (!repeatSpeech) liveAvatar?.invoke()
+        if (showActivity) AssistantActivityIndicator(Modifier.matchParentSize().padding(3.dp), ElementTheme.colors.iconPrimary)
     }
 }
 
@@ -292,6 +295,8 @@ internal fun AssistantDotSession(
                 onDragStart = position::beginDrag,
                 onDrag = { position.drag(it, travel) },
                 signal = signal,
+                activityLabel = talkStatus?.let { stringResource(state.displayLabel(it)) },
+                showActivity = state.showActivity,
                 repeatSpeech = compact && talkStatus == AssistantTalkStatus.RepeatSpeech,
                 modifier = dotModifier,
                 liveAvatar = liveAvatar,
@@ -325,7 +330,7 @@ internal fun AssistantDotSession(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = stringResource(talkStatus?.compactLabel ?: state.phase.label()),
+                                    text = stringResource(state.displayLabel(talkStatus)),
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                     style = ElementTheme.typography.fontBodyXsMedium,
                                     color = if (ElementTheme.isLightTheme) ElementTheme.colors.textSecondary else signal.colour(),

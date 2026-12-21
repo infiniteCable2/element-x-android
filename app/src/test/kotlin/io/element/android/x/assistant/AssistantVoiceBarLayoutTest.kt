@@ -54,6 +54,39 @@ import org.robolectric.annotation.GraphicsMode
 class AssistantVoiceBarLayoutTest : RobolectricTest() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `live user text is corrected in place and the final text survives a cancelled continuation`() = runAndroidComposeUiTest {
+        val captions = mutableStateOf(emptyList<AssistantVoiceCaption>())
+        setSafeContent {
+            ElementTheme(applySystemBarsUpdate = false) {
+                AssistantVoiceBar(
+                    state = AssistantVoiceState(AssistantVoicePhase.Connected),
+                    captions = captions.value,
+                    onMute = {},
+                    onHangUp = {},
+                    onHide = {},
+                    animateBand = false,
+                )
+            }
+        }
+        fun partial(text: String) = AssistantVoiceCaption(-1, AssistantVoiceCaption.Role.User, text, provisional = true)
+        val final = AssistantVoiceCaption(1, AssistantVoiceCaption.Role.User, "Heute sind es fünfzehn Grad.")
+        runOnIdle { captions.value = listOf(partial("Heute sind es fünf")) }
+        onNodeWithText("Heute sind es fünf").assertIsDisplayed()
+        runOnIdle { captions.value = listOf(partial("Heute sind es fünfzehn")) }
+        onNodeWithText("Heute sind es fünf").assertDoesNotExist()
+        onNodeWithText("Heute sind es fünfzehn").assertIsDisplayed()
+        runOnIdle { captions.value = listOf(final) }
+        onNodeWithText("Heute sind es fünfzehn").assertDoesNotExist()
+        onNodeWithText(final.text).assertIsDisplayed()
+        runOnIdle { captions.value = listOf(final, partial("Und")) }
+        onNodeWithText("Und").assertIsDisplayed()
+        runOnIdle { captions.value = listOf(final) }
+        onNodeWithText("Und").assertDoesNotExist()
+        onNodeWithText(final.text).assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `hold fires before release and dragging or cancellation cancels the pending hold`() = runAndroidComposeUiTest {
         var taps = 0
         var holds = 0

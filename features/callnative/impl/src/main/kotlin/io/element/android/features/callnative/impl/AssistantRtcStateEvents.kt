@@ -43,7 +43,7 @@ interface AssistantVoiceAttempt : AutoCloseable {
     suspend fun toggleAudioOutput(peer: AssistantVoicePeer)
 }
 
-data class AssistantVoiceCaption(val sequence: Long, val role: Role, val text: String) {
+data class AssistantVoiceCaption(val sequence: Long, val role: Role, val text: String, val provisional: Boolean = false) {
     enum class Role { User, Assistant }
 }
 
@@ -59,7 +59,7 @@ internal class AssistantRtcStateEvents(
     private val activeCallData: () -> ElementCallData? = { null },
     private val nowMs: () -> ULong = { System.currentTimeMillis().toULong() },
 ) : MatrixRtcApplicationEvents {
-    override val toDeviceEventTypes = setOf(CAPTION_TYPE, TALK_TYPE, ASSISTANT_MEDIA_EVENT_TYPE)
+    override val toDeviceEventTypes = setOf(CAPTION_TYPE, PREVIEW_TYPE, TALK_TYPE, ASSISTANT_MEDIA_EVENT_TYPE)
     private var current: Attempt? = null
 
     @Synchronized
@@ -70,10 +70,14 @@ internal class AssistantRtcStateEvents(
         requestOpeningAudio: Boolean = false,
         callData: ElementCallData? = null,
         avatarViewport: Boolean = false,
+        requestInputPreview: Boolean = false,
         sendMedia: suspend (AssistantVoicePeer, String) -> Boolean = { _, _ -> false },
     ): AssistantVoiceAttempt? {
         if (current != null) return null
-        return Attempt(roomId, peerId, peerDeviceId, requestOpeningAudio && !peerDeviceId.isNullOrBlank(), callData, avatarViewport, sendMedia).also { current = it }
+        return Attempt(
+            roomId, peerId, peerDeviceId, requestOpeningAudio && !peerDeviceId.isNullOrBlank(),
+            callData, avatarViewport, requestInputPreview, sendMedia,
+        ).also { current = it }
     }
 
     @Synchronized
@@ -101,12 +105,13 @@ internal class AssistantRtcStateEvents(
         }
         val marker = buildJsonObject {
             (content[NAMESPACE] as? JsonObject)?.forEach { (key, value) ->
-                if (key != "opening_audio") put(key, value)
+                if (key != "opening_audio" && key != "input_preview") put(key, value)
             }
             put("version", VERSION)
             put("purpose", PURPOSE)
             put("request_id", attempt.requestId)
             put("captions", true)
+            if (attempt.requestInputPreview) put("input_preview", true)
             put("talk_events", true)
             put("audio_output_control", true)
             if (attempt.requestOpeningAudio) put("opening_audio", true)
@@ -157,6 +162,7 @@ internal class AssistantRtcStateEvents(
                 talkSession,
                 marker["audio_output_control"] == JsonPrimitive(true),
                 marker["opening_audio"] == JsonPrimitive(true),
+                attempt.requestInputPreview && marker["input_preview"] == JsonPrimitive(true),
             )
         }
         val captionDevices = ready.filter { (_, offersCaptions, _) -> offersCaptions }.mapTo(mutableSetOf()) { (peer, _, _) -> peer.deviceId }
@@ -165,6 +171,8 @@ internal class AssistantRtcStateEvents(
         attempt.updateCaptionSessions(ready.mapNotNull { (peer, captions, session) ->
             session?.takeIf { captions }?.let { peer.deviceId to it }
         }.toMap(), resetCaptions = lostCaptionDevice)
+        val preview = ready.singleOrNull()?.takeIf { it.captions && it.preview }
+        attempt.preview.bind(preview?.talkSessionId?.let { preview.peer.deviceId to it })
         attempt.talk.updateOffers(
             ready.mapNotNull { (peer, _, session) -> session?.let { peer to it } }.toMap(),
         )
@@ -193,6 +201,10 @@ internal class AssistantRtcStateEvents(
         ) {
             return
         }
+        if (event.eventType == PREVIEW_TYPE) {
+            if (attempt.preview.update(deviceId, payload)) attempt.publishCaptions()
+            return
+        }
         if (event.eventType == TALK_TYPE) {
             val talk = (payload["event"] as? JsonObject)?.parseTalkEvent() ?: return
             attempt.talk.receive(deviceId, talk)
@@ -217,7 +229,8 @@ internal class AssistantRtcStateEvents(
             else -> return
         }
         val caption = payload.string("text")?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_CAPTION_CHARS } ?: return
-        attempt.addCaption(deviceId, AssistantVoiceCaption(sequence, role, caption))
+        val finalPreview = payload.takeIf { role == AssistantVoiceCaption.Role.User && "input_rev" in payload }
+        attempt.addCaption(deviceId, AssistantVoiceCaption(sequence, role, caption), finalPreview)
     }
 
     @Synchronized
@@ -237,9 +250,12 @@ internal class AssistantRtcStateEvents(
         val talkSessionId: String?,
         val audioControl: Boolean,
         val offersOpeningAudio: Boolean,
+        val preview: Boolean,
     )
 
     private data class AudioChange(val sessionId: String, val generation: Long, val available: Boolean)
+
+    private data class PendingCaption(val deviceId: String, val caption: AssistantVoiceCaption, val finalPreview: JsonObject?)
 
     private data class ScopedCaption(val deviceId: String, val talkSessionId: String?, val caption: AssistantVoiceCaption)
 
@@ -250,6 +266,7 @@ internal class AssistantRtcStateEvents(
         val requestOpeningAudio: Boolean,
         val callData: ElementCallData?,
         val avatarViewport: Boolean,
+        val requestInputPreview: Boolean,
         private val sendMedia: suspend (AssistantVoicePeer, String) -> Boolean,
     ) : AssistantVoiceAttempt {
         val requestId: String = UUID.randomUUID().toString()
@@ -378,6 +395,7 @@ internal class AssistantRtcStateEvents(
         var captionDevices: Set<String> = emptySet()
         private val mutableTranscript = MutableStateFlow(AssistantVoiceTranscript())
         override val transcript = mutableTranscript.asStateFlow()
+        val preview = InputPreview()
         private var captionSessions: Map<String, String> = emptyMap()
         private val publishedCaptions = sortedMapOf<Long, ScopedCaption>()
         private val pendingProgress = ArrayDeque<Pair<String, Long>>()
@@ -385,11 +403,11 @@ internal class AssistantRtcStateEvents(
         private var lastSpokenSequence = 0L
 
         // The membership update and the first Olm message can reach sync in either order.
-        private val pending = ArrayDeque<Pair<String, AssistantVoiceCaption>>()
+        private val pending = ArrayDeque<PendingCaption>()
 
-        fun addCaption(deviceId: String, caption: AssistantVoiceCaption) {
+        fun addCaption(deviceId: String, caption: AssistantVoiceCaption, finalPreview: JsonObject?) {
             if (pending.size == MAX_CAPTIONS) pending.removeFirst()
-            pending.addLast(deviceId to caption)
+            pending.addLast(PendingCaption(deviceId, caption, finalPreview))
             publishCaptions()
         }
 
@@ -415,8 +433,10 @@ internal class AssistantRtcStateEvents(
         }
 
         fun publishCaptions() {
-            pending.removeAll { (deviceId, caption) ->
+            pending.removeAll { (deviceId, caption, finalPreview) ->
                 if (deviceId !in captionDevices) return@removeAll readyPeers.value.any { it.deviceId == deviceId }
+                if (caption.sequence in publishedCaptions) return@removeAll true
+                if (finalPreview != null && !preview.finish(deviceId, finalPreview)) return@removeAll true
                 publishedCaptions.putIfAbsent(caption.sequence, ScopedCaption(deviceId, captionSessions[deviceId], caption))
                 true
             }
@@ -432,10 +452,12 @@ internal class AssistantRtcStateEvents(
                 true
             }
             val sequence = spokenCaption?.second?.takeIf { it in publishedCaptions }
-            mutableTranscript.value = AssistantVoiceTranscript(publishedCaptions.values.map { it.caption }, sequence)
+            val rows = publishedCaptions.values.map { it.caption } + listOfNotNull(preview.line)
+            mutableTranscript.value = AssistantVoiceTranscript(rows, sequence)
         }
 
         private fun clearCaptions() {
+            preview.bind(null)
             pending.clear()
             publishedCaptions.clear()
             pendingProgress.clear()
@@ -453,6 +475,71 @@ private const val VERSION = 1
 private const val PURPOSE = "assistant-voice"
 private const val DEFAULT_EXPIRES_MS = 14_400_000uL
 private const val CAPTION_TYPE = "$NAMESPACE.caption"
+// Only the confirmed session may replace this temporary line. A final caption and removal
+// of its draft are published in one StateFlow update. Audio progress only indexes final rows.
+private class InputPreview {
+    private var source: Pair<String, String>? = null
+    private var current: String? = null
+    private val revisions = linkedMapOf<Pair<String, String>, Long>()
+    // A newer utterance can overtake the final caption of the previous one.
+    private enum class End { Superseded, Closed }
+    private val ended = linkedMapOf<Pair<Pair<String, String>, String>, End>()
+    var line: AssistantVoiceCaption? = null
+        private set
+
+    fun bind(next: Pair<String, String>?) {
+        if (source != next) {
+            current = null
+            line = null
+            source = next
+        }
+    }
+
+    private fun retire(key: Pair<String, String>, id: String, reason: End) {
+        ended[key to id] = reason
+        if (ended.size > MAX_CAPTIONS) ended.remove(ended.keys.first())
+        if (current == id) {
+            current = null
+            line = null
+        }
+    }
+
+    private fun accept(device: String, data: JsonObject, final: Boolean): Boolean {
+        val key = source ?: return false
+        if (device != key.first || data.string("session_id") != key.second) return false
+        val id = data.string("utterance_id")?.takeIf { it.isNotBlank() && it.length <= 256 } ?: return false
+        val rev = data.captionSequence(if (final) "input_rev" else "rev") ?: return false
+        val previous = revisions[key] ?: 0L
+        val end = ended[key to id]
+        if (end == End.Closed || (!final && (rev <= previous || end != null))) return false
+        if (rev > previous) {
+            revisions.remove(key)
+            revisions[key] = rev
+            if (revisions.size > 64) revisions.remove(revisions.keys.first())
+        }
+        if (final || data.string("state") == "clear") {
+            retire(key, id, End.Closed)
+        } else {
+            current?.takeIf { it != id }?.let { retire(key, it, End.Superseded) }
+            current = id
+            line = AssistantVoiceCaption(-1, AssistantVoiceCaption.Role.User, data.string("text").orEmpty().trim(), provisional = true)
+        }
+        return true
+    }
+
+    fun finish(device: String, data: JsonObject) = accept(device, data, final = true)
+
+    fun update(device: String, data: JsonObject): Boolean {
+        when (data.string("state")) {
+            "partial" -> if (data.string("text")?.let { it.isNotBlank() && it.length <= MAX_CAPTION_CHARS } != true) return false
+            "clear" -> if ("text" in data) return false
+            else -> return false
+        }
+        return accept(device, data, final = false)
+    }
+}
+
+private const val PREVIEW_TYPE = "$NAMESPACE.input_preview"
 private const val TALK_TYPE = "$NAMESPACE.talk"
 internal const val ASSISTANT_MEDIA_EVENT_TYPE = "$NAMESPACE.media"
 private const val MAX_CAPTIONS = 128

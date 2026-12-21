@@ -24,6 +24,7 @@ internal enum class AssistantTalkStatus(
     val signal: AssistantVoiceSignal,
     @StringRes val compactLabel: Int = label,
 ) {
+    StartingSpeech(R.string.screen_assistant_speech_starting, AssistantVoiceSignal.Connecting),
     PreparingInput(R.string.screen_assistant_voice_connecting, AssistantVoiceSignal.Connecting),
     Ready(R.string.screen_assistant_voice_ready, AssistantVoiceSignal.Ready),
     RepeatSpeech(R.string.screen_assistant_repeat_speech, AssistantVoiceSignal.Ready, R.string.screen_assistant_repeat_speech_compact),
@@ -49,6 +50,7 @@ internal fun AssistantVoiceState.talkStatus(): AssistantTalkStatus? {
         return if (localOpeningMicrophoneReady) AssistantTalkStatus.Ready else AssistantTalkStatus.PreparingInput
     }
     if (phase != AssistantVoicePhase.Connected && phase != AssistantVoicePhase.Muted) return null
+    if (waitingForTalk && !muted && phase == AssistantVoicePhase.Connected) return AssistantTalkStatus.StartingSpeech
     val talk = activity?.takeIf { it.connection == TalkActivity.Connection.READY } ?: return null
     val micMuted = muted || phase == AssistantVoicePhase.Muted
 
@@ -83,4 +85,12 @@ internal fun AssistantVoicePhase.signal(): AssistantVoiceSignal = when (this) {
     AssistantVoicePhase.Connecting -> AssistantVoiceSignal.Connecting
     AssistantVoicePhase.Ended, AssistantVoicePhase.NoSpeech, AssistantVoicePhase.Failed -> AssistantVoiceSignal.Ended
     else -> AssistantVoiceSignal.Neutral
+}
+
+
+// Keep the primary Talk state for turn handling while showing simultaneous input and work.
+internal fun AssistantVoiceState.displayLabel(status: AssistantTalkStatus?): Int = when {
+    status?.signal == AssistantVoiceSignal.Work && !muted && phase == AssistantVoicePhase.Connected &&
+        activity?.input?.phase == TalkActivity.InputPhase.SPEECH -> R.string.screen_assistant_parallel_speech
+    else -> status?.compactLabel ?: phase.label()
 }

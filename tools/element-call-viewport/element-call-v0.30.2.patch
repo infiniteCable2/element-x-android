@@ -3776,3 +3776,53 @@ index 34b8064..e598edc 100644
 +    },
 +  };
  }
+diff --git a/src/room/CallView.tsx b/src/room/CallView.tsx
+--- a/src/room/CallView.tsx
++++ b/src/room/CallView.tsx
+@@ -498,6 +498,21 @@
+         window.setTimeout(resolve, 10);
+       });
+
++      // The WebView host owns dismissal. A suspended audio context or a
++      // missing widget acknowledgement must not strand an ended call.
++      let requested = false;
++      const requestClose = async (): Promise<void> => {
++        if (requested || reason === "error" || returnToLobby) return;
++        requested = true;
++        try {
++          await hostBridge.close?.();
++        } catch (e) {
++          logger.error("Failed to ask the host to close Element Call", e);
++        }
++      };
++      const deadline = hostControlsLifetime
++        ? window.setTimeout(() => void requestClose(), 2000)
++        : undefined;
+       void Promise.all([audioPromise, posthogRequest])
+         .catch((e) =>
+           logger.error(
+@@ -513,21 +528,15 @@
+           )
+             leaveToHome?.();
+
++          if (requested) return;
+           // After this point the host could dispose of us at any moment!
+           try {
+             await hostBridge.setAlwaysOnScreen(false);
+           } catch (e) {
+             logger.error("Failed to set `alwaysOnScreen` to false", e);
+           }
+-          // On a normal user hangup we can shut down and ask to be closed. But
+-          // if an error occurs we should stay open until the user reads it.
+-          if (reason != "error" && !returnToLobby) {
+-            try {
+-              await hostBridge.close?.();
+-            } catch (e) {
+-              logger.error("Failed to ask the host to close Element Call", e);
+-            }
+-          }
++          window.clearTimeout(deadline);
++          await requestClose();
+         });
+     },
+     [

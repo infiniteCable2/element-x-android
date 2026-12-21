@@ -18,6 +18,8 @@
     <string name="screen_assistant_chat_not_configured">Öffne in Element die Details eines Chats und wähle ihn als Assistenten-Chat aus.</string>
     <string name="screen_assistant_chat_locked">Entsperre Element in der App, bevor du einen Chat über den Assistenten öffnest.</string>
     <string name="screen_assistant_chat_unavailable">Der ausgewählte Chat ist nicht verfügbar. Prüfe in Element das ausgewählte Konto und den Chat.</string>
+    <string name="screen_assistant_speech_starting">Sprache startet …</string>
+    <string name="screen_assistant_parallel_speech">Sprache und Verarbeitung</string>
     <string name="screen_assistant_voice_connecting">Verbindet …</string>
     <string name="screen_assistant_voice_connected">Verbunden</string>
     <string name="screen_assistant_input_unavailable">Spracheingabe nicht verfügbar</string>
@@ -26,7 +28,7 @@
     <string name="screen_assistant_input_transcribing">Sprache wird in Text umgewandelt</string>
     <string name="screen_assistant_input_unknown">Eingabestatus nicht verfügbar</string>
     <string name="screen_assistant_work_running">Anfrage wird verarbeitet</string>
-    <string name="screen_assistant_response_preparing">Antwort wird vorbereitet</string>
+    <string name="screen_assistant_response_preparing">Warte auf Antworttext …</string>
     <string name="screen_assistant_work_queued">Anfrage wartet</string>
     <string name="screen_assistant_work_pending">Anfrage offen</string>
     <string name="screen_assistant_output_preparing">Sprachausgabe wird vorbereitet</string>

@@ -38,6 +38,7 @@ class FakeElementCallControllers(
         callData: ElementCallData,
         peerId: UserId,
         peerDeviceId: String?,
+        requestInputPreview: Boolean,
         requestOpeningAudio: Boolean,
         avatarViewport: Boolean,
     ): AssistantVoiceAttempt? = null

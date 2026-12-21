@@ -546,7 +546,8 @@ class AssistantRtcStateEventsTest {
         assertThat(attempt.talkStates.value.values.single().sequence).isEqualTo(200)
         val invalidPayload = JsonObject(talkActivityEvent(400) + ("payload" to JsonPrimitive("unsupported")))
         events.receivedToDevice(talk(id, invalidPayload))
-        assertThat(attempt.talkStates.value.values.single().activity).isNull()
+        assertThat(attempt.talkStates.value.values.single().activity).isNotNull()
+        assertThat(attempt.talkStates.value.values.single().sequence).isEqualTo(200)
     }
 
     @Test
@@ -571,6 +572,95 @@ class AssistantRtcStateEventsTest {
             assertThat(awaitItem()).isEqualTo(AssistantVoicePresentation())
             expectNoEvents()
         }
+    }
+
+
+    @Test
+    fun `a successor may arrive before its offer but a withdrawn session is not replayed`() {
+        val attempt = checkNotNull(events.begin(ROOM, PEER))
+        val id = requestId()
+        fun offer(session: String) = events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersTalk = session)))
+        fun emit(seq: Int, session: String) {
+            events.receivedToDevice(talk(id, JsonObject(talkActivityEvent(seq.toLong()) + ("sessionId" to JsonPrimitive(session)))))
+        }
+        offer("one")
+        emit(1, "one")
+        emit(2, "two")
+        assertThat(attempt.talkStates.value.values.single().sequence).isEqualTo(1)
+        offer("two")
+        assertThat(attempt.talkStates.value.values.single().sequence).isEqualTo(2)
+        events.received(ROOM, MEMBER_TYPE, emptyList())
+        emit(3, "two")
+        offer("two")
+        assertThat(attempt.talkStates.value.values.single().activity).isNull()
+        emit(4, "two")
+        assertThat(attempt.talkStates.value.values.single().activity).isNotNull()
+    }
+
+    @Test
+    fun `previews replace one line and never resurrect a finished or withdrawn utterance`() {
+        val attempt = checkNotNull(events.begin(ROOM, PEER, PEER_DEVICE, requestInputPreview = true))
+        val id = requestId()
+        fun publish(
+            seq: Int,
+            text: String?,
+            utterance: String = "u",
+            session: String = "live",
+            final: Boolean = false,
+            number: Int = 1,
+        ) {
+            val payload = buildJsonObject {
+                put("version", 1)
+                put("request_id", id)
+                put("room_id", ROOM)
+                put("session_id", session)
+                put("utterance_id", utterance)
+                if (final) {
+                    put("seq", number)
+                    put("role", "user")
+                    put("input_rev", seq)
+                } else {
+                    put("state", if (text == null) "clear" else "partial")
+                    put("rev", seq)
+                }
+                if (text != null) put("text", text)
+            }
+            events.receivedToDevice(FfiToDeviceMessageIn(
+                sender = PEER,
+                eventType = if (final) "$NAMESPACE.caption" else "$NAMESPACE.input_preview",
+                contentJson = payload.toString(),
+                encryption = FfiEventEncryption(encrypted = true, senderDeviceId = PEER_DEVICE, senderConfirmed = true),
+            ))
+        }
+        fun rows() = attempt.transcript.value.captions
+        publish(1, "hidden")
+        assertThat(rows()).isEmpty()
+        events.received(ROOM, MEMBER_TYPE, listOf(reply(id, offersCaptions = true, offersTalk = "live", preview = true)))
+        publish(1, "Ich")
+        publish(2, "Ich komme")
+        publish(1, "late")
+        publish(3, "wrong", session = "other")
+        publish(3, "x".repeat(2049))
+        assertThat(rows().single().text).isEqualTo("Ich komme")
+        assertThat(rows().single().provisional).isTrue()
+        publish(3, "Ich komme morgen.", final = true)
+        publish(4, "late")
+        assertThat(rows().single().provisional).isFalse()
+        assertThat(rows().single().text).isEqualTo("Ich komme morgen.")
+        publish(5, "Noch", "b")
+        assertThat(rows()).hasSize(2)
+        publish(6, null, "b")
+        assertThat(rows()).hasSize(1)
+        publish(7, "Discarded", "b", final = true, number = 2)
+        publish(8, "Duplicate", "u", final = true, number = 3)
+        assertThat(rows()).hasSize(1)
+        publish(9, "Noch", "c")
+        publish(11, "Ende", "d")
+        publish(10, "Noch einmal.", "c", final = true, number = 4)
+        assertThat(rows().map { it.text }).containsExactly("Ich komme morgen.", "Noch einmal.", "Ende").inOrder()
+        assertThat(rows().last().provisional).isTrue()
+        events.received(ROOM, MEMBER_TYPE, emptyList())
+        assertThat(rows()).isEmpty()
     }
 
     private fun requestId() = Json.parseToJsonElement(outgoing()).jsonObject.getValue(NAMESPACE)
@@ -628,6 +718,7 @@ class AssistantRtcStateEventsTest {
         offersTalk: String? = null,
         offersAudioOutput: Boolean = false,
         offersOpeningAudio: Boolean = false,
+        preview: Boolean = false,
     ) = FfiEventIn(
         eventId = "\$ready",
         sender = sender,
@@ -639,7 +730,7 @@ class AssistantRtcStateEventsTest {
              "$NAMESPACE":{"version":1,"purpose":"assistant-voice","request_id":"$request","state":"$state",
              ${offersCaptions?.let { """"captions":$it,""" }.orEmpty()}
              ${offersTalk?.let { """"talk_events":true,"talk_session_id":"$it",""" }.orEmpty()}
-             "audio_output_control":$offersAudioOutput,
+             "input_preview":$preview,"audio_output_control":$offersAudioOutput,
              "opening_audio":$offersOpeningAudio,
              "caller":{"user_id":"$CALLER","device_id":"$callerDevice","member_id":"$callerMember"}}}
         """.trimIndent(),

@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
@@ -116,6 +115,7 @@ class DefaultActiveCallManager(
 
     override suspend fun onCallEnded(callData: CallData) = hangUpCall(callData)
 
+    private var latestJoin = 0L
     private val tag = "ActiveCallManager"
     private var timedOutCallJob: Job? = null
 
@@ -154,7 +154,7 @@ class DefaultActiveCallManager(
                 Timber.tag(tag).w("Already have an active call, ignoring incoming call: $notificationData")
                 return
             }
-            activeCall.value = ActiveCall(
+            val ringing = ActiveCall(
                 callData = CallData(
                     sessionId = notificationData.sessionId,
                     roomId = notificationData.roomId,
@@ -163,13 +163,15 @@ class DefaultActiveCallManager(
                 callState = CallState.Ringing(notificationData),
             )
 
+            activeCall.value = ringing
             timedOutCallJob = coroutineScope.launch {
                 setUpCoil(notificationData.sessionId)
+                if (activeCall.value !== ringing) return@launch
                 showIncomingCallNotification(notificationData)
 
                 // Wait for the ringing call to time out
                 delay(timeMillis = ringDuration)
-                incomingCallTimedOut(displayMissedCallNotification = true)
+                incomingCallTimedOut(displayMissedCallNotification = true, expected = ringing)
             }
 
             // Acquire a wake lock to keep the device awake during the incoming call, so we can process the room info data
@@ -191,11 +193,15 @@ class DefaultActiveCallManager(
      * Called when the incoming call timed out. It will remove the active call and remove any associated UI, adding a 'missed call' notification.
      */
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    suspend fun incomingCallTimedOut(displayMissedCallNotification: Boolean) = mutex.withLock {
+    suspend fun incomingCallTimedOut(displayMissedCallNotification: Boolean, expected: ActiveCall? = null) = mutex.withLock {
+        if (expected != null && activeCall.value !== expected) return@withLock
         Timber.tag(tag).d("Incoming call timed out")
 
         val previousActiveCall = activeCall.value ?: return@withLock
         val notificationData = (previousActiveCall.callState as? CallState.Ringing)?.notificationData ?: return@withLock
+        val timeout = timedOutCallJob
+        timedOutCallJob = null
+        if (timeout !== kotlin.coroutines.coroutineContext[Job]) timeout?.cancel()
         activeCall.value = null
         if (activeWakeLock?.isHeld == true) {
             Timber.tag(tag).d("Releasing partial wakelock after timeout")
@@ -214,7 +220,6 @@ class DefaultActiveCallManager(
         notificationData: CallNotificationData?,
     ) = mutex.withLock {
         Timber.tag(tag).d("Hang up call: $callData")
-        cancelIncomingCallNotification()
         val currentActiveCall = activeCall.value ?: run {
             // activeCall.value can be null if the application has been killed while the call was ringing
             // Build a currentActiveCall with the provided parameters.
@@ -231,10 +236,14 @@ class DefaultActiveCallManager(
             return@withLock
         }
 
-        if (currentActiveCall.callData != callData) {
+        if (currentActiveCall.callData != callData ||
+            currentActiveCall.callState == CallState.InCall && currentActiveCall.callData.attempt !== callData.attempt ||
+            currentActiveCall.callState is CallState.Ringing && callData.attempt.generation < currentActiveCall.callData.attempt.generation
+        ) {
             Timber.tag(tag).w("Call type $callData does not match the active call type, ignoring")
             return@withLock
         }
+        cancelIncomingCallNotification()
         if (currentActiveCall.callState is CallState.Ringing) {
             // Decline the call
             val ringingNotificationData = currentActiveCall.callState.notificationData
@@ -257,6 +266,9 @@ class DefaultActiveCallManager(
     }
 
     override suspend fun joinedCall(callData: CallData) = mutex.withLock {
+        val attempt = callData.attempt
+        if (attempt.isEnded || attempt.generation <= latestJoin) return@withLock
+        latestJoin = attempt.generation
         Timber.tag(tag).d("Joined call: $callData")
         cancelIncomingCallNotification()
         if (activeWakeLock?.isHeld == true) {
@@ -318,11 +330,10 @@ class DefaultActiveCallManager(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeRingingCall() {
         activeCall
-            .filterNotNull()
-            .filter { it.callState is CallState.Ringing }
             .flatMapLatest { activeCall ->
+                if (activeCall?.callState !is CallState.Ringing) return@flatMapLatest flowOf()
                 val callData = activeCall.callData
-                val ringingInfo = activeCall.callState as CallState.Ringing
+                val ringingInfo = activeCall.callState
                 val client = matrixClientProvider.getOrRestore(callData.sessionId).getOrNull() ?: run {
                     Timber.tag(tag).d("Couldn't find session for incoming call: $activeCall")
                     return@flatMapLatest flowOf()
@@ -342,24 +353,15 @@ class DefaultActiveCallManager(
                         // (we are ringing for an incoming call in a DM)
                         decliner == client.sessionId
                     }
+                    .map { activeCall }
             }
-            .onEach { decliner ->
-                Timber.tag(tag).d("Call: $activeCall was declined by user from another session")
-                // Remove the active call and cancel the notification
-                activeCall.value = null
-                if (activeWakeLock?.isHeld == true) {
-                    Timber.tag(tag).d("Releasing partial wakelock after call declined from another session")
-                    activeWakeLock.release()
-                }
-                cancelIncomingCallNotification()
-            }
+            .onEach { ringing -> incomingCallTimedOut(displayMissedCallNotification = false, expected = ringing) }
             .launchIn(coroutineScope)
         // This will observe ringing calls and ensure they're terminated if the room call is cancelled or if the user
         // has joined the call from another session.
         activeCall
-            .filterNotNull()
-            .filter { it.callState is CallState.Ringing }
             .flatMapLatest { activeCall ->
+                if (activeCall?.callState !is CallState.Ringing) return@flatMapLatest flowOf()
                 val callData = activeCall.callData
                 // Get a flow of updated `hasRoomCall` and `activeRoomCallParticipants` values for the room
                 val room = matrixClientProvider.getOrRestore(callData.sessionId).getOrNull()?.getRoom(callData.roomId) ?: run {
@@ -370,21 +372,13 @@ class DefaultActiveCallManager(
                     Timber.tag(tag).d("Has room call status changed for ringing call: ${it.hasRoomCall}")
                     it.hasRoomCall to (callData.sessionId in it.activeRoomCallParticipants)
                 }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .map { activeCall to it }
             }
-            // We only want to check if the room active call status changes
-            .distinctUntilChanged()
-            // Skip the first one, we're not interested in it (if the check below passes, it had to be active anyway)
-            .drop(1)
-            .onEach { (roomHasActiveCall, userIsInTheCall) ->
-                if (!roomHasActiveCall) {
-                    // The call was cancelled
-                    timedOutCallJob?.cancel()
-                    incomingCallTimedOut(displayMissedCallNotification = true)
-                } else if (userIsInTheCall) {
-                    // The user joined the call from another session
-                    timedOutCallJob?.cancel()
-                    incomingCallTimedOut(displayMissedCallNotification = false)
-                }
+            .onEach { (ringing, state) ->
+                val (ongoing, joined) = state
+                if (!ongoing || joined) incomingCallTimedOut(displayMissedCallNotification = !ongoing, expected = ringing)
             }
             .launchIn(coroutineScope)
     }
@@ -415,6 +409,8 @@ class DefaultActiveCallManager(
 data class ActiveCall(
     val callData: CallData,
     val callState: CallState,
+    // StateFlow must publish the new owner even if the room and media intent are unchanged.
+    val generation: Long? = callData.attempt.generation.takeIf { callState == CallState.InCall },
 )
 
 /**

@@ -14,15 +14,17 @@ internal class AssistantTalkEvents {
     private val mutableStates = MutableStateFlow<Map<AssistantVoicePeer, TalkSessionState>>(emptyMap())
     val states = mutableStates.asStateFlow()
     private var offers = emptyMap<AssistantVoicePeer, String>()
-    private val devicesWithTalkOffer = linkedSetOf<String>()
+    private val retired = linkedSetOf<Pair<String, String>>()
     private val pending = ArrayDeque<Pair<String, TalkEvent>>()
     private val history = linkedMapOf<Pair<String, String>, TalkSessionState>()
     private val seen = linkedSetOf<Triple<String, String, String>>()
 
     fun updateOffers(newOffers: Map<AssistantVoicePeer, String>) {
+        offers.forEach { (peer, session) ->
+            if (newOffers[peer] != session) retired.add(peer.deviceId to session)
+        }
+        while (retired.size > 256) retired.remove(retired.first())
         offers = newOffers.entries.take(32).associate { it.toPair() }
-        offers.keys.forEach { devicesWithTalkOffer.add(it.deviceId) }
-        while (devicesWithTalkOffer.size > 64) devicesWithTalkOffer.remove(devicesWithTalkOffer.first())
         val offeredDeviceCount = offers.size
         if (offeredDeviceCount != mutableStates.value.size) {
             Timber.tag("AssistantTalk").d("Talk offers: %d active", offeredDeviceCount)
@@ -36,9 +38,11 @@ internal class AssistantTalkEvents {
     }
 
     fun receive(device: String, event: TalkEvent) {
+        if (event.isActivity && event.activity == null || !event.isActivity && event.inputOutcome == null) return
         val peer = offers.keys.firstOrNull { it.deviceId == device && offers[it] == event.sessionId }
         if (peer == null) {
-            if (device in devicesWithTalkOffer) return
+            // The first update of a successor can overtake its membership sync.
+            if ((device to event.sessionId) in retired) return
             // Audio readiness can arrive before the Talk offer. Buffer until the same device and
             // Talk session are explicitly offered, including when the device is already audio-ready.
             if (event.isActivity) {
@@ -79,7 +83,9 @@ internal class AssistantTalkEvents {
 
     fun clear() {
         offers = emptyMap()
-        devicesWithTalkOffer.clear()
+        retired.clear()
+        history.clear()
+        seen.clear()
         pending.clear()
         mutableStates.value = emptyMap()
     }

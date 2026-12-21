@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
@@ -158,8 +159,8 @@ internal fun AssistantVoiceBar(
     var responseBoundary by remember { mutableStateOf(0L) }
     var workInProgress by remember { mutableStateOf(false) }
     val newWork = working && !workInProgress
-    val latestCaption = captions.lastOrNull()
-    val lastUserCaption = captions.lastOrNull { it.role == AssistantVoiceCaption.Role.User }?.sequence ?: 0L
+    val latestCaption = captions.lastOrNull { !it.provisional }
+    val lastUserCaption = captions.lastOrNull { !it.provisional && it.role == AssistantVoiceCaption.Role.User }?.sequence ?: 0L
     val responseStart = maxOf(lastUserCaption, if (newWork) lastIdleCaption else responseBoundary)
     val awaitingText = (working || speaking) && (latestCaption?.sequence ?: 0L) <= responseStart
     SideEffect {
@@ -205,7 +206,7 @@ internal fun AssistantVoiceBar(
             if (!transcriptOnly) AssistantVoiceHeader(
                 state = state,
                 title = title,
-                statusLabel = talkStatus?.compactLabel ?: phase.label(),
+                statusLabel = state.displayLabel(talkStatus),
                 colour = colour.value,
                 lift = lift.value,
                 compact = compact,
@@ -276,22 +277,26 @@ private fun AssistantVoiceHeader(
                 .assistantMoveArea(onMove, onDragState),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (callActive) VoiceLevel(state.level, colour)
-            Text(
-                text = title,
-                modifier = Modifier.padding(start = if (callActive) 8.dp else 0.dp).widthIn(max = 64.dp),
-                style = ElementTheme.typography.fontBodySmMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(statusLabel),
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
-                color = ElementTheme.colors.textSecondary,
-                style = ElementTheme.typography.fontBodySmRegular,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (state.showActivity) {
+                AssistantActivityIndicator(Modifier.size(20.dp), colour)
+            } else if (callActive) {
+                VoiceLevel(state.level, colour)
+            }
+            Column(Modifier.weight(1f).padding(start = if (callActive) 8.dp else 0.dp)) {
+                Text(
+                    text = title,
+                    style = ElementTheme.typography.fontBodySmMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(statusLabel),
+                    color = ElementTheme.colors.textSecondary,
+                    style = ElementTheme.typography.fontBodyXsMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (callActive) {
             AssistantMicrophoneButton(state, onMute)
@@ -391,11 +396,12 @@ private fun AssistantTranscript(
     // A matching audio cue follows that sentence. Otherwise follow newly available text, never a guessed playback time.
     val spokenIndex = captions.indexOfFirst { it.sequence == spokenSequence }
     val target = when {
+        captions.lastOrNull()?.provisional == true -> captions.lastIndex
         awaitingText -> captions.size + if (outcome != null) 1 else 0
         spokenIndex >= 0 && captions.lastOrNull()?.role == AssistantVoiceCaption.Role.Assistant -> spokenIndex
         else -> captions.lastIndex
     }
-    LaunchedEffect(scroll, automaticScroll, following, target, captions.getOrNull(target)?.sequence) {
+    LaunchedEffect(scroll, automaticScroll, following, target, captions.getOrNull(target)) {
         if (automaticScroll && following && target >= 0) scroll.scrollToItem(target)
     }
     LazyColumn(
@@ -416,6 +422,7 @@ private fun AssistantTranscript(
                 }
                 Text(
                     text = caption.text,
+                    fontStyle = if (caption.provisional) FontStyle.Italic else null,
                     color = if (fromUser) ElementTheme.colors.textSecondary else ElementTheme.colors.textPrimary,
                     style = ElementTheme.typography.fontBodyMdRegular,
                 )
@@ -428,11 +435,6 @@ private fun AssistantTranscript(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp).clearAndSetSemantics {},
-                        color = ElementTheme.colors.iconPrimary,
-                        strokeWidth = 2.dp,
-                    )
                     Text(
                         text = stringResource(R.string.screen_assistant_response_preparing),
                         color = ElementTheme.colors.textSecondary,
@@ -442,6 +444,15 @@ private fun AssistantTranscript(
             }
         }
     }
+}
+
+@Composable
+internal fun AssistantActivityIndicator(modifier: Modifier, colour: Color) {
+    CircularProgressIndicator(
+        modifier = modifier.clearAndSetSemantics {},
+        color = colour,
+        strokeWidth = 2.dp,
+    )
 }
 
 @Composable

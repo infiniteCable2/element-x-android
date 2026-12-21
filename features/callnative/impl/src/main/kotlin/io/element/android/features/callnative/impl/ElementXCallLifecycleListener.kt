@@ -40,33 +40,44 @@ class ElementXCallLifecycleListener(
     override val isAppInForeground: Flow<Boolean> = appForegroundStateService.isInForeground
 
     private var activeCall: ElementCallData? = null
+    private var owner: CallData? = null
 
     @Synchronized
     override fun onCallStarted(callData: ElementCallData) {
+        if (activeCall === callData) return
+        val previous = owner
         activeCall = callData
+        owner = callData.toCallData()
+        if (previous != null && previous.attempt.end()) {
+            sessionCoroutineScope.launch { ringingCallTracker.onCallEnded(previous) }
+        }
         currentCallTracker.onCallStarted(CurrentCall.RoomCall(callData.roomId()))
         // Keeps the sync running with the app in the background: the call's membership, its to-device media keys
         // and the client's offline state all come through it, and SyncOrchestrator stops it otherwise.
         appForegroundStateService.updateIsInCallState(true)
     }
 
+    @Synchronized
     override fun onCallJoined(callData: ElementCallData) {
-        // The ringing side is suspending and these callbacks are not, so the work is handed to the
-        // session scope rather than blocking the controller's. It outlives the call on purpose: a
-        // ring still has to be taken down even if the call ends while this is in flight.
-        sessionCoroutineScope.launch { ringingCallTracker.onCallJoined(callData.toCallData()) }
+        if (activeCall !== callData) return
+        val joined = owner ?: return
+        sessionCoroutineScope.launch {
+            if (!joined.attempt.isEnded) ringingCallTracker.onCallJoined(joined)
+        }
     }
 
     @Synchronized
     override fun onCallEnded(callData: ElementCallData?, reason: ElementCallEndReason) {
+        if (activeCall !== callData) return
         Timber.i("Native call ended: $reason")
-        // A previous call's homeserver leave can finish after a new call has already started.
-        if (activeCall === callData) {
-            activeCall = null
-            currentCallTracker.onCallEnded()
-            appForegroundStateService.updateIsInCallState(false)
+        val ended = owner
+        activeCall = null
+        owner = null
+        currentCallTracker.onCallEnded()
+        appForegroundStateService.updateIsInCallState(false)
+        if (ended != null && ended.attempt.end()) {
+            sessionCoroutineScope.launch { ringingCallTracker.onCallEnded(ended) }
         }
-        callData?.let { sessionCoroutineScope.launch { ringingCallTracker.onCallEnded(it.toCallData()) } }
     }
 
     private fun ElementCallData.roomId() = RoomId(roomId.value)
