@@ -24,6 +24,28 @@ import org.junit.Test
 
 class LabsPresenterTest {
     @Test
+    fun `native calls stay visible and locked while other labs remain editable`() = runTest {
+        // A presenter-only test has no Android context for the Compound video icon.
+        val nativeFlag = object : Feature by FeatureFlags.NativeCall {}
+        val other = FakeFeature(key = "test", title = "Other", isInLabs = true)
+        createLabsPresenter(
+            getAvailableFeaturesResult = { _, _ -> listOf(nativeFlag, other) },
+        ).test {
+            skipItems(1)
+            val state = awaitItem()
+            val native = state.features.first()
+            assertThat(native.isEnabled).isTrue()
+            assertThat(native.isLocked).isTrue()
+            state.eventSink(LabsEvent.ToggleFeature(native))
+            state.eventSink(LabsEvent.ToggleFeature(state.features.last()))
+            val updated = awaitItem()
+            assertThat(updated.features.first()).isEqualTo(native)
+            assertThat(updated.features.last().isEnabled).isTrue()
+            assertThat(updated.features.last().isLocked).isFalse()
+        }
+    }
+
+    @Test
     fun `present - ensures features are displayed in the correct order`() = runTest {
         val availableFeatures = listOf(
             FakeFeature(

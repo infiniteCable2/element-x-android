@@ -26,7 +26,7 @@ class DefaultFeatureFlagService(
     private val featuresProviders: Set<FeaturesProvider>,
 ) : FeatureFlagService {
     override fun isFeatureEnabledFlow(feature: Feature): Flow<Boolean> {
-        return if (feature.isFinished) {
+        return if (feature.isFinished || feature.isLocked) {
             flowOf(feature.defaultValue(buildMeta))
         } else {
             providers.filter { it.hasFeature(feature) }
@@ -37,6 +37,7 @@ class DefaultFeatureFlagService(
     }
 
     override suspend fun setFeatureEnabled(feature: Feature, enabled: Boolean): Boolean {
+        if (feature.isLocked) return false
         return providers.filterIsInstance<MutableFeatureFlagProvider>()
             .maxByOrNull(FeatureFlagProvider::priority)
             ?.setFeatureEnabled(feature, enabled)

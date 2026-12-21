@@ -21,6 +21,7 @@ enum class FeatureFlags(
     override val defaultValue: (BuildMeta) -> Boolean,
     override val isFinished: Boolean,
     override val isInLabs: Boolean = false,
+    override val isLocked: Boolean = false,
 ) : Feature {
     ShowBlockedUsersDetails(
         key = "feature.showBlockedUsersDetails",
@@ -69,9 +70,10 @@ enum class FeatureFlags(
         key = "feature.native_call",
         title = "Native calls (experimental)",
         description = "Place calls with the native MatrixRTC stack instead of the Element Call WebView.",
-        defaultValue = { false },
+        defaultValue = { true },
         isFinished = false,
         isInLabs = true,
+        isLocked = true,
     ),
     Threads(
         key = "feature.thread_timeline",

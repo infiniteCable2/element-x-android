@@ -15,5 +15,6 @@ data class FeatureUiModel(
     val title: String,
     val description: String?,
     val icon: IconSource?,
-    val isEnabled: Boolean
+    val isEnabled: Boolean,
+    val isLocked: Boolean = false,
 )

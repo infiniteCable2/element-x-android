@@ -60,6 +60,7 @@ class LabsPresenter(
                     val featureIndex = enabledFeatures.indexOfFirst { it.feature.key == event.feature.key }.takeIf { it != -1 } ?: return@launch
                     val enabledFeature = enabledFeatures[featureIndex]
                     val feature = enabledFeature.feature
+                    if (feature.isLocked) return@launch
                     val newValue = enabledFeature.isEnabled.not()
                     if (featureFlagService.setFeatureEnabled(feature, newValue)) {
                         enabledFeatures[featureIndex] = enabledFeatures[featureIndex].copy(isEnabled = newValue)
@@ -114,7 +115,8 @@ class LabsPresenter(
                         title = title,
                         description = description,
                         icon = icon?.let(IconSource::Vector),
-                        isEnabled = enabledFeature.isEnabled
+                        isEnabled = enabledFeature.isEnabled,
+                        isLocked = enabledFeature.feature.isLocked,
                     )
                 }
             }

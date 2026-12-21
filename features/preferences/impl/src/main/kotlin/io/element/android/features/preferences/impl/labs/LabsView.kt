@@ -87,6 +87,7 @@ fun LabsView(
                         headline = feature.title,
                         supportingText = feature.description,
                         value = feature.isEnabled,
+                        enabled = !feature.isLocked,
                         onChange = {
                             state.eventSink(LabsEvent.ToggleFeature(feature))
                         }

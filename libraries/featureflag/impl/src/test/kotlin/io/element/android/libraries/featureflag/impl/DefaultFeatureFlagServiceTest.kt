@@ -12,6 +12,7 @@ import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.featureflag.api.Feature
+import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.featureflag.api.FeaturesProvider
 import io.element.android.libraries.featureflag.test.FakeFeature
 import io.element.android.libraries.matrix.test.core.aBuildMeta
@@ -19,6 +20,23 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class DefaultFeatureFlagServiceTest {
+    @Test
+    fun `native calls stay enabled even after an upgrade from a disabled preference`() = runTest {
+        val feature = FeatureFlags.NativeCall
+        val buildMeta = aBuildMeta()
+        val provider = FakeMutableFeatureFlagProvider(0, buildMeta)
+        provider.setFeatureEnabled(feature, false)
+        val service = createDefaultFeatureFlagService(providers = setOf(provider), buildMeta = buildMeta)
+        assertThat(feature.isInLabs).isTrue()
+        assertThat(feature.isFinished).isFalse()
+        assertThat(service.isFeatureEnabled(feature)).isTrue()
+        assertThat(service.setFeatureEnabled(feature, false)).isFalse()
+        assertThat(service.isFeatureEnabled(feature)).isTrue()
+        provider.isFeatureEnabledFlow(feature).test {
+            assertThat(awaitItem()).isFalse()
+        }
+    }
+
     private val aFeature = FakeFeature(
         key = "test_feature",
         title = "Test Feature",

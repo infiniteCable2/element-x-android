@@ -46,7 +46,7 @@ class DefaultElementCallEntryPoint(
         // on the default value before the real one arrived.
         appCoroutineScope.launch {
             val useNativeCall = featureFlagService.isFeatureEnabled(FeatureFlags.NativeCall)
-            Timber.i("startCall: roomId=${callData.roomId}, nativeCall=$useNativeCall")
+            Timber.i("startCall: nativeCall=$useNativeCall")
             if (useNativeCall) {
                 nativeCallEntryPoint.startCall(callData)
             } else {

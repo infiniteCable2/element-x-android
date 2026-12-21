@@ -46,4 +46,7 @@ interface Feature {
      * Feature flags that set this to `true` can be enabled by any users, not only those that have enabled developer mode.
      */
     val isInLabs: Boolean
+
+    /** Use the build default even if a different value was saved before an update. */
+    val isLocked: Boolean get() = false
 }
