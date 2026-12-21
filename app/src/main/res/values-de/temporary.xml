@@ -18,10 +18,8 @@
     <string name="screen_assistant_chat_not_configured">Öffne in Element die Details eines Chats und wähle ihn als Assistenten-Chat aus.</string>
     <string name="screen_assistant_chat_locked">Entsperre Element in der App, bevor du einen Chat über den Assistenten öffnest.</string>
     <string name="screen_assistant_chat_unavailable">Der ausgewählte Chat ist nicht verfügbar. Prüfe in Element das ausgewählte Konto und den Chat.</string>
-    <string name="screen_assistant_status_delayed">Status fehlt</string>
-    <string name="screen_assistant_speech_starting">Sprache startet …</string>
     <string name="screen_assistant_parallel_speech">Sprache und Verarbeitung</string>
-    <string name="screen_assistant_voice_connecting">Verbindet …</string>
+    <string name="screen_assistant_voice_connecting">Verbindet</string>
     <string name="screen_assistant_voice_connected">Verbunden</string>
     <string name="screen_assistant_input_unavailable">Spracheingabe nicht verfügbar</string>
     <string name="screen_assistant_input_receiving">Audio wird empfangen</string>
@@ -42,7 +40,7 @@
     <string name="screen_assistant_compact_transcribing">Transkribiert</string>
     <string name="screen_assistant_compact_working">Verarbeitet</string>
     <string name="screen_assistant_compact_preparing">Bereitet Audio vor</string>
-    <string name="screen_assistant_compact_replying">Antwortet</string>
+    <string name="screen_assistant_compact_replying">Spricht</string>
     <string name="screen_assistant_compact_streaming">Sendet Audio</string>
     <string name="screen_assistant_compact_submitted">Audio gesendet</string>
     <string name="screen_assistant_compact_unavailable">Eingabe pausiert</string>
@@ -50,13 +48,13 @@
     <string name="screen_assistant_outcome_no_input">Keine Sprache in der letzten Eingabe erkannt</string>
     <string name="screen_assistant_outcome_rejected">Letzte Eingabe nicht angenommen</string>
     <string name="screen_assistant_outcome_failed">Letzte Eingabe konnte nicht verarbeitet werden</string>
-    <string name="screen_assistant_voice_ready">Sprechbereit</string>
+    <string name="screen_assistant_voice_ready">Hört zu</string>
     <string name="screen_assistant_repeat_speech">Bitte wiederhole, was du gesagt hast</string>
     <string name="screen_assistant_repeat_speech_compact">Nochmal</string>
     <string name="screen_assistant_voice_speaking">Du sprichst</string>
     <string name="screen_assistant_voice_replying">Assistent antwortet</string>
     <string name="screen_assistant_voice_muted">Mikrofon stumm</string>
-    <string name="screen_assistant_voice_ended">Anruf beendet</string>
+    <string name="screen_assistant_voice_ended">Beendet</string>
     <string name="screen_assistant_voice_no_speech">Beendet, weil keine Sprache erkannt wurde</string>
     <string name="screen_assistant_voice_disable_audio">Sprachausgabe des Assistenten stummschalten</string>
     <string name="screen_assistant_voice_enable_audio">Sprachausgabe des Assistenten einschalten</string>

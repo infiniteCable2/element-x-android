@@ -11,6 +11,7 @@ import io.element.android.features.callnative.impl.AssistantVoicePeer
 import io.element.android.features.callnative.impl.AssistantVoicePresentation
 import io.element.android.features.callnative.impl.TalkActivity
 import io.element.android.features.callnative.impl.TalkSessionState
+import io.element.android.x.R
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
@@ -29,6 +30,36 @@ class AssistantDisplayStatusTest {
     )
     private val connected = AssistantVoiceState(AssistantVoicePhase.Connected)
 
+    @Test
+    fun shortLabelsRequireCurrentTalkAndPreserveMuteAndErrors() {
+        fun label(state: AssistantVoiceState) = state.displayLabel(state.talkStatus())
+        assertThat(label(connected)).isEqualTo(R.string.screen_assistant_voice_connected)
+        assertThat(label(connected.copy(phase = AssistantVoicePhase.Connecting))).isEqualTo(R.string.screen_assistant_voice_connecting)
+        assertThat(label(connected.copy(openingAudioPending = true, localOpeningMicrophoneReady = true)))
+            .isEqualTo(R.string.screen_assistant_voice_connected)
+        for (phase in TalkActivity.InputPhase.entries) {
+            val state = connected.copy(activity = ready.copy(input = ready.input.copy(phase = phase)))
+            val expected = when (phase) {
+                TalkActivity.InputPhase.TRANSCRIBING -> R.string.screen_assistant_compact_working
+                TalkActivity.InputPhase.UNKNOWN -> R.string.screen_assistant_voice_connected
+                else -> R.string.screen_assistant_voice_ready
+            }
+            assertThat(label(state)).isEqualTo(expected)
+            val unavailable = connected.copy(activity = ready.copy(input = ready.input.copy(phase = phase, available = false)))
+            assertThat(label(unavailable)).isNotEqualTo(R.string.screen_assistant_voice_ready)
+        }
+        val working = connected.copy(activity = ready.copy(work = TalkActivity.Work(0, 1, 0)))
+        assertThat(label(working)).isEqualTo(R.string.screen_assistant_compact_working)
+        assertThat(label(working.copy(muted = true))).isEqualTo(R.string.screen_assistant_voice_muted)
+        for (purpose in TalkActivity.OutputPurpose.entries) {
+            val speaking = connected.copy(activity = ready.copy(output = TalkActivity.Output(1, TalkActivity.OutputState.STREAMING, purpose)))
+            assertThat(label(speaking)).isEqualTo(R.string.screen_assistant_compact_replying)
+            assertThat(speaking.showActivity).isTrue()
+        }
+        assertThat(label(connected.copy(phase = AssistantVoicePhase.Ended, muted = true))).isEqualTo(R.string.screen_assistant_voice_ended)
+        assertThat(label(connected.copy(phase = AssistantVoicePhase.Failed, muted = true))).isEqualTo(R.string.screen_assistant_voice_failed)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun delayedStatusNeverTriggersReadyToneAndRecoversOnActualActivity() = runTest {
@@ -45,8 +76,8 @@ class AssistantDisplayStatusTest {
         advanceTimeBy(1)
         runCurrent()
         assertThat(seen.last()).isEqualTo("b")
-        val missing = connected.copy(waitingForTalk = true, talkDelayed = true)
-        assertThat(missing.talkStatus()).isEqualTo(AssistantTalkStatus.StatusDelayed)
+        val missing = connected
+        assertThat(missing.displayLabel(missing.talkStatus())).isEqualTo(R.string.screen_assistant_voice_connected)
         assertThat(AssistantSpeechPrompt.None.next(missing, null)).isEqualTo(AssistantSpeechPrompt.None)
         flow.value = offered("b", ready)
         runCurrent()
@@ -66,7 +97,6 @@ class AssistantDisplayStatusTest {
             assertThat(AssistantSpeechPrompt.None.next(state, null)).isEqualTo(AssistantSpeechPrompt.None)
             assertThat(state.showActivity).isEqualTo(activity != input)
         }
-        assertThat(connected.copy(waitingForTalk = true).talkStatus()).isEqualTo(AssistantTalkStatus.StartingSpeech)
         assertThat(connected.copy(activity = ready).showActivity).isFalse()
         assertThat(AssistantSpeechPrompt.None.next(connected.copy(activity = ready), null)).isEqualTo(AssistantSpeechPrompt.Live)
     }

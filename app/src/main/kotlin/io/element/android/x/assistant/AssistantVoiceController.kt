@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
@@ -423,16 +424,17 @@ class AssistantVoiceController(
                     }
                 }
             }
+            // Diagnostics must never delay, drive or duplicate UI state changes.
+            val talkDiagnostics = attempt.presentation.delayedTalkSession().launchIn(scope)
             var speechPrompt = AssistantSpeechPrompt.None
             var microphoneReleased = !restricted
             try {
                 combine(
                     call.state,
                     attempt.presentation,
-                    attempt.presentation.delayedTalkSession(),
                     audio.openingMicrophoneReady ?: flowOf(false),
                     openingResult,
-                ) { snapshot, presentation, delayedSession, localMicrophoneReady, result ->
+                ) { snapshot, presentation, localMicrophoneReady, result ->
                     val voice = when {
                         snapshot == null -> AssistantVoiceState(AssistantVoicePhase.Ended)
                         snapshot.callData !== callData -> null
@@ -444,8 +446,6 @@ class AssistantVoiceController(
                         else -> snapshot.toVoiceState(presentation.readyPeers, presentation.talkStates, presentation.audioOutputs)
                     }
                     voice?.copy(
-                        talkDelayed = voice.waitingForTalk && delayedSession != null &&
-                            presentation.waitingTalkSession() == delayedSession,
                         localOpeningMicrophoneReady = localMicrophoneReady && result == null && !voice.muted && voice.phase.isOngoing,
                         openingAudioPending = result == null,
                     ) to result
@@ -470,6 +470,7 @@ class AssistantVoiceController(
                 }
             } finally {
                 openingAudioJob?.cancel()
+                talkDiagnostics.cancel()
                 captionJob.cancel()
                 speechTimeoutJob.cancel()
                 lockscreenGuard?.cancel()

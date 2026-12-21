@@ -7,6 +7,7 @@ package io.element.android.features.callnative.impl
 
 import com.google.common.truth.Truth.assertThat
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -41,6 +42,19 @@ class TalkActivityTest {
         assertThat(native.parseTalkEvent()?.activity?.input?.captureId).isNull()
         val longId = "a".repeat(512)
         assertThat(JsonObject(native + ("sessionId" to JsonPrimitive(longId))).parseTalkEvent()?.sessionId).isEqualTo(longId)
+    }
+
+    @Test
+    fun optionalTalkFieldsMustBeAbsentOrTypedAfterOlmDelivery() {
+        val optional = setOf("callId", "captureId", "final", "itemId", "parentId", "turnId")
+        val clean = JsonObject(talkActivityEvent(2).filterKeys { it !in optional })
+        assertThat(clean.parseTalkEvent()?.activity).isNotNull()
+        // Some senders turn absent JS values into JSON null when crossing the encryption boundary.
+        for (key in optional) {
+            assertThat(JsonObject(clean + (key to JsonNull)).parseTalkEvent()).isNull()
+        }
+        assertThat(JsonObject(clean + optional.associateWith { JsonNull }).parseTalkEvent()).isNull()
+        assertThat(JsonObject(clean + ("final" to JsonPrimitive(false))).parseTalkEvent()?.activity).isNotNull()
     }
 
     @Test

@@ -18,10 +18,8 @@
     <string name="screen_assistant_chat_not_configured">In Element, open the details of a chat and choose it as your assistant chat.</string>
     <string name="screen_assistant_chat_locked">Unlock Element in the app before opening a chat from the assistant.</string>
     <string name="screen_assistant_chat_unavailable">The selected chat is unavailable. Open Element and check the selected account and chat.</string>
-    <string name="screen_assistant_status_delayed">Status unavailable</string>
-    <string name="screen_assistant_speech_starting">Starting voice…</string>
     <string name="screen_assistant_parallel_speech">Speaking while processing</string>
-    <string name="screen_assistant_voice_connecting">Connecting…</string>
+    <string name="screen_assistant_voice_connecting">Connecting</string>
     <string name="screen_assistant_voice_connected">Connected</string>
     <string name="screen_assistant_input_unavailable">Voice input is unavailable</string>
     <string name="screen_assistant_input_receiving">Receiving audio</string>
@@ -42,7 +40,7 @@
     <string name="screen_assistant_compact_transcribing">Transcribing</string>
     <string name="screen_assistant_compact_working">Processing</string>
     <string name="screen_assistant_compact_preparing">Preparing audio</string>
-    <string name="screen_assistant_compact_replying">Responding</string>
+    <string name="screen_assistant_compact_replying">Speaking</string>
     <string name="screen_assistant_compact_streaming">Sending audio</string>
     <string name="screen_assistant_compact_submitted">Audio sent</string>
     <string name="screen_assistant_compact_unavailable">Voice unavailable</string>
@@ -50,13 +48,13 @@
     <string name="screen_assistant_outcome_no_input">No speech recognised in the last input</string>
     <string name="screen_assistant_outcome_rejected">Last input was not accepted</string>
     <string name="screen_assistant_outcome_failed">Last input could not be processed</string>
-    <string name="screen_assistant_voice_ready">Ready to speak</string>
+    <string name="screen_assistant_voice_ready">Listening</string>
     <string name="screen_assistant_repeat_speech">Please repeat what you said</string>
     <string name="screen_assistant_repeat_speech_compact">Repeat</string>
     <string name="screen_assistant_voice_speaking">You are speaking</string>
     <string name="screen_assistant_voice_replying">Assistant is speaking</string>
     <string name="screen_assistant_voice_muted">Microphone muted</string>
-    <string name="screen_assistant_voice_ended">Call ended</string>
+    <string name="screen_assistant_voice_ended">Ended</string>
     <string name="screen_assistant_voice_no_speech">Ended because no speech was recognised</string>
     <string name="screen_assistant_voice_disable_audio">Mute assistant audio</string>
     <string name="screen_assistant_voice_enable_audio">Unmute assistant audio</string>
