@@ -118,7 +118,6 @@
     <string name="screen_node_confirm">Kopplung bestätigen</string>
     <string name="screen_node_waiting">Bestätige die Kopplung jetzt am Gerät. Lass dieses Fenster geöffnet.</string>
     <string name="screen_node_sending">Einrichtung wird übergeben. Lass dieses Fenster geöffnet.</string>
-    <string name="screen_node_accepted">Einrichtung übergeben. Das Gerät stellt die Verbindung selbst her. Prüfe den Status am Gerät.</string>
     <string name="screen_node_failed">Kopplung beendet. Prüfe die Adresse, das WLAN und die Kopplungsrechte. Starte die Einrichtung am Gerät erneut.</string>
     <string name="screen_node_uncertain">Übergabe unbestätigt. Prüfe zuerst den Status am Gerät. Der Code wird nicht erneut gesendet.</string>
     <string name="screen_node_permission">Für die Kopplung ist Zugriff auf das lokale Netzwerk erforderlich. Die Kamera brauchst du nur für den QR-Code.</string>
@@ -143,4 +142,24 @@
     <string name="screen_node_board">ESP32-Netzwerkgerät</string>
     <string name="screen_node_board_hint">Nutze den Aufkleber nur für den Einrichtungshotspot. Richte das WLAN im lokalen Portal ein und kehre ins Heimnetz zurück. Diesem Board fehlt eine sichere Bestätigung am Gerät. Gib im Portal keinen Gateway-Code ein.</string>
     <string name="screen_node_methods">Zurück zur Kopplung</string>
+    <string name="screen_node_status">Persönlicher Gerätestatus</string>
+    <string name="screen_node_checking">Status wird am Gateway geprüft …</string>
+    <string name="screen_node_unknown">Status unbestätigt. Prüfe das Gerät, bevor du eine neue Einrichtung startest.</string>
+    <string name="screen_node_paired">Am Gateway gekoppelt</string>
+    <string name="screen_node_connected">Jetzt verbunden</string>
+    <string name="screen_node_assigned">Deinem Profil zugeordnet</string>
+    <string name="screen_node_voice">Sprache freigegeben</string>
+    <string name="screen_node_yes">Ja</string>
+    <string name="screen_node_no">Nein</string>
+    <string name="screen_node_no_pair">Das Gateway bestätigt noch keine Kopplung. Prüfe das Gerät und aktualisiere den Status vor einem neuen Versuch.</string>
+    <string name="screen_node_no_connection">Prüfe WLAN und Gateway-Zugang am Gerät. Ein Netzwechsel erfordert keine neue Kopplung.</string>
+    <string name="screen_node_no_profile">Die Verbindung allein gibt keine Funktionen frei. Lass die Profilzuordnung am Gateway prüfen.</string>
+    <string name="screen_node_limits">Werkzeugzugriffe werden gesondert geprüft. Geteilte Geräte erhalten nicht automatisch persönliche Gespräche.</string>
+    <string name="screen_node_refresh">Status erneut prüfen</string>
+    <string name="screen_node_restricted">Profilwechsel, Sprachfreigabe und Widerruf werden am Gateway verwaltet. Das Entfernen einer Kopplung setzt das Gerät nicht zurück.</string>
+    <string name="screen_node_listed">Gemeldete Fähigkeiten</string>
+    <string name="screen_node_listed_help">Das Gerät meldet diese Fähigkeiten. Ob du sie nutzen darfst, hängt vom Profil und vom jeweiligen Werkzeug ab.</string>
+    <string name="screen_node_handoff">Einrichtung übergeben. Das Gerät verbindet sich jetzt selbstständig.</string>
+    <string name="screen_node_existing">Schon gekoppelt? Öffne unten das Gerät und prüfe seinen Status. Bei einem WLAN-Wechsel bleibt die Kopplung erhalten.</string>
+    <string name="screen_node_recent">Letzter Einrichtungsversuch</string>
 </resources>

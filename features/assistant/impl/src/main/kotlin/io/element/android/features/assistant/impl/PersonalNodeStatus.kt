@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+package io.element.android.features.assistant.impl
+
+import io.element.android.features.assistant.api.AssistantOperatorAccess
+import io.element.android.features.assistant.api.GatewayDevice
+import io.element.android.features.assistant.api.OperatorTarget
+import io.element.android.features.assistant.api.PairingOwner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+internal const val NODE_STATUS = "device.pair.nodeStatus"
+private val nodeIdPattern = Regex("[0-9a-f]{64}")
+
+internal data class NodeReference(val target: OperatorTarget, val operator: String, val id: String)
+
+internal fun GatewayDevice.nodeReference(target: OperatorTarget, operator: String?): NodeReference? {
+    if (operator.isNullOrBlank() || id == operator || requestId != null || !nodeIdPattern.matches(id)) return null
+    if (owner != PairingOwner.Node && "node" !in roles) return null
+    return NodeReference(target, operator, id)
+}
+
+internal sealed interface NodeStatus {
+    data object Checking : NodeStatus
+    data object Unknown : NodeStatus
+    data class Verified(val paired: Boolean, val connected: Boolean, val assigned: Boolean, val voice: Boolean) : NodeStatus
+}
+
+private fun JsonObject.flag(key: String) = when (this[key]) {
+    JsonPrimitive(true) -> true
+    JsonPrimitive(false) -> false
+    else -> error("Invalid node status")
+}
+
+// Read back only the same operator, target and public key fingerprint. Never retry setup here.
+internal suspend fun AssistantOperatorAccess.readNodeStatus(ref: NodeReference): NodeStatus {
+    suspend fun matches() = currentTarget(ref.target.account) == ref.target && isPaired(ref.target)
+    return try {
+        check(nodeIdPattern.matches(ref.id) && ref.operator.isNotBlank() && ref.id != ref.operator && matches())
+        val result = withSession(ref.target) { session ->
+            check(session.operatorId == ref.operator && NODE_STATUS in session.methods)
+            val reply = session.request(NODE_STATUS, buildJsonObject { put("deviceId", ref.id) }) as JsonObject
+            check(reply.keys == setOf("deviceId", "paired", "connected", "assigned", "voice"))
+            check(reply["deviceId"] == JsonPrimitive(ref.id))
+            val state = NodeStatus.Verified(reply.flag("paired"), reply.flag("connected"), reply.flag("assigned"), reply.flag("voice"))
+            check(!state.connected || state.paired)
+            check(!state.voice || state.paired && state.assigned)
+            state
+        }
+        check(matches())
+        result
+    } catch (cancelled: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        NodeStatus.Unknown
+    } catch (_: Exception) {
+        NodeStatus.Unknown
+    }
+}

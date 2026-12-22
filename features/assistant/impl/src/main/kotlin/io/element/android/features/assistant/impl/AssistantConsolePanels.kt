@@ -223,12 +223,24 @@ internal fun QuestionPanel(question: AgentQuestion, canAnswer: Boolean, submit: 
 }
 
 @Composable
-internal fun DevicePanel(content: ConsoleContent.Device, change: (GatewayDevice, DeviceOperation, String) -> Unit) {
+internal fun DevicePanel(
+    content: ConsoleContent.Device,
+    change: (GatewayDevice, DeviceOperation, String) -> Unit,
+    status: @Composable () -> Unit,
+) {
     val device = content.device
     var operation by remember(device) { mutableStateOf<DeviceOperation?>(null) }
     var name by remember(device) { mutableStateOf(device.name) }
     Text(device.name, style = ElementTheme.typography.fontBodyLgMedium)
     SelectionContainer { Text(device.id, fontFamily = FontFamily.Monospace) }
+    if (device.requestId == null && (device.owner == PairingOwner.Node || "node" in device.roles)) {
+        status()
+        Text(stringResource(R.string.screen_node_restricted), style = ElementTheme.typography.fontBodySmRegular)
+        if (device.permissions.isNotEmpty() || device.roles.isNotEmpty()) {
+            SectionTitle(R.string.screen_node_listed)
+            Text(stringResource(R.string.screen_node_listed_help), style = ElementTheme.typography.fontBodySmRegular)
+        }
+    }
     if (device.roles.isNotEmpty()) Text(device.roles.joinToString())
     if (device.requestId != null) {
         content.previous?.let { prior ->

@@ -82,6 +82,7 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
     var pending by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
     var attempt by remember { mutableStateOf<Job?>(null) }
     val offer = requireNotNull(devices.offer)
+    var issuedFor by remember(offer) { mutableStateOf<NodeReference?>(null) }
     var search by remember { mutableStateOf<SearchState>(SearchState.Searching()) }
     var round by remember { mutableStateOf(0) }
     LaunchedEffect(stage, round) {
@@ -115,6 +116,7 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
                     decision.await()
                 }, issue = {
                     stage = SetupStage.Sending
+                    issuedFor = NodeReference(offer.target, offer.operator, it.id)
                     model.issueSetup(offer, it)
                 })
                 stage = SetupStage.Accepted
@@ -159,11 +161,19 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
             else -> {
                 attempt?.cancel()
                 close()
+                if (issuedFor != null) model.show(ConsolePage.Devices)
             }
         }
     }
     BackHandler(onBack = dismiss)
-    NodeSetupPanel(stage, offer.target.peer.value, challenge, dismiss, search = search, retry = { round++ }, choose = choose@{ next ->
+    NodeSetupPanel(stage, offer.target.peer.value, challenge, dismiss, search = search, retry = { round++ }, status = {
+        val reference = issuedFor
+        if (reference != null && NODE_STATUS in devices.methods) {
+            NodeStatusPanel(model, reference)
+        } else {
+            Text(stringResource(R.string.screen_node_unknown))
+        }
+    }, choose = choose@{ next ->
         if (stage != SetupStage.Choose) return@choose
         if (next == SetupStage.Network) {
             stage = next
@@ -197,6 +207,7 @@ internal fun NodeSetupPanel(
     submit: (String) -> Unit,
     search: SearchState = SearchState.Searching(),
     retry: () -> Unit = {},
+    status: @Composable () -> Unit = {},
 ) {
     val colors = ElementTheme.colors
     val fonts = ElementTheme.typography
@@ -235,13 +246,17 @@ internal fun NodeSetupPanel(
                         SetupStage.EnterCode -> R.string.screen_node_code_help
                         SetupStage.Waiting -> R.string.screen_node_waiting
                         SetupStage.Sending -> R.string.screen_node_sending
-                        SetupStage.Accepted -> R.string.screen_node_accepted
+                        SetupStage.Accepted -> R.string.screen_node_handoff
                         SetupStage.Failed -> R.string.screen_node_failed
                         SetupStage.Uncertain -> R.string.screen_node_uncertain
                         SetupStage.Permission -> R.string.screen_node_permission
                     }
                     Text(stringResource(instruction), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = fonts.fontBodyLgRegular)
                     when (stage) {
+                        SetupStage.Accepted, SetupStage.Uncertain -> {
+                            status()
+                            Button(stringResource(R.string.screen_node_close), close, wide)
+                        }
                         SetupStage.Nearby -> NearbyPanel(search, submit, retry, close)
                         SetupStage.Network -> SetupNetworkHelp(close)
                         SetupStage.Permission -> Button(stringResource(R.string.screen_node_other), close, wide)

@@ -43,6 +43,8 @@ class NodeSetupTest {
         var allowed = true
         var identity = "operator"
         var issued = 0
+        var reads = 0
+        var status: JsonObject? = null
         var during: () -> Unit = {}
         var reply = response()
         override suspend fun currentTarget(account: io.element.android.libraries.matrix.api.core.SessionId) = current
@@ -52,8 +54,14 @@ class NodeSetupTest {
         override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T =
             action(object : AssistantOperatorSession {
                 override val operatorId = identity
-                override val methods = if (allowed) setOf(NODE_SETUP) else emptySet()
+                override val methods = if (allowed) setOf(NODE_SETUP, NODE_STATUS) else emptySet()
                 override suspend fun request(method: String, parameters: JsonObject): JsonObject {
+                    if (method == NODE_STATUS) {
+                        reads++
+                        assertThat(parameters).isEqualTo(buildJsonObject { put("deviceId", id) })
+                        during()
+                        return requireNotNull(status)
+                    }
                     issued++
                     assertThat(method).isEqualTo("device.pair.setupNode")
                     assertThat(parameters).isEqualTo(buildJsonObject { put("deviceId", id); put("publicKey", public) })
@@ -198,6 +206,64 @@ class NodeSetupTest {
         assertThat(runCatching { device.pair() }.isFailure).isTrue()
         assertThat(device.calls).containsExactly("start", "reveal", "status", "finish").inOrder()
         assertThat(device.operator.issued).isEqualTo(1)
+    }
+
+private val reference = NodeReference(target, "operator", id)
+
+    private fun report(connected: Boolean, assigned: Boolean, voice: Boolean) = buildJsonObject {
+        put("deviceId", id)
+        put("paired", true)
+        put("connected", connected)
+        put("assigned", assigned)
+        put("voice", voice)
+    }
+
+    @Test
+    fun lostHandoffReadsOnlyTheBoundNodeAndSeparatesVoiceFromConnection() = runTest {
+        val device = Device().apply { breakFinish = true }
+        assertThat(runCatching { device.pair() }.isFailure).isTrue()
+        val operator = device.operator
+        for (case in listOf(
+            NodeStatus.Verified(true, true, true, false),
+            NodeStatus.Verified(true, true, true, true),
+            NodeStatus.Verified(true, false, true, false),
+            NodeStatus.Verified(true, true, false, false),
+        )) {
+            operator.status = report(case.connected, case.assigned, case.voice)
+            assertThat(operator.readNodeStatus(reference)).isEqualTo(case)
+        }
+        assertThat(operator.reads).isEqualTo(4)
+        assertThat(operator.issued).isEqualTo(1)
+        assertThat(device.calls.count { it == "finish" }).isEqualTo(1)
+    }
+
+    @Test
+    fun unknownForbiddenAndWrongTargetNeverBecomeVerified() = runTest {
+        val valid = report(true, true, true)
+        val cases = listOf<Operator.() -> Unit>(
+            { paired = false }, { allowed = false }, { current = null }, { identity = "other" },
+            { during = { current = null } }, { during = { paired = false } }, { status = null },
+            { status = JsonObject(valid - "assigned") },
+            { status = report(true, false, true) },
+            { status = JsonObject(valid + ("paired" to JsonPrimitive(false))) },
+            { status = JsonObject(valid + ("voice" to JsonPrimitive("true"))) },
+            { status = JsonObject(valid + ("deviceId" to JsonPrimitive("ff".repeat(32)))) },
+            { status = JsonObject(valid + ("profileId" to JsonPrimitive("other"))) },
+        )
+        for (change in cases) {
+            val operator = Operator().apply { status = valid; change() }
+            assertThat(operator.readNodeStatus(reference)).isEqualTo(NodeStatus.Unknown)
+            assertThat(operator.issued).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun noIssuanceAfterLossOfPairingBeforeConfirmation() = runTest {
+        val device = Device()
+        val result = runCatching { device.pair { device.operator.paired = false; it.digits } }
+        assertThat(result.isFailure).isTrue()
+        assertThat(device.operator.issued).isEqualTo(0)
+        assertThat(device.calls.last()).isEqualTo("cancel")
     }
 
     @Test

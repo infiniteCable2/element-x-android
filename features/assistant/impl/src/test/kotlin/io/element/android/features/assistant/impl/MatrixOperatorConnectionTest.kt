@@ -108,7 +108,10 @@ class MatrixOperatorConnectionTest {
                                 put("scopes", params.getValue("scopes"))
                                 put("deviceToken", "personal-fixture")
                             })
-                            put("features", buildJsonObject { put("methods", JsonArray(if (bootstrap) emptyList() else listOf(JsonPrimitive("node.list"), JsonPrimitive("device.pair.setupNode")))) })
+                            put("features", buildJsonObject {
+                                val offered = listOf("node.list", "device.pair.setupNode", "device.pair.nodeStatus")
+                                put("methods", JsonArray(if (bootstrap) emptyList() else offered.map(::JsonPrimitive)))
+                            })
                         })
                         } else {
                             put("payload", buildJsonObject { put("nodes", JsonArray(emptyList())) })
@@ -132,7 +135,7 @@ class MatrixOperatorConnectionTest {
         assertThat(admission.methods).containsExactly("connect")
         val session = Link()
         connect(session, credentials).use(null) {
-            assertThat(it.methods).containsExactly("node.list")
+            assertThat(it.methods).containsExactly("node.list", NODE_STATUS)
             it.request("node.list", buildJsonObject {})
         }
         assertThat(session.methods).containsExactly("connect", "node.list").inOrder()
@@ -148,7 +151,7 @@ class MatrixOperatorConnectionTest {
         connect(recovery, credentials).use("recovery-code", recoverPairing = true) { assertThat(it.methods).isEmpty() }
         assertThat(recovery.methods).containsExactly("connect")
         assertThat(credentials.entry?.scopes).containsExactly("operator.approvals", "operator.pairing", "operator.questions", "operator.read")
-        connect(Link(), credentials).use(null) { assertThat(it.methods).containsExactly("node.list", NODE_SETUP) }
+        connect(Link(), credentials).use(null) { assertThat(it.methods).containsExactly("node.list", NODE_STATUS, NODE_SETUP) }
     }
 
     @Test

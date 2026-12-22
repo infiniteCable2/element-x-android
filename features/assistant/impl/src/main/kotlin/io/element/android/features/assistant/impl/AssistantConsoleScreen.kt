@@ -153,6 +153,14 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                                     Text(stringResource(R.string.screen_node_title))
                                 }
                             }
+                            content.recent?.let { reference ->
+                                SectionTitle(R.string.screen_node_recent)
+                                Text(reference.id.chunked(8).joinToString(" "), style = ElementTheme.typography.fontBodySmRegular)
+                                NodeStatusPanel(model, reference)
+                            }
+                            if (content.devices.nodes.isNotEmpty()) {
+                                Text(stringResource(R.string.screen_node_existing), style = ElementTheme.typography.fontBodySmRegular)
+                            }
                             content.dashboard?.let { url ->
                                 Text(stringResource(R.string.screen_assistant_dashboard_scope), style = ElementTheme.typography.fontBodySmRegular)
                                 val uriHandler = LocalUriHandler.current
@@ -168,7 +176,11 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                                 ConsoleRow(stringResource(report.label()), null) { model.show(ConsolePage.Report(report)) }
                             }
                         }
-                        is ConsoleContent.Device -> DevicePanel(content, model::changeDevice)
+                        is ConsoleContent.Device -> {
+                            DevicePanel(content, model::changeDevice) {
+                                content.reference?.let { NodeStatusPanel(model, it) } ?: Text(stringResource(R.string.screen_node_unknown))
+                            }
+                        }
                         is ConsoleContent.History -> {
                             if (content.entries.isEmpty()) Text(stringResource(R.string.screen_assistant_no_entries))
                             for ((title, ref) in content.entries) ConsoleRow(title, ref.kind.wireValue) { model.show(ConsolePage.Approval(ref)) }

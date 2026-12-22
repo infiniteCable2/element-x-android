@@ -277,6 +277,7 @@ class MatrixOperatorConnection(
                     "health",
                     "status",
                     "node.list",
+                    NODE_STATUS,
                     "agents.list",
                     "models.list",
                     "skills.status",

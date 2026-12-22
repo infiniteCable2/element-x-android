@@ -71,8 +71,15 @@ internal sealed interface ConsoleContent {
         val dashboard: String?,
         val canUpgrade: Boolean,
         val offer: SetupOffer? = null,
+        val recent: NodeReference? = null,
     ) : ConsoleContent
-    data class Device(val device: GatewayDevice, val previous: GatewayDevice?, val methods: Set<String>, val operatorId: String?) : ConsoleContent
+    data class Device(
+        val device: GatewayDevice,
+        val previous: GatewayDevice?,
+        val methods: Set<String>,
+        val operatorId: String?,
+        val reference: NodeReference? = null,
+    ) : ConsoleContent
     data class History(val entries: List<kotlin.Pair<String, ApprovalRef>>, val nextCursor: String?) : ConsoleContent
 }
 
@@ -91,6 +98,8 @@ internal class AssistantConsoleModel(
     val content = mutableContent.asStateFlow()
     private val navigation = ArrayDeque<ConsolePage>()
     private var target = initialTarget
+    // Public fingerprint only, bound to this foreground console. Never retain the setup code.
+    private var lastAttempt: NodeReference? = null
     private var job: Job? = null
 
     private var bootstrap: CharArray? = null
@@ -164,6 +173,7 @@ internal class AssistantConsoleModel(
                     session.controlUiUrl,
                     session.canRequestPairingAccess,
                     session.operatorId?.takeIf { it.isNotBlank() && NODE_SETUP in session.methods }?.let { SetupOffer(current, it) },
+                    lastAttempt?.takeIf { NODE_STATUS in session.methods && it.target == current && it.operator == session.operatorId },
                 )
                 is ConsolePage.Device -> {
                     val list = DeviceAdministration(session).list()
@@ -173,7 +183,8 @@ internal class AssistantConsoleModel(
                         device,
                         list.paired.firstOrNull { it.owner == device.owner && it.id == device.id },
                         session.methods,
-                        session.operatorId
+                        session.operatorId,
+                        device.nodeReference(current, session.operatorId)?.takeIf { NODE_STATUS in session.methods },
                     )
                 }
                 is ConsolePage.History -> {
@@ -325,7 +336,20 @@ internal class AssistantConsoleModel(
 
     suspend fun issueSetup(offer: SetupOffer, peer: SetupPeer): SetupGrant {
         check((content.value as? ConsoleContent.Devices)?.offer === offer && target == offer.target)
+        lastAttempt = NodeReference(offer.target, offer.operator, peer.id)
         return access.issueSetup(offer.target, offer.operator, peer)
+    }
+
+    suspend fun status(reference: NodeReference): NodeStatus {
+        fun allowed() = target == reference.target && when (val shown = content.value) {
+            is ConsoleContent.Devices -> reference == lastAttempt && NODE_STATUS in shown.methods &&
+                (shown.recent == reference || shown.offer?.operator == reference.operator)
+            is ConsoleContent.Device -> shown.reference == reference
+            else -> false
+        }
+        if (!allowed()) return NodeStatus.Unknown
+        val status = access.readNodeStatus(reference)
+        return if (allowed()) status else NodeStatus.Unknown
     }
 
     fun requestPairingAccess() {

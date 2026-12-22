@@ -118,7 +118,6 @@
     <string name="screen_node_confirm">Confirm pairing</string>
     <string name="screen_node_waiting">Confirm pairing on the device now. Keep this screen open.</string>
     <string name="screen_node_sending">Transferring setup. Keep this screen open.</string>
-    <string name="screen_node_accepted">Setup transferred. Your device will connect on its own. Check its status on the device.</string>
     <string name="screen_node_failed">Pairing ended. Check your address, Wi-Fi and pairing permissions. Restart setup on the device.</string>
     <string name="screen_node_uncertain">Transfer unconfirmed. Check the device first. The code will not be sent again.</string>
     <string name="screen_node_permission">Pairing needs local network access. The camera is only needed to scan a QR code.</string>
@@ -143,4 +142,24 @@
     <string name="screen_node_board">ESP32 network device</string>
     <string name="screen_node_board_hint">Use the individual sticker only to join the setup hotspot. Configure Wi-Fi in the local portal and rejoin your network. This board lacks a trusted local confirmation. Do not enter a gateway code in the portal.</string>
     <string name="screen_node_methods">Back to pairing</string>
+    <string name="screen_node_status">Personal device status</string>
+    <string name="screen_node_checking">Checking with the gateway…</string>
+    <string name="screen_node_unknown">Status unconfirmed. Check the device before starting another setup.</string>
+    <string name="screen_node_paired">Paired with gateway</string>
+    <string name="screen_node_connected">Connected now</string>
+    <string name="screen_node_assigned">Assigned to your profile</string>
+    <string name="screen_node_voice">Voice access granted</string>
+    <string name="screen_node_yes">Yes</string>
+    <string name="screen_node_no">No</string>
+    <string name="screen_node_no_pair">The gateway has not confirmed pairing. Check the device and refresh here before trying again.</string>
+    <string name="screen_node_no_connection">Check Wi-Fi and gateway access on the device. Changing networks does not require pairing again.</string>
+    <string name="screen_node_no_profile">A connection alone does not grant access. Ask the administrator to check the profile assignment.</string>
+    <string name="screen_node_limits">Tool access is checked separately. Shared devices do not automatically receive personal conversations.</string>
+    <string name="screen_node_refresh">Check status again</string>
+    <string name="screen_node_restricted">Profile changes, voice permissions and revocation are managed at the gateway. Removing a pairing does not reset a device.</string>
+    <string name="screen_node_listed">Reported capabilities</string>
+    <string name="screen_node_listed_help">These are device capabilities. Your effective permissions depend on your profile and the individual tool.</string>
+    <string name="screen_node_handoff">Setup handed over. The device now connects independently.</string>
+    <string name="screen_node_existing">Already paired? Open the device below to check its status. A Wi-Fi change needs no new pairing.</string>
+    <string name="screen_node_recent">Last setup attempt</string>
 </resources>
