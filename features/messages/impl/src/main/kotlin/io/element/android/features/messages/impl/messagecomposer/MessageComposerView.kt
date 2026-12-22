@@ -40,11 +40,11 @@ import io.element.android.libraries.designsystem.components.async.AsyncActionVie
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.textcomposer.TextComposer
+import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.textcomposer.model.Suggestion
 import io.element.android.libraries.textcomposer.model.VoiceMessagePlayerEvent
 import io.element.android.libraries.textcomposer.model.VoiceMessageRecorderEvent
 import io.element.android.libraries.textcomposer.model.VoiceMessageState
-import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -131,6 +131,9 @@ internal fun MessageComposerView(
 
     val hasCaptureControls = state.capturePreferenceKey.isNotEmpty() && state.mode == MessageComposerMode.Normal
     Column(modifier = modifier) {
+        if (!recording && !dictation.finishing && !state.captureBusy && !state.showTextFormatting && state.suggestions.isEmpty()) {
+            io.element.android.features.messages.impl.timeline.activity.CurrentWorkStrip()
+        }
         if (state.showTextFormatting) CaptureDraftView(state)
         FrontVideoPreview(video)
         TextComposer(

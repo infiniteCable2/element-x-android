@@ -59,7 +59,7 @@ internal class ActivityHistory {
         LaunchedEffect(activity, event) {
             if (entry != null) return@LaunchedEffect
             val result = withContext(Dispatchers.Default) { inspectAssistantEvent(event, activity.protocol) }
-            result.anchor?.summary?.let { activity.delivered(it.id) }
+            result.anchor?.summary?.let { activity.delivered(it) }
             entries[id] = result
         }
         // While verification is running, prevent the approval renderer from repeating it.

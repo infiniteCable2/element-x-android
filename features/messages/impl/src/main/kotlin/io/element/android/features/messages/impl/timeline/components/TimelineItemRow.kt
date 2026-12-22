@@ -127,33 +127,35 @@ internal fun TimelineItemRow(
     }
     val selectableEvent = (timelineItem as? TimelineItem.Event)?.takeIf { selectionData.canBeSelected }
     Box(modifier = modifier.then(backgroundModifier)) {
-        TimelineItemRowContent(
-            modifier = Modifier.fillMaxWidth(),
-            selectionData = selectionData,
-            timelineItem = timelineItem,
-            timelineMode = timelineMode,
-            timelineRoomInfo = timelineRoomInfo,
-            timelineProtectionState = timelineProtectionState,
-            isLastOutgoingMessage = isLastOutgoingMessage,
-            focusedEventId = focusedEventId,
-            displayThreadSummaries = displayThreadSummaries,
-            onUserDataClick = onUserDataClick,
-            onLinkClick = onLinkClick,
-            onLinkLongClick = onLinkLongClick,
-            onContentClick = onContentClick,
-            onGalleryItemClick = onGalleryItemClick,
-            onLongClick = onLongClick,
-            inReplyToClick = inReplyToClick,
-            onReactionClick = onReactionClick,
-            onReactionLongClick = onReactionLongClick,
-            onMoreReactionsClick = onMoreReactionsClick,
-            onReadReceiptClick = onReadReceiptClick,
-            onJoinCallClick = onJoinCallClick,
-            onSwipeToReply = onSwipeToReply,
-            eventSink = eventSink,
-            animateSizeChanges = animateSizeChanges,
-            eventContentView = eventContentView,
-        )
+        io.element.android.features.messages.impl.timeline.activity.WithWorkReceipt(timelineItem) {
+            TimelineItemRowContent(
+                modifier = Modifier.fillMaxWidth(),
+                selectionData = selectionData,
+                timelineItem = timelineItem,
+                timelineMode = timelineMode,
+                timelineRoomInfo = timelineRoomInfo,
+                timelineProtectionState = timelineProtectionState,
+                isLastOutgoingMessage = isLastOutgoingMessage,
+                focusedEventId = focusedEventId,
+                displayThreadSummaries = displayThreadSummaries,
+                onUserDataClick = onUserDataClick,
+                onLinkClick = onLinkClick,
+                onLinkLongClick = onLinkLongClick,
+                onContentClick = onContentClick,
+                onGalleryItemClick = onGalleryItemClick,
+                onLongClick = onLongClick,
+                inReplyToClick = inReplyToClick,
+                onReactionClick = onReactionClick,
+                onReactionLongClick = onReactionLongClick,
+                onMoreReactionsClick = onMoreReactionsClick,
+                onReadReceiptClick = onReadReceiptClick,
+                onJoinCallClick = onJoinCallClick,
+                onSwipeToReply = onSwipeToReply,
+                eventSink = eventSink,
+                animateSizeChanges = animateSizeChanges,
+                eventContentView = eventContentView,
+            )
+        }
         if (isSelectionModeActive) {
             // In selection mode the whole row toggles selection.
             Box(

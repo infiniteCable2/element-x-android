@@ -17,6 +17,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
+import io.element.android.features.assistant.api.JobStatus
+import io.element.android.features.assistant.api.PersonalWork
+import io.element.android.features.assistant.api.WorkView
 import io.element.android.features.assistant.impl.AssistantActivityLabel
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
@@ -72,13 +75,38 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
         return withContext(Dispatchers.Default) { ExecutionRecord.decode(route.chat.roomId.value, query, reply) }
     }
 
-    fun phases() = rows
+    private var work by mutableStateOf(WorkView())
+    private val finished = linkedSetOf<String>()
+    var tasks by mutableStateOf<List<CurrentJob>>(emptyList())
+        private set
+    var pinned by mutableStateOf(false)
+    var chooseStop by mutableStateOf(false)
+
+    fun annotation(event: String): Int? {
+        val item = work.inChat(thread).singleOrNull { it.confirmed && it.event == event } ?: return null
+        return when (item.status) {
+            JobStatus.JOINED -> io.element.android.features.assistant.impl.R.string.work_added
+            JobStatus.UNKNOWN -> io.element.android.features.assistant.impl.R.string.work_unassigned
+            else -> null
+        }
+    }
+
+    private fun finished(turn: String) {
+        finished.add(turn)
+        if (finished.size > 256) finished.remove(finished.first())
+    }
+
+    fun phases() = if (!pinned) rows else rows.mapValues { (_, entries) -> entries.filterNot { it.active } }
+        .filterValues { it.isNotEmpty() }
 
     fun feedback(phase: ProgressPhase) = stops[phase.id.turn]?.feedback.takeIf { phase.active }
 
-    fun stopFromComposer(phase: ProgressPhase) {
+    fun stopFromComposer(phase: ProgressPhase, explicit: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        val current = ledger.active(now).singleOrNull() ?: return
+        if (explicit && !chooseStop) return
+        if (!explicit && quickStop?.id != phase.id) return
+        val current = ledger.active(now).singleOrNull { it.id == phase.id } ?: return
+        if (!canStop(current)) return
         if (!current.cancellable || current.id != phase.id || current.subscription != phase.subscription) return
         if (feedback(phase) == StopFeedback.PENDING || feedback(phase) == StopFeedback.DENIED) return
         val command = ProgressStop(
@@ -107,21 +135,39 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
             StopStatus.REQUESTED -> return // The runner may still complete normally.
             StopStatus.DENIED -> stops[result.turn] = attempt.copy(feedback = StopFeedback.DENIED)
             StopStatus.UNAVAILABLE -> stops[result.turn] = attempt.copy(feedback = StopFeedback.UNCONFIRMED)
-            else -> ledger.finish(result.request, result.turn, cancelled = result.status == StopStatus.CANCELLED)
+            else -> {
+                finished(result.turn)
+                ledger.finish(result.request, result.turn, cancelled = result.status == StopStatus.CANCELLED)
+            }
         }
     }
 
-    fun delivered(id: PhaseId) {
-        ledger.delivered(id)
+    fun canSelectStop(job: CurrentJob): Boolean {
+        val phase = job.phase ?: return false
+        return tasks.size > 1 && canStop(phase) && feedback(phase) != StopFeedback.PENDING
+    }
+
+    private fun canStop(phase: ProgressPhase): Boolean {
+        if (work.available && (!work.fresh || work.subscription != phase.subscription)) return false
+        return tasks.any { it.phase?.id == phase.id && it.stoppable } && feedback(phase) != StopFeedback.DENIED
+    }
+
+    fun delivered(receipt: ProgressPhase) {
+        if (receipt.state != WorkState.SEALED) finished(receipt.id.turn)
+        ledger.delivered(receipt.id)
         refresh()
     }
 
     private fun refresh() {
         val now = SystemClock.elapsedRealtime()
-        rows = ledger.visible(now)
-        live = rows.values.flatten().filter { it.active }
-        val active = ledger.active(now)
-        quickStop = active.singleOrNull()?.takeIf { phase -> phase.cancellable && feedback(phase) != StopFeedback.DENIED && live.any { it.id == phase.id } }
+        val visible = ledger.visible(now)
+        tasks = currentJobs(work, thread, visible.values.flatten(), finished)
+        live = tasks.mapNotNull { it.phase }
+        val ids = live.mapTo(mutableSetOf()) { it.id }
+        rows = visible.mapValues { (_, phases) -> phases.filter { !it.active || it.id in ids } }.filterValues { it.isNotEmpty() }
+        val active = ledger.active(now).filter { it.id.turn !in finished }
+        quickStop = active.singleOrNull()?.takeIf { tasks.size == 1 && canStop(it) }
+        if (tasks.size < 2) chooseStop = false
         for ((key, attempt) in stops.toMap()) {
             if (active.none { it.id.turn == key }) stops.remove(key)
             else if (attempt.feedback == StopFeedback.PENDING && now - attempt.at > 25_000) {
@@ -145,6 +191,20 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
             }
         }
         schedule()
+        if (route is PersonalWork) launch {
+            route.work.collect { update ->
+                if (work.available && (!update.available || update.generation != work.generation || update.subscription != work.subscription)) {
+                    ledger.disconnect()
+                    stops.clear()
+                    if (update.generation != work.generation) finished.clear()
+                }
+                update.inChat(thread).filter { it.confirmed && (it.status.ended || it.status == JobStatus.JOINED) }.forEach {
+                    finished(it.id)
+                }
+                work = update
+                schedule()
+            }
+        }
         route.snapshots.map { envelope ->
             val snapshot = protocol.snapshot(envelope.json, envelope.subscription)
             val result = if (snapshot == null && !envelope.disconnected) {
@@ -159,7 +219,10 @@ internal class ChatActivity(val route: AssistantProgressRoute, private val threa
                 now - received >= STALE_MS -> return@collect
                 snapshot != null -> {
                     ledger.accept(snapshot, received)
-                    if (snapshot.state.terminal) terminalRevision++
+                    if (snapshot.state.terminal) {
+                        if (snapshot.state != WorkState.SEALED) finished(snapshot.id.turn)
+                        terminalRevision++
+                    }
                 }
                 result != null -> acknowledge(envelope.subscription, result)
                 else -> return@collect
