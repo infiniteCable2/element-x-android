@@ -123,4 +123,24 @@
     <string name="screen_node_uncertain">Transfer unconfirmed. Check the device first. The code will not be sent again.</string>
     <string name="screen_node_permission">Pairing needs local network access. The camera is only needed to scan a QR code.</string>
     <string name="screen_node_close">Back to devices</string>
+    <string name="screen_node_search">Search nearby</string>
+    <string name="screen_node_search_help">Only select an address shown on your device. A search result does not verify its identity. You will need the eight digits and confirmation on the device.</string>
+    <string name="screen_node_searching">Searching for devices in setup mode for 20 seconds…</string>
+    <string name="screen_node_pick">Which address does your device show?</string>
+    <string name="screen_node_search_finished">Search finished. If your device is missing, check setup mode and the Wi-Fi network. On a hotspot or guest network, try the QR code or the address.</string>
+    <string name="screen_node_search_unavailable">Local search is unavailable. Use the QR code or enter the address.</string>
+    <string name="screen_node_search_again">Search again</string>
+    <string name="screen_node_other">Use another method</string>
+    <string name="screen_node_network">Connect a device to Wi-Fi</string>
+    <string name="screen_node_network_help">Set up Wi-Fi on the device first. Keep passwords on the device. Both devices must be able to reach each other and the gateway.</string>
+    <string name="screen_node_network_change">Changing Wi-Fi does not require pairing again. If devices are isolated, switch to a trusted shared network. Keep the existing identity.</string>
+    <string name="screen_node_car">Comma 4</string>
+    <string name="screen_node_car_hint">Park first. Choose Wi-Fi on the device, keep the node inactive and open “Pair with Element”. Confirm on the device while stationary.</string>
+    <string name="screen_node_show">Echo Show 8 or 5</string>
+    <string name="screen_node_show_hint">Use the Wi-Fi assistant on the display. Start pairing there if available. Compare the code on the display. Voice access is granted separately.</string>
+    <string name="screen_node_dot">Echo Dot</string>
+    <string name="screen_node_dot_hint">On supported Dot 2 and 3 models, use the device’s Bluetooth Wi-Fi setup first. Only proceed if the device provides a local comparison code and button confirmation.</string>
+    <string name="screen_node_board">ESP32 network device</string>
+    <string name="screen_node_board_hint">Use the individual sticker only to join the setup hotspot. Configure Wi-Fi in the local portal and rejoin your network. This board lacks a trusted local confirmation. Do not enter a gateway code in the portal.</string>
+    <string name="screen_node_methods">Back to pairing</string>
 </resources>

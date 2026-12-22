@@ -123,4 +123,24 @@
     <string name="screen_node_uncertain">Übergabe unbestätigt. Prüfe zuerst den Status am Gerät. Der Code wird nicht erneut gesendet.</string>
     <string name="screen_node_permission">Für die Kopplung ist Zugriff auf das lokale Netzwerk erforderlich. Die Kamera brauchst du nur für den QR-Code.</string>
     <string name="screen_node_close">Zur Geräteübersicht</string>
+    <string name="screen_node_search">In der Nähe suchen</string>
+    <string name="screen_node_search_help">Wähle nur die Adresse, die dein Gerät anzeigt. Ein Suchtreffer bestätigt keine Identität. Du brauchst noch die acht Ziffern und die Bestätigung am Gerät.</string>
+    <string name="screen_node_searching">Suche 20 Sekunden lang nach Geräten im Einrichtungsmodus …</string>
+    <string name="screen_node_pick">Welche Adresse zeigt dein Gerät?</string>
+    <string name="screen_node_search_finished">Suche beendet. Fehlt dein Gerät, prüfe den Einrichtungsmodus und das WLAN. Beim Hotspot oder im Gastnetz kannst du QR-Code oder Adresse versuchen.</string>
+    <string name="screen_node_search_unavailable">Lokale Suche nicht verfügbar. Verwende den QR-Code oder gib die Adresse ein.</string>
+    <string name="screen_node_search_again">Erneut suchen</string>
+    <string name="screen_node_other">Anderen Weg wählen</string>
+    <string name="screen_node_network">Gerät ins WLAN bringen</string>
+    <string name="screen_node_network_help">Richte das WLAN zuerst am Gerät ein. Gib keine WLAN-Passwörter in Element ein. Beide Geräte müssen sich gegenseitig und das Gateway erreichen können.</string>
+    <string name="screen_node_network_change">Für einen WLAN-Wechsel musst du nicht neu koppeln. Bei getrennten WLAN-Teilnehmern nutze ein gemeinsames vertrauenswürdiges Netz. Behalte die bestehende Identität.</string>
+    <string name="screen_node_car">Comma 4</string>
+    <string name="screen_node_car_hint">Parke zuerst. Wähle am Gerät das WLAN, lass die Node deaktiviert und öffne „Pair with Element“. Bestätige am Gerät im Stand.</string>
+    <string name="screen_node_show">Echo Show 8 oder 5</string>
+    <string name="screen_node_show_hint">Nutze den WLAN-Assistenten am Display. Starte dort die Kopplung, wenn verfügbar. Vergleiche den Code am Display. Die Sprachfreigabe erfolgt gesondert.</string>
+    <string name="screen_node_dot">Echo Dot</string>
+    <string name="screen_node_dot_hint">Nutze bei unterstützten Dot 2 und 3 zuerst die WLAN-Einrichtung des Geräts über Bluetooth. Fahre nur mit lokalem Vergleichscode und Tastenbestätigung fort.</string>
+    <string name="screen_node_board">ESP32-Netzwerkgerät</string>
+    <string name="screen_node_board_hint">Nutze den Aufkleber nur für den Einrichtungshotspot. Richte das WLAN im lokalen Portal ein und kehre ins Heimnetz zurück. Diesem Board fehlt eine sichere Bestätigung am Gerät. Gib im Portal keinen Gateway-Code ein.</string>
+    <string name="screen_node_methods">Zurück zur Kopplung</string>
 </resources>

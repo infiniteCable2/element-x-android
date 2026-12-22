@@ -70,7 +70,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 internal enum class SetupStage {
-    Choose, Scan, Address, Connecting, Compare, EnterCode, Waiting, Sending, Accepted, Failed, Uncertain, Permission,
+    Choose, Scan, Address, Connecting, Compare, EnterCode, Waiting, Sending, Accepted, Failed, Uncertain, Permission, Nearby, Network,
 }
 
 @Composable
@@ -82,13 +82,24 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
     var pending by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
     var attempt by remember { mutableStateOf<Job?>(null) }
     val offer = requireNotNull(devices.offer)
+    var search by remember { mutableStateOf<SearchState>(SearchState.Searching()) }
+    var round by remember { mutableStateOf(0) }
+    LaunchedEffect(stage, round) {
+        if (stage == SetupStage.Nearby) {
+            search = SearchState.Searching()
+            searchNearby(nearbyAddresses(context)) { search = it }
+        }
+    }
     var requested by remember { mutableStateOf(SetupStage.Choose) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         stage = if (result.isNotEmpty() && result.values.all { it }) requested else SetupStage.Permission
     }
 
     fun connect(input: String) {
-        if (stage != SetupStage.Scan && stage != SetupStage.Address) return
+        if (stage == SetupStage.Nearby) {
+            val addresses = (search as? SearchState.Searching)?.addresses ?: return
+            if (input !in addresses) return
+        } else if (stage != SetupStage.Scan && stage != SetupStage.Address) return
         val qr = stage == SetupStage.Scan
         stage = SetupStage.Connecting
         attempt = scope.launch {
@@ -109,7 +120,7 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
                 stage = SetupStage.Accepted
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                stage = if (setup?.delivering == true) SetupStage.Uncertain else SetupStage.Failed
+                stage = if (setup?.requested == true) SetupStage.Uncertain else SetupStage.Failed
             } finally {
                 pending = null
                 challenge = null
@@ -120,7 +131,18 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) attempt?.cancel()
+            if (event == Lifecycle.Event.ON_STOP) {
+                stage = when (stage) {
+                    SetupStage.Nearby, SetupStage.Scan -> SetupStage.Choose
+                    SetupStage.Connecting, SetupStage.Compare, SetupStage.EnterCode, SetupStage.Waiting -> SetupStage.Failed
+                    SetupStage.Sending -> SetupStage.Uncertain
+                    else -> stage
+                }
+                challenge = null
+                pending = null
+                search = SearchState.Searching()
+                attempt?.cancel()
+            }
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
@@ -128,12 +150,28 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
             attempt?.cancel()
         }
     }
-    val dismiss = { attempt?.cancel(); close() }
+    val dismiss: () -> Unit = {
+        when (stage) {
+            SetupStage.Network, SetupStage.Nearby, SetupStage.Address, SetupStage.Scan, SetupStage.Permission -> {
+                search = SearchState.Searching()
+                stage = SetupStage.Choose
+            }
+            else -> {
+                attempt?.cancel()
+                close()
+            }
+        }
+    }
     BackHandler(onBack = dismiss)
-    NodeSetupPanel(stage, offer.target.peer.value, challenge, dismiss, choose = { scan ->
-        requested = if (scan) SetupStage.Scan else SetupStage.Address
+    NodeSetupPanel(stage, offer.target.peer.value, challenge, dismiss, search = search, retry = { round++ }, choose = choose@{ next ->
+        if (stage != SetupStage.Choose) return@choose
+        if (next == SetupStage.Network) {
+            stage = next
+            return@choose
+        }
+        requested = next
         val needed = buildList {
-            if (scan) add(Manifest.permission.CAMERA)
+            if (next == SetupStage.Scan) add(Manifest.permission.CAMERA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
         }.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (needed.isEmpty()) stage = requested else permissions.launch(needed.toTypedArray())
@@ -155,13 +193,18 @@ internal fun NodeSetupPanel(
     gateway: String,
     challenge: SetupChallenge?,
     close: () -> Unit,
-    choose: (Boolean) -> Unit,
+    choose: (SetupStage) -> Unit,
     submit: (String) -> Unit,
+    search: SearchState = SearchState.Searching(),
+    retry: () -> Unit = {},
 ) {
     val colors = ElementTheme.colors
     val fonts = ElementTheme.typography
     val wide = Modifier.fillMaxWidth()
-    val done = stage in setOf(SetupStage.Failed, SetupStage.Uncertain, SetupStage.Accepted, SetupStage.Permission)
+    val done = stage in setOf(
+        SetupStage.Failed, SetupStage.Uncertain, SetupStage.Accepted, SetupStage.Permission,
+        SetupStage.Network, SetupStage.Nearby, SetupStage.Address, SetupStage.Scan,
+    )
     Surface(color = colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 20.dp, vertical = 10.dp)) {
             TextButton(stringResource(if (done) R.string.screen_assistant_back else R.string.screen_assistant_pair_cancel), close)
@@ -183,6 +226,8 @@ internal fun NodeSetupPanel(
                     }
                     val instruction = when (stage) {
                         SetupStage.Choose -> R.string.screen_node_choose
+                        SetupStage.Nearby -> R.string.screen_node_search_help
+                        SetupStage.Network -> R.string.screen_node_network_help
                         SetupStage.Scan -> R.string.screen_node_scan_help
                         SetupStage.Address -> R.string.screen_node_address_help
                         SetupStage.Connecting -> R.string.screen_node_connecting
@@ -197,15 +242,20 @@ internal fun NodeSetupPanel(
                     }
                     Text(stringResource(instruction), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = fonts.fontBodyLgRegular)
                     when (stage) {
+                        SetupStage.Nearby -> NearbyPanel(search, submit, retry, close)
+                        SetupStage.Network -> SetupNetworkHelp(close)
+                        SetupStage.Permission -> Button(stringResource(R.string.screen_node_other), close, wide)
                         SetupStage.Choose -> {
-                            Button(
-                                stringResource(R.string.screen_node_scan), { choose(true) }, wide,
+                            Button(stringResource(R.string.screen_node_search), { choose(SetupStage.Nearby) }, wide)
+                            OutlinedButton(
+                                stringResource(R.string.screen_node_scan), { choose(SetupStage.Scan) }, wide,
                                 leadingIcon = IconSource.Vector(CompoundIcons.QrCode()),
                             )
                             OutlinedButton(
-                                stringResource(R.string.screen_node_manual), { choose(false) }, wide,
+                                stringResource(R.string.screen_node_manual), { choose(SetupStage.Address) }, wide,
                                 leadingIcon = IconSource.Vector(CompoundIcons.Key()),
                             )
+                            TextButton(stringResource(R.string.screen_node_network), { choose(SetupStage.Network) }, wide)
                         }
                         SetupStage.Scan -> QrCodeCameraView(
                             onScanQrCode = { submit(if (it.size <= 180) it.decodeToString() else "") },

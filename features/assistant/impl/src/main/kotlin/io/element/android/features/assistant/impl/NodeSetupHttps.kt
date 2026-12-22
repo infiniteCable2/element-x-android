@@ -66,7 +66,9 @@ internal fun onLink(local: Inet4Address, prefix: Int, remote: Inet4Address): Boo
     return ((target xor number(local)) and hosts.inv()) == 0 && (target and hosts) !in listOf(0, hosts)
 }
 
-private fun requireWifiNeighbor(target: Inet4Address) {
+internal fun SetupEndpoint.ipv4() = InetAddress.getByAddress(host.split('.').map { it.toInt().toByte() }.toByteArray()) as Inet4Address
+
+internal fun requireWifiNeighbor(target: Inet4Address) {
     check(NetworkInterface.getNetworkInterfaces().asSequence().any { net ->
         net.name.matches(Regex("(wlan|swlan|softap|ap)[0-9]+")) && net.isUp &&
             net.interfaceAddresses.any { addr ->
@@ -80,7 +82,7 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint) : SetupLink {
     private val trust = SetupTrust(endpoint)
     override val pin get() = trust.pin
     private val secret = randomBytes().toHexString()
-    private val target = InetAddress.getByAddress(endpoint.host.split('.').map { it.toInt().toByte() }.toByteArray()) as Inet4Address
+    private val target = endpoint.ipv4()
     private val client by lazy {
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         OkHttpClient.Builder()

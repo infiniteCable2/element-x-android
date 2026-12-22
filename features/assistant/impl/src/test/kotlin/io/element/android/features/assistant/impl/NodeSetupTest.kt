@@ -186,6 +186,21 @@ class NodeSetupTest {
     }
 
     @Test
+    fun concurrentAttemptAndSecondTapNeverIssueTwice() = runTest {
+        val device = Device()
+        val decision = kotlinx.coroutines.CompletableDeferred<String>()
+        val first = launch { device.pair { decision.await() } }
+        testScheduler.runCurrent()
+        assertThat(runCatching { device.pair() }.isFailure).isTrue()
+        assertThat(device.operator.issued).isEqualTo(0)
+        decision.complete("17990057")
+        first.join()
+        assertThat(runCatching { device.pair() }.isFailure).isTrue()
+        assertThat(device.calls).containsExactly("start", "reveal", "status", "finish").inOrder()
+        assertThat(device.operator.issued).isEqualTo(1)
+    }
+
+    @Test
     fun localIpOnlyAndExactQr() {
         for (bad in listOf("127.0.0.1:8123", "100.64.0.1:8443", "10.0.01.4:8443", "172.32.0.2:9999", "8.8.8.8:8080",
             "host.invalid:8123", "192.168.1.1:80", "10.2.3.4:65536", "$address/path", "$address?x", "$address@host")) {

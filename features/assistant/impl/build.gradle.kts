@@ -10,7 +10,10 @@ plugins {
     id("io.element.android-compose-library")
 }
 
-android { namespace = "io.element.android.features.assistant.impl" }
+android {
+    namespace = "io.element.android.features.assistant.impl"
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
 setupDependencyInjection()
 
 dependencies {
@@ -28,5 +31,5 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.androidx.activity.compose)
     implementation(projects.features.lockscreen.api)
-    testCommonDependencies(libs)
+    testCommonDependencies(libs, true)
 }

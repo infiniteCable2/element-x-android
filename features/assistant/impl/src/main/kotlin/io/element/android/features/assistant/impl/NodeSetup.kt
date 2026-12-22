@@ -101,7 +101,9 @@ internal class NodeSetup(
     private val client: ByteArray = randomBytes(),
 ) {
     private var session: String? = null
-    private var used = false
+    private val used = java.util.concurrent.atomic.AtomicBoolean()
+    var requested = false
+        private set
     var delivering = false
         private set
 
@@ -115,8 +117,7 @@ internal class NodeSetup(
         approve: suspend (SetupChallenge) -> String,
         issue: suspend (SetupPeer) -> SetupGrant,
     ) {
-        check(!used)
-        used = true
+        check(used.compareAndSet(false, true))
         try {
             val start = elapsed()
             val hello = link.post("start", buildJsonObject { put("commit", client.digestHex()) })
@@ -149,6 +150,7 @@ internal class NodeSetup(
                 }
                 currentCoroutineContext().ensureActive()
                 check(elapsed() < deadline)
+                requested = true
                 val grant = issue(peer)
                 currentCoroutineContext().ensureActive()
                 check(elapsed() < deadline && grant.expires > now())
