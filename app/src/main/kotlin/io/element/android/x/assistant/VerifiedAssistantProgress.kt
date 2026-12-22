@@ -6,6 +6,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.element.android.features.assistant.api.PersonalWork
+import io.element.android.features.assistant.api.WorkView
+import io.element.android.features.assistant.impl.WorkWindow
 import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.core.DeviceId
@@ -15,9 +18,9 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannelFactory
 import io.element.android.libraries.matrix.api.device.MatrixDevicePeer
 import io.element.android.libraries.preferences.api.store.AssistantChat
-import io.element.android.libraries.preferences.api.store.AssistantProgressWire
 import io.element.android.libraries.preferences.api.store.AssistantProgressRoute
 import io.element.android.libraries.preferences.api.store.AssistantProgressSource
+import io.element.android.libraries.preferences.api.store.AssistantProgressWire
 import io.element.android.libraries.preferences.api.store.ProgressEnvelope
 import io.element.android.libraries.preferences.api.store.ProgressQuery
 import io.element.android.libraries.preferences.api.store.ProgressReply
@@ -31,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,6 +92,14 @@ internal fun detailsRequest(room: RoomId, subscription: String, query: ProgressQ
     query.thread?.let { put("thread_id", it) }
 }.toString()
 
+private class WorkRoute(
+    chat: AssistantChat,
+    snapshots: Flow<ProgressEnvelope>,
+    override val work: Flow<WorkView>,
+    details: suspend (ProgressQuery) -> ProgressReply?,
+    stop: suspend (ProgressStop) -> Boolean,
+) : AssistantProgressRoute(chat, snapshots, details, stop), PersonalWork
+
 @ContributesBinding(AppScope::class)
 @SingleIn(AppScope::class)
 @Inject
@@ -98,7 +110,7 @@ class VerifiedAssistantProgress(
     private val channels: EncryptedDeviceChannelFactory,
     @AppCoroutineScope private val scope: CoroutineScope,
 ) : AssistantProgressSource {
-    private class Lease(val owner: CoroutineScope, val stream: Flow<ProgressEnvelope>, var readers: Int = 0)
+    private class Lease(val owner: CoroutineScope, val stream: Flow<ProgressEnvelope>, val work: WorkWindow, var readers: Int = 0)
     private class Sender(
         val subscription: String,
         val send: suspend (String) -> Boolean,
@@ -119,7 +131,7 @@ class VerifiedAssistantProgress(
             .distinctUntilChanged()
             .map { chat ->
                 if (chat?.confirmedAssistantUserId == null || chat.confirmedAssistantDeviceId == null) null
-                else AssistantProgressRoute(chat, shared(chat), details = { query ->
+                else WorkRoute(chat, shared(chat) { it.stream }, shared(chat) { it.work.state }, details = { query ->
                     val sender = synchronized(leases) { senders[chat] }
                     sender?.query?.invoke(query)
                 }) { command ->
@@ -130,20 +142,22 @@ class VerifiedAssistantProgress(
             .catch { emit(null) }
 
     // The gateway allows one subscription per device and room. A thread and the main timeline may coexist.
-    private fun shared(chat: AssistantChat) = flow {
+    private fun <T> shared(chat: AssistantChat, select: (Lease) -> Flow<T>) = flow {
         val lease = synchronized(leases) {
             leases.getOrPut(chat) {
                 val owner = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-                val stream = subscribe(chat).retryWhen { _, attempt ->
+                val work = WorkWindow(chat.roomId.value)
+                val stream = subscribe(chat, work).retryWhen { _, attempt ->
+                    work.disconnect()
                     emit(ProgressEnvelope("", "", disconnected = true))
                     delay(5_000L * (attempt + 1).coerceAtMost(6))
                     true
-                }.shareIn(owner, SharingStarted.Lazily, replay = 24)
-                Lease(owner, stream)
+                }.shareIn(owner, SharingStarted.Eagerly, replay = 24)
+                Lease(owner, stream, work)
             }.also { it.readers++ }
         }
         try {
-            emitAll(lease.stream)
+            emitAll(select(lease))
         } finally {
             synchronized(leases) {
                 if (--lease.readers == 0) {
@@ -162,9 +176,13 @@ class VerifiedAssistantProgress(
         }
     }
 
-    private fun subscribe(chat: AssistantChat): Flow<ProgressEnvelope> = channelFlow {
-        val confirmed = capability.inspect(chat) ?: error("No capability proof")
+    private fun subscribe(chat: AssistantChat, work: WorkWindow): Flow<ProgressEnvelope> = channelFlow {
+        val confirmed = capability.inspect(chat) ?: run {
+            work.revoke()
+            error("No capability proof")
+        }
         if (!confirmed.supportsProgress || !chat.hasSameConfirmedAssistantAs(confirmed.agent.chat)) {
+            work.revoke()
             send(ProgressEnvelope("", "", disconnected = true))
             return@channelFlow
         }
@@ -175,6 +193,7 @@ class VerifiedAssistantProgress(
         val type = AssistantProgressWire.TYPE
         val pending = ConcurrentHashMap<String, CompletableDeferred<ProgressReply?>>()
         val channel = channels.create(client, peer, setOf(type))
+        val reload = Channel<Unit>(Channel.CONFLATED)
         // Register before sending. The first snapshot may arrive immediately, even before send returns.
         val receiver = launch(start = CoroutineStart.UNDISPATCHED) {
             channel.messages.collect { message ->
@@ -189,6 +208,9 @@ class VerifiedAssistantProgress(
                     if (obj["v"] != JsonPrimitive(AssistantProgressWire.VERSION) || obj["subscription_id"] != JsonPrimitive(subscription)) return@collect
                     // Never put personal detail replies in the shared replay buffer.
                     when (obj["kind"]) {
+                        JsonPrimitive("work_snapshot"), JsonPrimitive("work_change") -> {
+                            if (raw.toByteArray().size <= 16 * 1024 && work.receive(obj)) reload.trySend(Unit)
+                        }
                         JsonPrimitive("details_result") -> {
                             val nonce = (obj["detail_id"] as? JsonPrimitive)?.content ?: return@collect
                             pending[nonce]?.complete(ProgressReply(subscription, raw))
@@ -234,12 +256,37 @@ class VerifiedAssistantProgress(
                 }
             }
             synchronized(leases) { senders[chat] = sender }
-            while (receiver.isActive) {
-                withTimeout(10_000) {
-                    check(client.verifiedAssistantPeer(chat.sessionId, chat.roomId) == user)
-                    channel.send(type, progressRequest(chat.roomId, subscription, true)).getOrThrow()
+            // Optional reads never delay the lease renewal or ordinary phase delivery.
+            val reader = launch {
+                for (signal in reload) {
+                    val payload = work.request(subscription)
+                    val sent = try {
+                        withTimeoutOrNull(8_000) { transmit(payload) } == true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!sent) work.disconnect()
+                    delay(2_000)
                 }
-                delay(30_000)
+            }
+            try {
+                while (receiver.isActive) {
+                    withTimeout(10_000) {
+                        if (client.verifiedAssistantPeer(chat.sessionId, chat.roomId) != user) {
+                            work.revoke()
+                            error("Assistant no longer verified")
+                        }
+                        channel.send(type, progressRequest(chat.roomId, subscription, true)).getOrThrow()
+                    }
+                    reload.trySend(Unit)
+                    delay(15_000)
+                    work.expire(subscription)
+                    delay(15_000)
+                }
+            } finally {
+                reader.cancel()
             }
         } finally {
             synchronized(leases) {

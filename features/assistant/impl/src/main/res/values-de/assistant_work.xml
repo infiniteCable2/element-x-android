@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="work_current">Aktuelle Aufträge</string>
+    <string name="work_all">Alle Aufträge</string>
+    <string name="work_active">Aktiv</string>
+    <string name="work_input">Wartet auf dich</string>
+    <string name="work_planned">Geplant</string>
+    <string name="work_ended">Beendet</string>
+    <string name="work_partial">Auswahl · weitere Aufträge möglich</string>
+    <string name="work_uncertain">Stand unbestätigt</string>
+    <string name="work_empty">Keine Aufträge in dieser Ansicht</string>
+    <string name="work_ended_hint">Nur noch verfügbare Abschlussbelege werden angezeigt.</string>
+    <string name="work_back">Zurück</string>
+    <string name="work_chat">Zur Nachricht</string>
+    <string name="work_inbox">Anfragen öffnen</string>
+    <string name="work_jobs">%1$d aktive Aufträge</string>
+    <string name="work_child">Teil von %1$s</string>
+    <string name="work_stop">Ausgewählten Auftrag stoppen</string>
+    <string name="work_added">Zum Auftrag hinzugefügt</string>
+    <string name="work_unassigned">Zuordnung offen</string>
+    <string name="work_running">In Bearbeitung</string>
+    <string name="work_waiting">Wartet</string>
+    <string name="work_completed">Abgeschlossen</string>
+    <string name="work_failed">Fehlgeschlagen</string>
+    <string name="work_cancelled">Abgebrochen</string>
+    <string name="work_matrix">Chat-Auftrag</string>
+    <string name="work_session">Sitzung</string>
+    <string name="work_subagent">Unterauftrag</string>
+    <string name="work_media">Medienverarbeitung</string>
+    <string name="work_cron">Zeitauftrag</string>
+    <string name="work_development">Entwicklung</string>
+    <string name="work_talk">Sprachauftrag</string>
+    <string name="work_not_available">Keine bestätigte Auftragsliste verfügbar</string>
+    <string name="work_waiting_count">%1$d warten</string>
+    <string name="work_next">Nächster Lauf · %1$s</string>
+    <string name="work_updated">Aktualisiert · %1$s</string>
+    <string name="work_started">Begonnen · %1$s</string>
+    <string name="work_interval">Verfügbare Belege · %1$s – %2$s</string>
+    <string name="work_assistant">Assistenz</string>
+</resources>

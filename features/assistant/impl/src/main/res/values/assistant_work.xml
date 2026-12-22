@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="work_current">Current tasks</string>
+    <string name="work_all">All tasks</string>
+    <string name="work_active">Active</string>
+    <string name="work_input">Waiting for you</string>
+    <string name="work_planned">Scheduled</string>
+    <string name="work_ended">Finished</string>
+    <string name="work_partial">Selection · other tasks may exist</string>
+    <string name="work_uncertain">Status unconfirmed</string>
+    <string name="work_empty">No tasks in this view</string>
+    <string name="work_ended_hint">Only available completion records are shown.</string>
+    <string name="work_back">Back</string>
+    <string name="work_chat">Go to message</string>
+    <string name="work_inbox">Open requests</string>
+    <string name="work_jobs">%1$d active tasks</string>
+    <string name="work_child">Part of %1$s</string>
+    <string name="work_stop">Stop selected task</string>
+    <string name="work_added">Added to task</string>
+    <string name="work_unassigned">Assignment pending</string>
+    <string name="work_running">In progress</string>
+    <string name="work_waiting">Waiting</string>
+    <string name="work_completed">Completed</string>
+    <string name="work_failed">Failed</string>
+    <string name="work_cancelled">Cancelled</string>
+    <string name="work_matrix">Chat task</string>
+    <string name="work_session">Session</string>
+    <string name="work_subagent">Subtask</string>
+    <string name="work_media">Media processing</string>
+    <string name="work_cron">Scheduled task</string>
+    <string name="work_development">Development</string>
+    <string name="work_talk">Voice task</string>
+    <string name="work_not_available">No confirmed task list available</string>
+    <string name="work_waiting_count">%1$d waiting</string>
+    <string name="work_next">Next run · %1$s</string>
+    <string name="work_updated">Updated · %1$s</string>
+    <string name="work_started">Started · %1$s</string>
+    <string name="work_interval">Available records · %1$s – %2$s</string>
+    <string name="work_assistant">Assistant</string>
+</resources>

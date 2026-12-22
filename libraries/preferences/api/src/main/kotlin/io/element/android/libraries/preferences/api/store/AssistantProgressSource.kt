@@ -17,7 +17,7 @@ fun interface AssistantProgressSource {
     fun observe(account: SessionId, room: RoomId): Flow<AssistantProgressRoute?>
 }
 
-class AssistantProgressRoute(
+open class AssistantProgressRoute(
     val chat: AssistantChat,
     val snapshots: Flow<ProgressEnvelope>,
     val details: suspend (ProgressQuery) -> ProgressReply? = { null },
