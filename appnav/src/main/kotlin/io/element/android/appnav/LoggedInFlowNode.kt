@@ -82,12 +82,15 @@ import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatch
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.featureflag.api.FeatureFlagService
+import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.core.asEventId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.room.JoinedRoom
@@ -103,12 +106,12 @@ import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.api.watchers.AnalyticsRoomListStateWatcher
 import io.element.android.services.appnavstate.api.AppNavigationStateService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.parcelize.Parcelize
 import timber.log.Timber
@@ -341,6 +344,19 @@ class LoggedInFlowNode(
 
                     override fun navigateToSettings() {
                         backstack.push(NavTarget.Settings())
+                    }
+
+                    override fun navigateToWorkRoom(room: RoomId, event: EventId, thread: ThreadId?) {
+                        lifecycleScope.launch {
+                            val target = attachRoom(
+                                roomIdOrAlias = room.toRoomIdOrAlias(),
+                                initialElement = RoomNavigationTarget.Root(eventId = thread?.asEventId() ?: event),
+                                clearBackstack = false,
+                            )
+                            if (thread != null && featureFlagService.isFeatureEnabled(FeatureFlags.Threads)) {
+                                target.attachThread(thread, event)
+                            }
+                        }
                     }
 
                     override fun navigateToAddAssistant() {

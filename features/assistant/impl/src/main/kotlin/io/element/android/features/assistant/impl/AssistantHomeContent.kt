@@ -13,6 +13,7 @@ fun interface AssistantHomeContent {
         list: LazyListState,
         add: () -> Unit,
         openSettings: () -> Unit,
+        openWork: (io.element.android.libraries.matrix.api.core.RoomId?, String?) -> Unit,
         conversation: @Composable (RoomSummary, Boolean, String?) -> Unit,
     )
 }

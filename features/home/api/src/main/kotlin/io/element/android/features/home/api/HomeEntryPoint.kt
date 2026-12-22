@@ -30,6 +30,9 @@ interface HomeEntryPoint : FeatureEntryPoint {
         val assistantRoomOpenings: Flow<RoomId> get() = emptyFlow()
 
         fun navigateToRoom(roomId: RoomId, eventId: EventId?, joinedRoom: JoinedRoom?)
+        fun navigateToWorkRoom(room: RoomId, event: EventId, thread: io.element.android.libraries.matrix.api.core.ThreadId?) {
+            if (thread == null) navigateToRoom(room, event, null)
+        }
         fun navigateToAddAssistant()
         fun navigateToCreateRoom()
         fun navigateToCreateSpace()

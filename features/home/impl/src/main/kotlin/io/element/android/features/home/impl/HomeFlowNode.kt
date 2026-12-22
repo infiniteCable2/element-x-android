@@ -130,6 +130,9 @@ class HomeFlowNode(
         data object Root : NavTarget
 
         @Parcelize
+        data class Work(val room: RoomId?, val focus: String?) : NavTarget
+
+        @Parcelize
         data class ReportRoom(val roomId: RoomId) : NavTarget
 
         @Parcelize
@@ -226,7 +229,10 @@ class HomeFlowNode(
                     homeState = state,
                     attentionBanner = { AssistantInboxShortcut(matrixClient.sessionId) },
                     assistantContent = { list ->
-                        assistantHome.Render(matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings) { room, main, activity ->
+                        assistantHome.Render(
+                            matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings,
+                            openWork = { room, job -> backstack.push(NavTarget.Work(room, job)) },
+                        ) { room, main, activity ->
                             val summary = androidx.compose.runtime.remember(room) { summaryFactory.create(room) }
                             io.element.android.features.home.impl.components.AssistantConversationRow(summary, main, activity) {
                                 navigateToRoom(room.roomId, null)
@@ -300,6 +306,12 @@ class HomeFlowNode(
                     buildContext = buildContext,
                     room = room,
                     listType = ChangeRoomMemberRolesListType.SelectNewOwnersWhenLeaving,
+                )
+            }
+            is NavTarget.Work -> node(buildContext) { modifier ->
+                io.element.android.features.assistant.impl.WorkPage(
+                    matrixClient, navTarget.room, navTarget.focus, back = { backstack.pop() },
+                    open = callback::navigateToWorkRoom, modifier = modifier,
                 )
             }
             NavTarget.Root -> rootNode(buildContext)

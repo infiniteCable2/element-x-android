@@ -142,6 +142,8 @@ class AssistantInbox(private val access: AssistantOperatorAccess) {
 
 @ContributesTo(AppScope::class)
 interface AssistantConsoleBindings {
+    fun workDirectory(): io.element.android.libraries.preferences.api.store.AssistantNavigation
+    fun workSource(): io.element.android.libraries.preferences.api.store.AssistantProgressSource
     fun conversationOpener(): AssistantConversationOpener
     fun assistantOperator(): AssistantOperatorAccess
     fun assistantInbox(): AssistantInbox

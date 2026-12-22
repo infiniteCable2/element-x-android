@@ -24,23 +24,33 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.assistant.api.JobStatus
 import io.element.android.features.assistant.impl.AssistantHomeContent
+import io.element.android.features.assistant.impl.WorkLine
+import io.element.android.features.assistant.impl.displayTitle
+import io.element.android.features.assistant.impl.statusLabel
+import io.element.android.features.assistant.impl.workRooms
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantProgressSource
 import io.element.android.x.R
+import io.element.android.features.assistant.impl.R as WorkR
 
 @ContributesBinding(AppScope::class)
 class AssistantHomeScreen(
     private val directory: AssistantDirectory,
+    private val workSource: AssistantProgressSource,
     private val activityLabel: io.element.android.features.assistant.impl.AssistantActivityLabel,
     private val preferences: AppPreferencesStore,
 ) : AssistantHomeContent {
     @Composable
     override fun Render(
         client: MatrixClient, list: LazyListState, add: () -> Unit, openSettings: () -> Unit,
+        openWork: (RoomId?, String?) -> Unit,
         conversation: @Composable (RoomSummary, Boolean, String?) -> Unit,
     ) {
         val account = client.sessionId
@@ -71,9 +81,30 @@ class AssistantHomeScreen(
         val previousOperator by remember(account) { directory.operator(account) }.collectAsState(initial = null)
         val needsReview = primary != null && (previousNode?.let { it.sessionId == account && !it.hasSameTargetAs(primary) } == true ||
             previousOperator?.hasSameConfirmedAssistantAs(primary) == false)
+        val work = workRooms(account, navigation, conversations, workSource)
+        val preview = work.flatMap { agent ->
+            agent.view.jobs.filter { it.active }.map { agent to it }
+        }.sortedByDescending { it.second.updated ?: it.second.started ?: 0L }.take(2)
         AssistantHomeList(list, conversations, primary, navigation != null, add, ::settings,
-            review = openSettings.takeIf { needsReview }) { room, main ->
-            conversation(room, main, activityLabel.title(account, room.roomId))
+            review = openSettings.takeIf { needsReview }, beforeChats = {
+                if (preview.isNotEmpty()) item(key = "work-header") {
+                    Text(
+                        stringResource(WorkR.string.work_current), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = ElementTheme.typography.fontBodyMdMedium, color = ElementTheme.colors.textSecondary,
+                    )
+                }
+                items(preview, key = { (agent, job) -> "work-${agent.id.value}-${job.id}" }) { (agent, job) ->
+                    WorkLine(
+                        job.displayTitle(), agent.name + " · " + stringResource(job.statusLabel()), job.status == JobStatus.RUNNING,
+                    ) { openWork(agent.id, job.id) }
+                }
+                if (work.isNotEmpty()) item(key = "work-all") {
+                    WorkLine(stringResource(WorkR.string.work_all), null, false) { openWork(null, null) }
+                    io.element.android.libraries.designsystem.theme.components.HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                }
+            }) { room, main ->
+            val hidden = work.any { it.id == room.roomId }
+            conversation(room, main, if (hidden) null else activityLabel.title(account, room.roomId))
         }
     }
 }
@@ -87,6 +118,7 @@ internal fun AssistantHomeList(
     add: () -> Unit,
     settings: (String) -> Unit,
     review: (() -> Unit)?,
+    beforeChats: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
     conversation: @Composable (RoomSummary, Boolean) -> Unit,
 ) {
     LazyColumn(state = list, contentPadding = PaddingValues(bottom = 104.dp)) {
@@ -97,6 +129,7 @@ internal fun AssistantHomeList(
                 AssistantSetupButton(text = stringResource(R.string.assistant_add_title), onClick = add, modifier = Modifier.fillMaxWidth())
             }
         }
+        beforeChats()
         items(rooms, key = { it.roomId.value }) { room -> conversation(room, room.roomId == main?.roomId) }
         if (rooms.any { it.roomId == main?.roomId }) {
             item { io.element.android.libraries.designsystem.theme.components.HorizontalDivider(Modifier.padding(horizontal = 16.dp)) }

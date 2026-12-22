@@ -1,0 +1,97 @@
+[
+  {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "subscription_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "query_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "kind": "work_list"
+  },
+  {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "subscription_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "query_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "generation": "cccccccccccccccccccccccccccccccc",
+    "kind": "work_snapshot",
+    "rev": 1,
+    "complete": true,
+    "items": [
+      {
+        "id": "11111111111111111111111111111111",
+        "request_event_id": "$request",
+        "source": "matrix",
+        "state": "running",
+        "title": "Programm testen"
+      },
+      {
+        "id": "22222222222222222222222222222222",
+        "request_event_id": "$second",
+        "source": "matrix",
+        "state": "waiting"
+      }
+    ]
+  },
+  {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "subscription_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "query_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "generation": "cccccccccccccccccccccccccccccccc",
+    "kind": "work_change",
+    "rev": 2,
+    "complete": true,
+    "items": [
+      {
+        "id": "11111111111111111111111111111111",
+        "request_event_id": "$request",
+        "source": "matrix",
+        "state": "running",
+        "title": "Programm testen"
+      },
+      {
+        "id": "22222222222222222222222222222222",
+        "request_event_id": "$second",
+        "source": "matrix",
+        "state": "joined",
+        "parent_id": "11111111111111111111111111111111"
+      },
+      {
+        "id": "33333333333333333333333333333333",
+        "source": "subagent",
+        "parent_id": "11111111111111111111111111111111",
+        "state": "running"
+      }
+    ]
+  },
+  {
+    "v": 1,
+    "room_id": "!room:example.org",
+    "subscription_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "query_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "generation": "cccccccccccccccccccccccccccccccc",
+    "kind": "work_change",
+    "rev": 3,
+    "complete": true,
+    "items": [
+      {
+        "id": "11111111111111111111111111111111",
+        "request_event_id": "$request",
+        "source": "matrix",
+        "state": "completed",
+        "title": "Programm testen"
+      },
+      {
+        "id": "33333333333333333333333333333333",
+        "source": "subagent",
+        "parent_id": "11111111111111111111111111111111",
+        "state": "running"
+      },
+      {
+        "id": "44444444444444444444444444444444",
+        "source": "cron",
+        "state": "scheduled",
+        "next_ms": 1800000000000
+      }
+    ]
+  }
+]
