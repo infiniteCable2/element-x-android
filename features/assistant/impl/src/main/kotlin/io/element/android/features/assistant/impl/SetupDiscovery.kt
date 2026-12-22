@@ -2,6 +2,7 @@
 package io.element.android.features.assistant.impl
 
 import android.content.Context
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.nsd.NsdManager
@@ -22,19 +23,28 @@ import java.util.concurrent.Executor
 internal const val PAIR_SERVICE = "_openclaw-pair._tcp."
 private const val SEARCH_MS = 20_000L
 
+private fun isPairService(type: String?) =
+    type?.removePrefix(".")?.removeSuffix(".")?.removeSuffix(".local") == PAIR_SERVICE.dropLast(1)
+
+private val NsdServiceInfo.sourceNetwork: Network?
+    get() = if (Build.VERSION.SDK_INT >= 33) network else null
+
 /** Keys only disambiguate NSD callbacks. Never display service names or read TXT data. */
 internal class SetupCandidates {
     private val slots = mutableMapOf<String, Slot>()
-    private class Slot(val token: Any, var addresses: List<String> = emptyList())
+    private class Slot(val token: Any, val network: Network?, var addresses: List<String> = emptyList())
 
-    fun found(name: String, type: String): Any? {
-        val service = type.removePrefix(".").removeSuffix(".").removeSuffix(".local")
-        if (service != PAIR_SERVICE.dropLast(1)) return null
+    fun found(name: String, type: String, network: Network? = null): Any? {
+        if (!isPairService(type)) return null
         if (name.length !in 1..63 || slots.size >= 12 || name in slots) return null
-        return Any().also { slots[name] = Slot(it) }
+        return Any().also { slots[name] = Slot(it, network) }
     }
 
-    fun lost(name: String) = slots.remove(name)?.token
+    fun lost(name: String, network: Network? = null): Any? {
+        if (slots[name]?.network != network) return null
+        return slots.remove(name)?.token
+    }
+
     fun active(token: Any) = slots.values.any { it.token === token }
 
     fun update(token: Any, hosts: List<Inet4Address>, port: Int) {
@@ -92,7 +102,7 @@ internal class NsdSearch(
     private val candidates = SetupCandidates()
     private val callbacks = mutableMapOf<Any, () -> Unit>()
     private val queued = linkedMapOf<Any, NsdServiceInfo>()
-    private var resolving = false
+    private var resolving: Any? = null
     private var closed = false
     private val executor = Executor { it.run() }
 
@@ -126,7 +136,7 @@ internal class NsdSearch(
     @Synchronized
     override fun onServiceFound(info: NsdServiceInfo) {
         if (closed) return
-        val token = candidates.found(info.serviceName ?: return, info.serviceType ?: return) ?: return
+        val token = candidates.found(info.serviceName ?: return, info.serviceType ?: return, info.sourceNetwork) ?: return
         if (Build.VERSION.SDK_INT >= 34) {
             watch(token, info)
         } else {
@@ -137,8 +147,8 @@ internal class NsdSearch(
 
     @Synchronized
     override fun onServiceLost(info: NsdServiceInfo) {
-        if (closed) return
-        val token = candidates.lost(info.serviceName ?: return) ?: return
+        if (closed || !isPairService(info.serviceType)) return
+        val token = candidates.lost(info.serviceName ?: return, info.sourceNetwork) ?: return
         queued.remove(token)
         callbacks.remove(token)?.let { runCatching { it() }.getOrNull() }
         publish(candidates.addresses())
@@ -151,10 +161,15 @@ internal class NsdSearch(
         publish(candidates.addresses())
     }
 
+    private fun matches(info: NsdServiceInfo, answer: NsdServiceInfo): Boolean =
+        answer.serviceName == info.serviceName && isPairService(answer.serviceType) &&
+            info.sourceNetwork == answer.sourceNetwork
+
     @RequiresApi(34)
     private fun watch(token: Any, info: NsdServiceInfo) {
         val callback = object : NsdManager.ServiceInfoCallback {
             override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+                if (!matches(info, serviceInfo)) return
                 update(token, serviceInfo.hostAddresses.filterIsInstance<Inet4Address>(), serviceInfo.port)
             }
 
@@ -170,17 +185,20 @@ internal class NsdSearch(
     @Synchronized
     @Suppress("DEPRECATION")
     private fun next() {
-        if (closed || resolving || queued.isEmpty()) return
+        if (closed || resolving != null || queued.isEmpty()) return
         val token = queued.keys.first()
         val info = queued.remove(token) ?: return
-        resolving = true
+        resolving = token
         val listener = object : NsdManager.ResolveListener {
             override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = complete(null)
             override fun onServiceResolved(serviceInfo: NsdServiceInfo) = complete(serviceInfo)
 
             private fun complete(resolved: NsdServiceInfo?) = synchronized(this@NsdSearch) {
-                resolving = false
-                if (resolved != null) update(token, listOfNotNull(resolved.host as? Inet4Address), resolved.port)
+                if (closed || resolving !== token) return@synchronized
+                resolving = null
+                if (resolved != null && matches(info, resolved)) {
+                    update(token, listOfNotNull(resolved.host as? Inet4Address), resolved.port)
+                }
                 next()
             }
         }

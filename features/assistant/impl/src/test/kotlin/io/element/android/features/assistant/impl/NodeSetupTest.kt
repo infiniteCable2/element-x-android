@@ -79,6 +79,8 @@ class NodeSetupTest {
         var remaining = 120000
         var now = 0L
         var breakFinish = false
+        var finishSession = session
+        var holdFinish = false
         var waitOnce = false
         val calls = mutableListOf<String>()
         val operator = Operator()
@@ -111,7 +113,8 @@ class NodeSetupTest {
                 "finish" -> {
                     assertThat(body).isEqualTo(JsonObject(response() + ("session" to JsonPrimitive(session))))
                     if (breakFinish) error("Lost reply")
-                    "accepted"
+                    if (holdFinish) awaitCancellation()
+                    return buildJsonObject { put("session", finishSession); put("state", "accepted") }
                 }
                 "cancel" -> "cancelled"
                 else -> error("Unknown endpoint")
@@ -276,5 +279,37 @@ private val reference = NodeReference(target, "operator", id)
         fun ip(last: Int) = InetAddress.getByAddress(byteArrayOf(10, 0, 0, last.toByte())) as Inet4Address
         assertThat(onLink(ip(1), 24, ip(2))).isTrue()
         for (last in listOf(0, 1, 255, 129)) assertThat(onLink(ip(1), 25, ip(last))).isFalse()
+    }
+
+    @Test
+    fun otherProfileDuringIssueOrReadbackNeverReceivesAnAnswer() = runTest {
+        val other = target.copy(account = UserId("@other:test"), room = RoomId("!other:test"))
+        val device = Device()
+        device.operator.during = { device.operator.current = other }
+        assertThat(runCatching { device.pair() }.isFailure).isTrue()
+        assertThat(device.calls).doesNotContain("finish")
+        assertThat(device.operator.issued).isEqualTo(1)
+        device.operator.status = report(true, true, true)
+        assertThat(device.operator.readNodeStatus(reference)).isEqualTo(NodeStatus.Unknown)
+        assertThat(device.operator.reads).isEqualTo(0)
+        device.operator.current = target
+        assertThat(device.operator.readNodeStatus(reference)).isEqualTo(NodeStatus.Unknown)
+        assertThat(device.operator.reads).isEqualTo(1)
+        assertThat(device.operator.issued).isEqualTo(1)
+    }
+
+    @Test
+    fun wrongReceiptAndCancellationDuringFinishNeverRetryOrRevoke() = runTest {
+        for (blocked in listOf(true, false)) {
+            val device = Device().apply { finishSession = "ff".repeat(16); holdFinish = blocked }
+            val run = launch { assertThat(runCatching { device.pair() }.isFailure).isTrue() }
+            testScheduler.runCurrent()
+            if (blocked) run.cancel()
+            run.join()
+            assertThat(device.setup.delivering).isTrue()
+            assertThat(runCatching { device.pair() }.isFailure).isTrue()
+            assertThat(device.calls).containsExactly("start", "reveal", "status", "finish").inOrder()
+            assertThat(device.operator.issued).isEqualTo(1)
+        }
     }
 }
