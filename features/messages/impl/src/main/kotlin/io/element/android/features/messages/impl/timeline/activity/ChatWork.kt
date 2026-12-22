@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
@@ -111,7 +112,7 @@ internal fun CurrentWorkStrip() {
         else -> first.label()
     }
     val subtitle = when {
-        tasks.size > 1 && waiting > 0 -> stringResource(WorkR.string.work_waiting_count, waiting)
+        tasks.size > 1 && waiting > 0 -> pluralStringResource(WorkR.plurals.work_waiting_count, waiting, waiting)
         tasks.size == 1 && first.waiting -> first.job?.let { stringResource(it.statusLabel()) }
         else -> null
     }

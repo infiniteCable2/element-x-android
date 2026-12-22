@@ -31,7 +31,10 @@
     <string name="work_development">Development</string>
     <string name="work_talk">Voice task</string>
     <string name="work_not_available">No confirmed task list available</string>
-    <string name="work_waiting_count">%1$d waiting</string>
+    <plurals name="work_waiting_count">
+        <item quantity="one">%1$d waiting</item>
+        <item quantity="other">%1$d waiting</item>
+    </plurals>
     <string name="work_next">Next run · %1$s</string>
     <string name="work_updated">Updated · %1$s</string>
     <string name="work_started">Started · %1$s</string>

@@ -31,7 +31,10 @@
     <string name="work_development">Entwicklung</string>
     <string name="work_talk">Sprachauftrag</string>
     <string name="work_not_available">Keine bestätigte Auftragsliste verfügbar</string>
-    <string name="work_waiting_count">%1$d warten</string>
+    <plurals name="work_waiting_count">
+        <item quantity="one">%1$d wartet</item>
+        <item quantity="other">%1$d warten</item>
+    </plurals>
     <string name="work_next">Nächster Lauf · %1$s</string>
     <string name="work_updated">Aktualisiert · %1$s</string>
     <string name="work_started">Begonnen · %1$s</string>

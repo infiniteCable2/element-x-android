@@ -30,9 +30,11 @@ import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 class WorkStripTest : RobolectricTest() {
     @Test
+    @Config(qualifiers = "de")
     fun opensBeforeInventoryRestoresWithoutAnchorAndClearsOnRevocation() = runAndroidComposeUiTest<androidx.activity.ComponentActivity> {
         val chat = AssistantChat(SessionId("@me:example.org"), RoomId("!room:example.org"))
         val source = object : AssistantProgressRoute(chat, MutableSharedFlow<ProgressEnvelope>()), PersonalWork {
@@ -57,6 +59,13 @@ class WorkStripTest : RobolectricTest() {
         runOnIdle { source.work.value = WorkView(true, true, true, listOf(job)) }
         onNodeWithText("Synthetic job", substring = true).assertIsDisplayed().assertHasClickAction()
         onNodeWithText("Composer").assertIsDisplayed()
+        val other = job.copy(id = "b".repeat(32), event = "\$other", status = JobStatus.RUNNING)
+        runOnIdle { source.work.value = WorkView(true, true, true, listOf(job, other)) }
+        onNodeWithText("2 aktive Aufträge · 1 wartet").assertIsDisplayed()
+        runOnIdle { source.work.value = WorkView(true, true, true, listOf(job, other.copy(status = JobStatus.WAITING))) }
+        onNodeWithText("2 aktive Aufträge · 2 warten").assertIsDisplayed()
+        runOnIdle { source.work.value = WorkView(true, true, true, listOf(job)) }
+        onNodeWithText("Synthetic job", substring = true).assertIsDisplayed()
         runOnIdle { routes.value = null }
         onNodeWithText("Synthetic job", substring = true).assertDoesNotExist()
         onNodeWithText("Composer").assertIsDisplayed()
