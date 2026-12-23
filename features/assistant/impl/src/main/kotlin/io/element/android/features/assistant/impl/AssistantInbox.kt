@@ -117,7 +117,12 @@ class AssistantInbox(private val access: AssistantOperatorAccess) {
                 } else {
                     emptyList()
                 }
-                AssistantInboxState(target, AttentionItems(approvals.sortedBy { it.expiresAtMillis }, questions, pairings), session.methods, paired = true)
+                val unique = AttentionItems(
+                    approvals.distinctBy { it.ref }.sortedBy { it.expiresAtMillis },
+                    questions.distinctBy { it.id },
+                    pairings.distinctBy { Triple(it.owner, it.id, it.requestId) },
+                )
+                AssistantInboxState(target, unique, session.methods, paired = true)
             }
             mutable.value = if (access.currentTarget(account) == target) result.copy(closed = mutable.value.closed) else AssistantInboxState()
         } catch (cancelled: CancellationException) {

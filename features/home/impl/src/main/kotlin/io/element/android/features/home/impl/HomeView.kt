@@ -97,7 +97,6 @@ fun HomeView(
     acceptDeclineInviteView: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onAddAssistant: () -> Unit = {},
-    attentionBanner: @Composable () -> Unit = {},
     assistantContent: @Composable (LazyListState) -> Unit = {},
     leaveRoomView: @Composable () -> Unit,
 ) {
@@ -134,7 +133,6 @@ fun HomeView(
 
         HomeScaffold(
             state = homeState,
-            attentionBanner = attentionBanner,
             assistantContent = assistantContent,
             onAddAssistant = { if (firstThrottler.canHandle()) onAddAssistant() },
             onSetUpRecoveryClick = onSetUpRecoveryClick,
@@ -176,7 +174,6 @@ fun HomeView(
 private fun HomeScaffold(
     state: HomeState,
     onAddAssistant: () -> Unit,
-    attentionBanner: @Composable () -> Unit,
     assistantContent: @Composable (LazyListState) -> Unit,
     onSetUpRecoveryClick: () -> Unit,
     onConfirmRecoveryKeyClick: () -> Unit,
@@ -246,7 +243,6 @@ private fun HomeScaffold(
                     spaceFiltersState = roomListState.spaceFiltersState,
                     canReportBug = state.canReportBug,
                 )
-                if (state.currentHomeNavigationBarItem == HomeNavigationBarItem.Assistants && state.assistantVisible) attentionBanner()
             }
         },
         floatingActionButton = {

@@ -83,6 +83,10 @@ fun AssistantInboxShortcut(account: SessionId) {
     val target = state.target?.takeIf { it.account == account && it.room == activeRoom } ?: return
     val items = state.items ?: return
     if (items.count == 0) return
+    Text(
+        stringResource(R.string.work_input), Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        style = ElementTheme.typography.fontBodyMdMedium, color = ElementTheme.colors.textSecondary,
+    )
     PendingRequestsButton(items.count) {
         val approval = items.approvals.singleOrNull()?.takeIf { items.count == 1 }
         if (approval != null) {
@@ -90,7 +94,9 @@ fun AssistantInboxShortcut(account: SessionId) {
         } else if (items.count == 1 && items.questions.isNotEmpty()) {
             AssistantConsoleNavigation.question(context, target, items.questions.single().id)
         } else {
-            AssistantConsoleNavigation.open(context, account, devices = items.count == 1 && items.pairings.isNotEmpty())
+            val request = items.pairings.singleOrNull()?.takeIf { items.count == 1 && it.requestId != null }
+            if (request != null) AssistantConsoleNavigation.pairing(context, target, request)
+            else AssistantConsoleNavigation.open(context, account)
         }
     }
 }

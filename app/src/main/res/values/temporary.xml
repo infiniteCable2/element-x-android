@@ -320,4 +320,16 @@
     <string name="assistant_search_chats">Search chats</string>
     <string name="assistant_encrypted_dm">Encrypted direct chat</string>
     <string name="assistant_unsupported_dm">Only encrypted chats with two members can be connected.</string>
+    <string name="screen_assist_other">Other assistants</string>
+    <string name="screen_assist_settings">Settings</string>
+    <string name="screen_assist_local">On this phone</string>
+    <string name="screen_assist_voice">Voice and assistant dot</string>
+    <string name="screen_assist_voice_hint">Wake word, calls and appearance</string>
+    <string name="screen_assist_devices">Devices</string>
+    <string name="screen_assist_locations_hint">Create and edit places</string>
+    <string name="screen_assist_connection">Connection</string>
+    <string name="screen_assist_requests">Requests and history</string>
+    <string name="screen_assist_requests_hint">Approvals and questions</string>
+    <string name="screen_assist_loading">Loading personal chat…</string>
+    <string name="screen_assist_primary_missing">Check your primary assistant</string>
 </resources>

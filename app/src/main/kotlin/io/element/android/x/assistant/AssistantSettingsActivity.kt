@@ -121,7 +121,9 @@ class AssistantSettingsActivity : ComponentActivity() {
             }
             setContent {
                 ElementTheme {
-                    if (intent.getBooleanExtra("networkSettings", false)) {
+                    if (intent.getStringExtra("page") == "overview") {
+                        AssistantPreferences(sessionId, ::finish)
+                    } else if (intent.getBooleanExtra("networkSettings", false)) {
                         NetworkSettingsContent(sessionId)
                     } else {
                         SettingsContent(sessionId)

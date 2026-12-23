@@ -32,7 +32,6 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.MobileScreen
 import io.element.android.annotations.ContributesNode
-import io.element.android.features.assistant.impl.AssistantInboxShortcut
 import io.element.android.features.assistant.impl.AssistantRoomAttention
 import io.element.android.features.home.api.HomeEntryPoint
 import io.element.android.features.home.impl.components.RoomListMenuAction
@@ -227,7 +226,6 @@ class HomeFlowNode(
             AssistantRoomAttention(matrixClient, state.mainAssistant) {
                 HomeView(
                     homeState = state,
-                    attentionBanner = { AssistantInboxShortcut(matrixClient.sessionId) },
                     assistantContent = { list ->
                         assistantHome.Render(
                             matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings,

@@ -320,4 +320,16 @@
     <string name="assistant_search_chats">Chats durchsuchen</string>
     <string name="assistant_encrypted_dm">Verschlüsselter Direktchat</string>
     <string name="assistant_unsupported_dm">Nur verschlüsselte Direktchats mit zwei Mitgliedern können verbunden werden.</string>
+    <string name="screen_assist_other">Weitere Assistenten</string>
+    <string name="screen_assist_settings">Einstellungen</string>
+    <string name="screen_assist_local">Auf diesem Telefon</string>
+    <string name="screen_assist_voice">Sprache und Assistenzpunkt</string>
+    <string name="screen_assist_voice_hint">Weckwort, Anrufe und Darstellung</string>
+    <string name="screen_assist_devices">Geräte</string>
+    <string name="screen_assist_locations_hint">Orte anlegen und bearbeiten</string>
+    <string name="screen_assist_connection">Verbindung</string>
+    <string name="screen_assist_requests">Anfragen und Verlauf</string>
+    <string name="screen_assist_requests_hint">Freigaben und Rückfragen</string>
+    <string name="screen_assist_loading">Persönlicher Chat wird geladen …</string>
+    <string name="screen_assist_primary_missing">Hauptassistenz prüfen</string>
 </resources>
