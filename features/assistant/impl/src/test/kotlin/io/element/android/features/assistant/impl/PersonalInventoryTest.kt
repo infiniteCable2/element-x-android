@@ -56,6 +56,35 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun gatewayPlacementFlagDescribesOnlyTheMovedDeviceAndIsNeverWrittenBack() = runTest {
+        val raw = requireNotNull(javaClass.getResourceAsStream("/inventory-placement-synthetic.json")).bufferedReader().use { it.readText() }
+        val view = Gateway(raw).readInventory()
+        val tv = view.devices.single { it.id == "tv" }
+        val lamp = view.devices.single { it.id == "lamp" }
+        assertThat(tv.siteId).isEqualTo("holiday")
+        assertThat(tv.placementPending).isTrue()
+        assertThat(lamp.roomId).isEqualTo("living")
+        assertThat(lamp.placementPending).isFalse()
+        assertThat(view.canMove(tv)).isTrue()
+        assertThat(view.copy(canManage = false).canMove(tv)).isFalse()
+        val move = view.parameters(InventoryEdit.Move(tv.id, "home", "living"))
+        val expected = """{"revision":"${view.revision}","action":"device.move","deviceId":"tv","siteId":"home","roomId":"living"}"""
+        assertThat(move).isEqualTo(Json.parseToJsonElement(expected))
+    }
+
+    @Test
+    fun optionalPlacementFlagIsStrictAndCanBeClearedOnRefresh() = runTest {
+        fun withFlag(value: String) = last.replace("\"id\":\"d\"", "\"id\":\"d\",\"placementPending\":$value")
+        val gateway = Gateway(first, withFlag("true"), first, withFlag("false"), first, last)
+        assertThat(gateway.readInventory().devices.single().placementPending).isTrue()
+        assertThat(gateway.readInventory().devices.single().placementPending).isFalse()
+        assertThat(gateway.readInventory().devices.single().placementPending).isFalse()
+        for (invalid in listOf("0", "1", "null", "\"true\"", "\"false\"", "[]", "{}")) {
+            assertThat(runCatching { Gateway(first, withFlag(invalid)).readInventory() }.isFailure).isTrue()
+        }
+    }
+
+    @Test
     fun gatewayOffersAreSeparateAndOnlyAcceptedByExactIdentity() = runTest {
         val stock = Gateway(offersFixture()).readInventory()
         assertThat(stock.devices.map { it.id }).containsExactly("lamp")

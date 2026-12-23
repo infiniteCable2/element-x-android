@@ -178,7 +178,7 @@
     <string name="screen_inventory_create_room">Raum anlegen</string>
     <string name="screen_inventory_edit_room">Raum bearbeiten</string>
     <string name="screen_inventory_move">Standort und Raum</string>
-    <string name="screen_inventory_effect">Ein Standortwechsel kann Gerätefunktionen sperren, bis der Zugang bestätigt ist. Die Kopplung bleibt erhalten. Der neue Standort erteilt keine zusätzlichen Rechte.</string>
+    <string name="screen_inventory_effect">Nach dem Speichern ruht der Zugriff, bis die Verbindung geprüft ist. Die Kopplung bleibt erhalten.</string>
     <string name="screen_inventory_remove">Entfernen</string>
     <string name="screen_inventory_remove_check">„%1$s“ entfernen? Nur leere Standorte oder Räume können entfernt werden.</string>
     <string name="screen_inventory_not_empty">Verschiebe zuerst die zugeordneten Geräte und entferne vorhandene Räume.</string>
@@ -210,7 +210,7 @@
     <string name="screen_inventory_camera">Dashcam</string>
     <string name="screen_inventory_generic">Gerät</string>
     <string name="screen_inventory_access">Zugriff</string>
-    <string name="screen_inventory_access_note">Standort und Raum dienen der Übersicht. Dein Gateway prüft Steuerung und Sprachfreigabe gesondert.</string>
+    <string name="screen_inventory_access_note">Dein Gateway prüft Steuerung und Sprachfreigabe gesondert.</string>
     <string name="screen_inventory_enabled">Zuordnung änderbar</string>
     <string name="screen_inventory_missing">Dieser Eintrag ist nicht mehr verfügbar.</string>
     <string name="screen_inventory_current">Ausgewählt</string>
@@ -235,4 +235,6 @@
     <string name="screen_inventory_tv_wifi">Für die Suche muss genau ein WLAN die aktive Verbindung sein. Über VPN oder Mobilfunk ist die Suche nicht verfügbar.</string>
     <string name="screen_inventory_tv_changed">Das Netzwerk hat sich geändert. Starte die Suche im gewünschten WLAN erneut.</string>
     <string name="screen_inventory_tv_error">Android konnte die lokale Suche nicht ausführen. Versuche es später erneut.</string>
+    <string name="screen_inventory_access_paused">Zugriff pausiert</string>
+    <string name="screen_inventory_placement_pending">Der Zugriff ruht. Nach dem Standortwechsel muss die Verbindung geprüft werden.</string>
 </resources>

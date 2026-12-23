@@ -97,6 +97,68 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun reportedPauseIsShownOnOneDeviceAndInItsAssignmentUntilRefreshed() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false)
+        val stock = sampleInventory()
+        val current = androidx.compose.runtime.mutableStateOf(stock.copy(devices = stock.devices.map { it.copy(placementPending = it.id == "d1") }))
+        setContent { ElementTheme { InventoryView(current.value, nav, true, false, {}, {}, { error("Unexpected update") }) } }
+        onAllNodesWithText("Zugriff pausiert").assertCountEquals(1)
+        onNodeWithText("Zugriff pausiert").performClick()
+        onNodeWithText("Lautsprecher").assertIsDisplayed()
+        onNodeWithText("Der Zugriff ruht.", substring = true).assertIsDisplayed()
+        onNodeWithText("Standort und Raum").performClick()
+        onNodeWithText("Der Zugriff ruht.", substring = true).assertIsDisplayed()
+        onNodeWithText("Raum").performClick()
+        onNodeWithText("Ohne Raum").performClick()
+        onNodeWithText("Nach dem Speichern", substring = true).assertDoesNotExist()
+        onNodeWithText("Der Zugriff ruht.", substring = true).assertIsDisplayed()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Zurück").performClick()
+        runOnIdle { current.value = stock }
+        onNodeWithText("Zugriff pausiert").assertDoesNotExist()
+    }
+
+    @Test
+    fun roomOnlyAndRevertedLocationNeverWarnOfANewPause() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Move("d1")) }
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, { edits.add(it) }) } }
+        onNodeWithText("Nach dem Speichern", substring = true).assertDoesNotExist()
+        onNodeWithText("Standort").performClick()
+        onNodeWithText("Büro").performClick()
+        onNodeWithText("Nach dem Speichern", substring = true).assertIsDisplayed()
+        onNodeWithText("Standort").performClick()
+        onNodeWithText("Atelier").performClick()
+        onNodeWithText("Nach dem Speichern", substring = true).assertDoesNotExist()
+        onNodeWithText("Der Zugriff ruht.", substring = true).assertDoesNotExist()
+        onNodeWithText("Speichern").performClick()
+        runOnIdle { assertThat(edits).containsExactly(InventoryEdit.Move("d1", "s1", null)) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w412dp-h880dp")
+    fun assigningFromNoLocationWarnsBeforeSavingInEnglish() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Move("d3")) }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("After saving", substring = true).assertDoesNotExist()
+        onNodeWithText("Location").performClick()
+        onNodeWithText("Atelier").performClick()
+        onNodeWithText("After saving, access will be paused", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w412dp-h880dp")
+    fun readOnlyDevicesShowThePauseWithoutAnEditAction() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false)
+        val device = sampleInventory().devices.first().copy(placementPending = true)
+        val stock = sampleInventory(false).copy(devices = listOf(device))
+        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Access paused").performClick()
+        onNodeWithText("Access is paused.", substring = true).assertIsDisplayed()
+        onNodeWithText("Location and room").assertDoesNotExist()
+    }
+
+    @Test
     fun removingTheLocationNeedsExplicitSave() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false)
         val edits = mutableListOf<InventoryEdit>()
@@ -105,6 +167,7 @@ class InventoryViewTest : RobolectricTest() {
         onNodeWithText("Standort und Raum").performClick()
         onNodeWithText("Standort").performClick()
         onNodeWithText("Ohne Standort").performClick()
+        onNodeWithText("Nach dem Speichern ruht der Zugriff", substring = true).assertIsDisplayed()
         onAllNodesWithText("Küche").assertCountEquals(0)
         runOnIdle { assertThat(edits).isEmpty() }
         onNodeWithText("Speichern").performScrollTo().performClick()

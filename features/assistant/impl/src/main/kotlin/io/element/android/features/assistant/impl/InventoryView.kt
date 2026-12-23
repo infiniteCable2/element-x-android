@@ -92,7 +92,10 @@ internal fun InventoryView(
                                 items(group.devices, key = { "device:" + it.id }) { device ->
                                     val room = stock.room(device.roomId)?.name ?: device.room
                                     val label = stringResource(device.label())
-                                    InventoryRow(stock.display(device), device.icon(), listOfNotNull(room, label).joinToString(" · ")) {
+                                    InventoryRow(
+                                        stock.display(device), device.icon(), listOfNotNull(room, label).joinToString(" · "),
+                                        notice = if (device.placementPending) R.string.screen_inventory_access_paused else null,
+                                    ) {
                                         nav.open(DevicePage.Detail(device.id))
                                     }
                                 }

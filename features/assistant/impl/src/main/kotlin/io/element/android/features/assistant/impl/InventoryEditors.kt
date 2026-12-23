@@ -18,6 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.theme.components.Button
@@ -143,7 +146,11 @@ internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav
         }
         InventoryHeading(stringResource(R.string.screen_inventory_access))
         InventoryNote(if (stock.canMove(device)) R.string.screen_inventory_enabled else R.string.screen_inventory_read)
-        InventoryNote(R.string.screen_inventory_access_note)
+        if (device.placementPending) {
+            PlacementNotice(R.string.screen_inventory_placement_pending)
+        } else {
+            InventoryNote(R.string.screen_inventory_access_note)
+        }
     }
 }
 
@@ -172,7 +179,13 @@ internal fun DeviceAssignment(page: DevicePage.Move, stock: PersonalInventory, n
             legacy = null
             room = it
         }
-        InventoryNote(R.string.screen_inventory_effect)
+        val siteChanged = site != device.siteId
+        if (siteChanged || device.placementPending) {
+            PlacementNotice(
+                if (siteChanged) R.string.screen_inventory_effect else R.string.screen_inventory_placement_pending,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         Button(
             stringResource(R.string.screen_inventory_save), {
                 nav.done()
@@ -180,7 +193,7 @@ internal fun DeviceAssignment(page: DevicePage.Move, stock: PersonalInventory, n
                 update(InventoryEdit.Move(device.id, site, room))
             }, Modifier.fillMaxWidth(),
             enabled = (site == null || sites.any { it.id == site }) &&
-                (site != device.siteId || room != device.roomId || device.roomId == null && device.room != legacy),
+                (siteChanged || room != device.roomId || device.roomId == null && device.room != legacy),
         )
     }
 }

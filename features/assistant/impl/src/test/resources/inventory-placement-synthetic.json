@@ -1,0 +1,44 @@
+{
+  "revision": "b558ec99a67a6d0c6280d50b58d50a73f8a8477de1a2c92c1b3786e5a2f8c554",
+  "canManage": true,
+  "sites": [
+    {
+      "id": "home",
+      "name": "Zuhause",
+      "editable": true
+    },
+    {
+      "id": "holiday",
+      "name": "Ferienhaus",
+      "editable": true
+    }
+  ],
+  "rooms": [
+    {
+      "id": "living",
+      "name": "Wohnzimmer",
+      "siteId": "home"
+    }
+  ],
+  "devices": [
+    {
+      "id": "tv",
+      "name": "Fernseher",
+      "kind": "television",
+      "provider": "google-tv",
+      "editable": true,
+      "placementPending": true,
+      "siteId": "holiday"
+    },
+    {
+      "id": "lamp",
+      "name": "Leselampe",
+      "kind": "light",
+      "provider": "govee",
+      "editable": true,
+      "siteId": "home",
+      "roomId": "living",
+      "room": "Wohnzimmer"
+    }
+  ]
+}

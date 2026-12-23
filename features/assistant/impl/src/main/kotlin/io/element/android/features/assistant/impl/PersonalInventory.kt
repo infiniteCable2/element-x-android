@@ -39,6 +39,7 @@ internal data class PersonalDevice(
     override val siteId: String? = null,
     val roomId: String? = null,
     val room: String? = null,
+    val placementPending: Boolean = false,
 ) : InventoryItem
 
 internal data class PersonalInventory(
@@ -123,6 +124,7 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
             val device = PersonalDevice(
                 row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.flag("editable"),
                 row.optional("siteId"), row.optional("roomId"), if ("room" in row) row.text("room", 256) else null,
+                placementPending = "placementPending" in row && row.flag("placementPending"),
             )
             require(device.siteId == null || device.siteId in sites)
             require(device.roomId == null || device.siteId != null && rooms[device.roomId]?.siteId == device.siteId)

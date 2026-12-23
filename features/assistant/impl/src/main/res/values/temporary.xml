@@ -178,7 +178,7 @@
     <string name="screen_inventory_create_room">Create room</string>
     <string name="screen_inventory_edit_room">Edit room</string>
     <string name="screen_inventory_move">Location and room</string>
-    <string name="screen_inventory_effect">Changing location can disable device features until access is confirmed. Pairing is retained. The new location grants no additional access.</string>
+    <string name="screen_inventory_effect">After saving, access will be paused until the connection is checked. The device stays paired.</string>
     <string name="screen_inventory_remove">Remove</string>
     <string name="screen_inventory_remove_check">Remove “%1$s”? Only empty locations or rooms can be removed.</string>
     <string name="screen_inventory_not_empty">Move assigned devices and remove any rooms first.</string>
@@ -210,7 +210,7 @@
     <string name="screen_inventory_camera">Dashcam</string>
     <string name="screen_inventory_generic">Device</string>
     <string name="screen_inventory_access">Access</string>
-    <string name="screen_inventory_access_note">Location and room are organisational. Your gateway checks control and voice permissions separately.</string>
+    <string name="screen_inventory_access_note">Your gateway checks control and voice permissions separately.</string>
     <string name="screen_inventory_enabled">Can change assignment</string>
     <string name="screen_inventory_missing">This entry is no longer available.</string>
     <string name="screen_inventory_current">Selected</string>
@@ -235,4 +235,6 @@
     <string name="screen_inventory_tv_wifi">Use one Wi-Fi network as your active connection. Discovery is unavailable over VPN or mobile data.</string>
     <string name="screen_inventory_tv_changed">The network changed. Start a new search on the desired Wi-Fi network.</string>
     <string name="screen_inventory_tv_error">Android could not run local discovery. Try again later.</string>
+    <string name="screen_inventory_access_paused">Access paused</string>
+    <string name="screen_inventory_placement_pending">Access is paused. The connection needs to be checked after the location change.</string>
 </resources>

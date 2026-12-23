@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,11 +48,20 @@ internal fun InventoryHeading(title: String) {
 }
 
 @Composable
+internal fun PlacementNotice(@StringRes message: Int, modifier: Modifier = Modifier) {
+    Row(modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(CompoundIcons.Lock(), contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(stringResource(message), style = ElementTheme.typography.fontBodySmMedium)
+    }
+}
+
+@Composable
 internal fun InventoryRow(
     title: String,
     icon: ImageVector,
     detail: String? = null,
     accent: Boolean = false,
+    @StringRes notice: Int? = null,
     onClick: () -> Unit,
 ) {
     val colors = ElementTheme.colors
@@ -64,6 +74,7 @@ internal fun InventoryRow(
             Column(Modifier.weight(1f)) {
                 Text(title, style = ElementTheme.typography.fontBodyLgMedium)
                 if (detail != null) Text(detail, color = colors.textSecondary, style = ElementTheme.typography.fontBodySmRegular)
+                if (notice != null) PlacementNotice(notice)
             }
             Icon(CompoundIcons.ChevronRight(), contentDescription = null, tint = colors.textSecondary)
         }

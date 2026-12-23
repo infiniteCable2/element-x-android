@@ -24,7 +24,7 @@ internal fun InventoryPreview(@PreviewParameter(InventoryPreviews::class) page: 
         PersonalInventory(
             "0".repeat(64), true, listOf(Site("a", "Atelier", true)), listOf(SiteRoom("r", "a", "Studio")),
             listOf(
-                PersonalDevice("d", "Radio", "speaker", "Demo", true, "a", "r"),
+                PersonalDevice("d", "Radio", "speaker", "Demo", true, "a", "r", placementPending = true),
                 PersonalDevice("e", "TV", "television", "Demo", false),
             ),
             listOf(
