@@ -1,0 +1,58 @@
+{
+  "revision": "7db13114bb7b7a7d6ed6c2df9149bf93522cfd5a343d06d99242ec07a19b47fd",
+  "canManage": true,
+  "sites": [
+    {
+      "id": "home",
+      "name": "Zuhause",
+      "editable": true
+    },
+    {
+      "id": "holiday",
+      "name": "Ferienhaus",
+      "editable": true
+    }
+  ],
+  "rooms": [],
+  "devices": [
+    {
+      "id": "tv",
+      "name": "Fernseher im Ferienhaus",
+      "kind": "television",
+      "provider": "screen",
+      "agentGrants": [
+        "read",
+        "control",
+        "observe",
+        "guide"
+      ],
+      "editable": true,
+      "placementPending": true,
+      "siteId": "holiday"
+    },
+    {
+      "id": "lamp",
+      "name": "Leselampe",
+      "kind": "light",
+      "provider": "govee",
+      "agentGrants": [
+        "read"
+      ],
+      "editable": true,
+      "siteId": "home"
+    }
+  ],
+  "offers": [
+    {
+      "id": "sample",
+      "name": "Fernseher",
+      "kind": "television",
+      "provider": "screen",
+      "agentGrants": [
+        "read",
+        "control"
+      ],
+      "siteId": "home"
+    }
+  ]
+}

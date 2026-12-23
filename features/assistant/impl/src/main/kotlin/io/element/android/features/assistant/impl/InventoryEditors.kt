@@ -137,6 +137,7 @@ internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stock.display(device), style = io.element.android.compound.theme.ElementTheme.typography.fontHeadingSmMedium)
         Text(stringResource(device.label()) + " · " + device.provider)
+        if (device.placementPending) PlacementNotice(R.string.screen_inventory_placement_pending)
         if (stock.canMove(device)) {
             InventoryRow(stringResource(R.string.screen_inventory_move), CompoundIcons.LocationPin(), assigned, accent = true) {
                 nav.open(DevicePage.Move(device.id))
@@ -146,11 +147,7 @@ internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav
         }
         InventoryHeading(stringResource(R.string.screen_inventory_access))
         InventoryNote(if (stock.canMove(device)) R.string.screen_inventory_enabled else R.string.screen_inventory_read)
-        if (device.placementPending) {
-            PlacementNotice(R.string.screen_inventory_placement_pending)
-        } else {
-            InventoryNote(R.string.screen_inventory_access_note)
-        }
+        AgentPermissions(device)
     }
 }
 

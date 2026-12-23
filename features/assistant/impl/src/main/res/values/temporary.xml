@@ -209,8 +209,8 @@
     <string name="screen_inventory_computer">Computer</string>
     <string name="screen_inventory_camera">Dashcam</string>
     <string name="screen_inventory_generic">Device</string>
-    <string name="screen_inventory_access">Access</string>
-    <string name="screen_inventory_access_note">Your gateway checks control and voice permissions separately.</string>
+    <string name="screen_inventory_access">Your device management access</string>
+    <string name="screen_inventory_access_note">Configured for this profile. Whether the agent can reach and use the device right now is checked separately.</string>
     <string name="screen_inventory_enabled">Can change assignment</string>
     <string name="screen_inventory_missing">This entry is no longer available.</string>
     <string name="screen_inventory_current">Selected</string>
@@ -237,4 +237,11 @@
     <string name="screen_inventory_tv_error">Android could not run local discovery. Try again later.</string>
     <string name="screen_inventory_access_paused">Access paused</string>
     <string name="screen_inventory_placement_pending">Access is paused. The connection needs to be checked after the location change.</string>
+    <string name="screen_inventory_agent_grants">Permissions for your agent</string>
+    <string name="screen_inventory_grants_unknown">No reliable information available.</string>
+    <string name="screen_inventory_grants_none">No permissions configured for this device.</string>
+    <string name="screen_inventory_grant_read">Read</string>
+    <string name="screen_inventory_grant_control">Control</string>
+    <string name="screen_inventory_grant_observe">Observe</string>
+    <string name="screen_inventory_grant_guide">Guide</string>
 </resources>

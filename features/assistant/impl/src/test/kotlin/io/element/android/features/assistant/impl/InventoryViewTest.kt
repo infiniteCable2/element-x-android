@@ -29,6 +29,89 @@ class InventoryViewTest : RobolectricTest() {
     )
 
     @Test
+    fun gatewayProjectionKeepsGrantsBoundToTheScreenBeingViewed() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false)
+        val stock = PersonalInventoryTest.grantsProjection()
+        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Fernseher im Ferienhaus").performClick()
+        onNodeWithText("Der Zugriff ruht.", substring = true).assertIsDisplayed()
+        onNodeWithText("Lesen · Steuern · Beobachten · Führen").assertIsDisplayed()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Leselampe").performClick()
+        onNodeWithText("Zuordnung änderbar").assertIsDisplayed()
+        onNodeWithText("Lesen").assertIsDisplayed()
+        onNodeWithText("Steuern", substring = true).assertDoesNotExist()
+        onNodeWithText("Der Zugriff ruht.", substring = true).assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
+        onNodeWithText("Für dich freigegeben").performClick()
+        onNodeWithText("Fernseher").performClick()
+        onNodeWithText("Lesen · Steuern").assertIsDisplayed()
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun reportedPausePrecedesConfiguredAgentPermissionsOnAReadOnlyDevice() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Detail("d1")) }
+        val device = sampleInventory().devices.first().copy(
+            placementPending = true, agentGrants = setOf(AgentGrant.Guide, AgentGrant.Observe, AgentGrant.Control, AgentGrant.Read),
+        )
+        val stock = sampleInventory(false).copy(devices = listOf(device))
+        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        val pause = onNodeWithText("Der Zugriff ruht.", substring = true).fetchSemanticsNode()
+        onNodeWithText("Deine Geräteverwaltung").assertIsDisplayed()
+        onNodeWithText("Nur ansehen").assertIsDisplayed()
+        onNodeWithText("Standort und Raum").assertDoesNotExist()
+        onNodeWithText("Freigaben für deinen Agenten").assertIsDisplayed()
+        val grants = onNodeWithText("Lesen · Steuern · Beobachten · Führen").assertIsDisplayed().fetchSemanticsNode()
+        assertThat(pause.boundsInRoot.bottom).isAtMost(grants.boundsInRoot.top)
+        onNodeWithText("Für dieses Profil eingerichtet.", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun refreshingFromReadToUnknownToNoneDoesNotRetainOldAgentPermissions() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Detail("d1")) }
+        val device = sampleInventory().devices.first()
+        val current = androidx.compose.runtime.mutableStateOf(device.copy(agentGrants = setOf(AgentGrant.Read)))
+        setContent {
+            ElementTheme {
+                InventoryView(sampleInventory().copy(devices = listOf(current.value)), nav, false, false, {}, {}, { error("Unexpected update") })
+            }
+        }
+        onNodeWithText("Lesen").assertIsDisplayed()
+        runOnIdle { current.value = device }
+        onNodeWithText("Keine verlässlichen Angaben.").assertIsDisplayed()
+        onNodeWithText("Lesen").assertDoesNotExist()
+        runOnIdle { current.value = device.copy(agentGrants = emptySet()) }
+        onNodeWithText("Für dieses Gerät sind keine Freigaben eingerichtet.").assertIsDisplayed()
+        onNodeWithText("Keine verlässlichen Angaben.").assertDoesNotExist()
+        onNodeWithText("Zuordnung änderbar").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w412dp-h880dp")
+    fun offerShowsOnlyItsOwnAgentGrantsBeforeConfirmation() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Offers) }
+        val edits = mutableListOf<InventoryEdit>()
+        val stock = offered.copy(offers = listOf(
+            offered.offers[0].copy(agentGrants = setOf(AgentGrant.Read, AgentGrant.Control)),
+            offered.offers[1].copy(agentGrants = setOf(AgentGrant.Observe, AgentGrant.Guide)),
+        ))
+        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { edits.add(it) }) } }
+        onNodeWithText("TV · one").performClick()
+        onNodeWithText("Permissions for your agent").assertIsDisplayed()
+        onNodeWithText("Read · Control").assertIsDisplayed()
+        onNodeWithText("Cancel").performScrollTo().performClick()
+        onNodeWithText("TV · two").performClick()
+        onNodeWithText("Read · Control").assertDoesNotExist()
+        onNodeWithText("Observe · Guide").assertIsDisplayed()
+        onNodeWithText("Configured for this profile.", substring = true).assertIsDisplayed()
+        runOnIdle { assertThat(edits).isEmpty() }
+        onNodeWithText("Add to my devices").performScrollTo().performClick()
+        runOnIdle { assertThat(edits).containsExactly(InventoryEdit.Accept("two")) }
+    }
+
+    @Test
     fun choosingAnOfferRequiresConfirmationAndIgnoresTheSetupLocation() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { select(LocationFilter("s1")) }
         val edits = mutableListOf<InventoryEdit>()

@@ -48,6 +48,30 @@ internal fun InventoryHeading(title: String) {
 }
 
 @Composable
+internal fun AgentPermissions(item: InventoryItem) {
+    val grants = item.agentGrants
+    InventoryHeading(stringResource(R.string.screen_inventory_agent_grants))
+    when {
+        grants == null -> InventoryNote(R.string.screen_inventory_grants_unknown)
+        grants.isEmpty() -> InventoryNote(R.string.screen_inventory_grants_none)
+        else -> {
+            val labels = AgentGrant.entries.filter { it in grants }.map {
+                stringResource(
+                    when (it) {
+                        AgentGrant.Read -> R.string.screen_inventory_grant_read
+                        AgentGrant.Control -> R.string.screen_inventory_grant_control
+                        AgentGrant.Observe -> R.string.screen_inventory_grant_observe
+                        AgentGrant.Guide -> R.string.screen_inventory_grant_guide
+                    },
+                )
+            }
+            Text(labels.joinToString(" · "), style = ElementTheme.typography.fontBodyMdMedium)
+            InventoryNote(R.string.screen_inventory_access_note)
+        }
+    }
+}
+
+@Composable
 internal fun PlacementNotice(@StringRes message: Int, modifier: Modifier = Modifier) {
     Row(modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(CompoundIcons.Lock(), contentDescription = null, modifier = Modifier.size(18.dp))

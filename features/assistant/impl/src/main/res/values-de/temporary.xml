@@ -209,8 +209,8 @@
     <string name="screen_inventory_computer">Computer</string>
     <string name="screen_inventory_camera">Dashcam</string>
     <string name="screen_inventory_generic">Gerät</string>
-    <string name="screen_inventory_access">Zugriff</string>
-    <string name="screen_inventory_access_note">Dein Gateway prüft Steuerung und Sprachfreigabe gesondert.</string>
+    <string name="screen_inventory_access">Deine Geräteverwaltung</string>
+    <string name="screen_inventory_access_note">Für dieses Profil eingerichtet. Ob der Agent das Gerät gerade erreichen und nutzen kann, wird separat geprüft.</string>
     <string name="screen_inventory_enabled">Zuordnung änderbar</string>
     <string name="screen_inventory_missing">Dieser Eintrag ist nicht mehr verfügbar.</string>
     <string name="screen_inventory_current">Ausgewählt</string>
@@ -237,4 +237,11 @@
     <string name="screen_inventory_tv_error">Android konnte die lokale Suche nicht ausführen. Versuche es später erneut.</string>
     <string name="screen_inventory_access_paused">Zugriff pausiert</string>
     <string name="screen_inventory_placement_pending">Der Zugriff ruht. Nach dem Standortwechsel muss die Verbindung geprüft werden.</string>
+    <string name="screen_inventory_agent_grants">Freigaben für deinen Agenten</string>
+    <string name="screen_inventory_grants_unknown">Keine verlässlichen Angaben.</string>
+    <string name="screen_inventory_grants_none">Für dieses Gerät sind keine Freigaben eingerichtet.</string>
+    <string name="screen_inventory_grant_read">Lesen</string>
+    <string name="screen_inventory_grant_control">Steuern</string>
+    <string name="screen_inventory_grant_observe">Beobachten</string>
+    <string name="screen_inventory_grant_guide">Führen</string>
 </resources>

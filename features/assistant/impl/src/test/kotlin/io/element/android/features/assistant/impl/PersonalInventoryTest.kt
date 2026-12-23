@@ -55,6 +55,60 @@ class PersonalInventoryTest {
         }
     }
 
+    internal companion object {
+        suspend fun grantsProjection(): PersonalInventory {
+            val stream = requireNotNull(PersonalInventoryTest::class.java.getResourceAsStream("/inventory-agent-grants-synthetic.json"))
+            return Gateway(stream.bufferedReader().use { it.readText() }).readInventory()
+        }
+    }
+
+    @Test
+    fun gatewayFixtureReportsOnlyTheAssignedAgentAcrossPausedDevicesAndOffers() = runTest {
+        val stock = grantsProjection()
+        val tv = stock.devices.single { it.id == "tv" }
+        assertThat(tv.placementPending).isTrue()
+        assertThat(tv.agentGrants).containsExactlyElementsIn(AgentGrant.entries)
+        assertThat(stock.devices.single { it.id == "lamp" }.agentGrants).containsExactly(AgentGrant.Read)
+        val offer = stock.offers.single()
+        assertThat(offer.id).isEqualTo("sample")
+        assertThat(offer.agentGrants).containsExactly(AgentGrant.Read, AgentGrant.Control)
+        assertThat(stock.parameters(InventoryEdit.Accept(offer.id)).keys).containsExactly("action", "revision", "deviceId")
+    }
+
+    @Test
+    fun invalidOrMissingAgentGrantsNeverImplyPermissionOrHideThePlacementWarning() = runTest {
+        for (invalid in listOf(
+            null, "null", "true", "\"read\"", "{}", "[1]", "[false]", "[null]", "[{}]", "[\"READ\"]", "[\"read\",\"read\"]",
+            "[\"control\",\"unknown\"]", "[\"read\",\"observe\",\"control\",\"guide\",\"other\"]",
+        )) {
+            val field = invalid?.let { ""","agentGrants":$it""" }.orEmpty()
+            val device = """{"id":"d","name":"TV","kind":"television","provider":"test","placementPending":true,"editable":false$field}"""
+            val page = offersPage(offered.dropLast(1) + field + "}").replace("\"devices\":[]", "\"devices\":[$device]")
+            val view = Gateway(page).readInventory()
+            assertThat(view.devices.single().placementPending).isTrue()
+            assertThat(view.devices.single().agentGrants).isNull()
+            assertThat(view.offers.single().agentGrants).isNull()
+        }
+    }
+
+    @Test
+    fun offerAndDevicePermissionsAreIndependentOfManagementAndNeverSentBack() = runTest {
+        val device = """{"id":"d","name":"TV","kind":"television","provider":"test","editable":true,"agentGrants":[]}"""
+        val offer = offered.dropLast(1) + ""","agentGrants":["guide","control","observe","read"]}"""
+        val page = offersPage(offer).replace("\"devices\":[]", "\"devices\":[$device]")
+        val view = Gateway(page).readInventory()
+        assertThat(view.devices.single().agentGrants).isEmpty()
+        assertThat(view.offers.single().agentGrants).containsExactlyElementsIn(AgentGrant.entries)
+        assertThat(view.parameters(InventoryEdit.Accept("o"))).isEqualTo(
+            Json.parseToJsonElement("""{"action":"device.accept","deviceId":"o","revision":"$revision"}"""),
+        )
+        assertThat(view.parameters(InventoryEdit.Move("d", null, null))).isEqualTo(
+            Json.parseToJsonElement("""{"action":"device.move","deviceId":"d","revision":"$revision"}"""),
+        )
+        val readOnly = view.copy(canManage = false)
+        assertThat(runCatching { readOnly.parameters(InventoryEdit.Accept("o")) }.isFailure).isTrue()
+    }
+
     @Test
     fun gatewayPlacementFlagDescribesOnlyTheMovedDeviceAndIsNeverWrittenBack() = runTest {
         val raw = requireNotNull(javaClass.getResourceAsStream("/inventory-placement-synthetic.json")).bufferedReader().use { it.readText() }

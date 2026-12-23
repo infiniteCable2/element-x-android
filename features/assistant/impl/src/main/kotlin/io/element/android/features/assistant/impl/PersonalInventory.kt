@@ -14,7 +14,15 @@ internal const val UPDATE_INVENTORY = "device.inventory.update"
 
 internal data class Site(val id: String, val name: String, val editable: Boolean)
 internal data class SiteRoom(val id: String, val siteId: String, val name: String)
+internal enum class AgentGrant(val wireName: String) {
+    Read("read"),
+    Control("control"),
+    Observe("observe"),
+    Guide("guide"),
+}
+
 internal sealed interface InventoryItem {
+    val agentGrants: Set<AgentGrant>?
     val id: String
     val name: String
     val kind: String
@@ -28,6 +36,7 @@ internal data class DeviceOffer(
     override val kind: String,
     override val provider: String,
     override val siteId: String? = null,
+    override val agentGrants: Set<AgentGrant>? = null,
 ) : InventoryItem
 
 internal data class PersonalDevice(
@@ -40,6 +49,7 @@ internal data class PersonalDevice(
     val roomId: String? = null,
     val room: String? = null,
     val placementPending: Boolean = false,
+    override val agentGrants: Set<AgentGrant>? = null,
 ) : InventoryItem
 
 internal data class PersonalInventory(
@@ -85,6 +95,19 @@ private fun JsonObject.flag(key: String) = when (this[key]) {
 
 private fun JsonObject.optional(key: String) = if (key in this) text(key) else null
 
+// Only a complete, recognised list describes the configured grants. An empty list explicitly means none.
+private fun JsonObject.agentGrants(): Set<AgentGrant>? {
+    val raw = this["agentGrants"] as? JsonArray ?: return null
+    if (raw.size > AgentGrant.entries.size) return null
+    val grants = mutableSetOf<AgentGrant>()
+    for (entry in raw) {
+        if (entry !is JsonPrimitive || !entry.isString) return null
+        val grant = AgentGrant.entries.firstOrNull { it.wireName == entry.content } ?: return null
+        if (!grants.add(grant)) return null
+    }
+    return grants
+}
+
 /** Do not expose a partial page or mix revisions, profiles or rights. */
 internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory {
     check(LIST_INVENTORY in methods)
@@ -125,6 +148,7 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
                 row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.flag("editable"),
                 row.optional("siteId"), row.optional("roomId"), if ("room" in row) row.text("room", 256) else null,
                 placementPending = "placementPending" in row && row.flag("placementPending"),
+                agentGrants = row.agentGrants(),
             )
             require(device.siteId == null || device.siteId in sites)
             require(device.roomId == null || device.siteId != null && rooms[device.roomId]?.siteId == device.siteId)
@@ -136,6 +160,7 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
                 require(canManage && row is JsonObject)
                 val offer = DeviceOffer(
                     row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.optional("siteId"),
+                    agentGrants = row.agentGrants(),
                 )
                 require(offer.siteId == null || offer.siteId in sites)
                 require(offer.id !in devices && offers.put(offer.id, offer) == null)

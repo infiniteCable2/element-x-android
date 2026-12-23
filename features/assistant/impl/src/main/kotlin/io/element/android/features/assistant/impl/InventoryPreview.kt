@@ -14,6 +14,7 @@ internal class InventoryPreviews : PreviewParameterProvider<DevicePage> {
         DevicePage.Room("a", "r"), DevicePage.Detail("d"), DevicePage.Move("d"), DevicePage.Add, DevicePage.Guide(DeviceGroup.Network),
         DevicePage.Offers, DevicePage.Accept("tv", "0".repeat(64)),
         DevicePage.Guide(DeviceGroup.Media), DevicePage.GoogleTv,
+        DevicePage.Detail("e"), DevicePage.Accept("light", "0".repeat(64)),
     )
 }
 
@@ -24,12 +25,15 @@ internal fun InventoryPreview(@PreviewParameter(InventoryPreviews::class) page: 
         PersonalInventory(
             "0".repeat(64), true, listOf(Site("a", "Atelier", true)), listOf(SiteRoom("r", "a", "Studio")),
             listOf(
-                PersonalDevice("d", "Radio", "speaker", "Demo", true, "a", "r", placementPending = true),
+                PersonalDevice(
+                    "d", "Radio", "speaker", "Demo", true, "a", "r", placementPending = true,
+                    agentGrants = setOf(AgentGrant.Read, AgentGrant.Control),
+                ),
                 PersonalDevice("e", "TV", "television", "Demo", false),
             ),
             listOf(
-                DeviceOffer("tv", "TV", "television", "Demo", "a"),
-                DeviceOffer("light", "Leselampe", "light", "Demo"),
+                DeviceOffer("tv", "TV", "television", "Demo", "a", AgentGrant.entries.toSet()),
+                DeviceOffer("light", "Leselampe", "light", "Demo", agentGrants = emptySet()),
             ),
         )
     }

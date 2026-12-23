@@ -46,6 +46,7 @@ internal fun ConfirmOffer(page: DevicePage.Accept, stock: PersonalInventory, nav
         InventoryHeading(stringResource(offer.label()))
         Text(stock.display(offer), style = ElementTheme.typography.fontHeadingLgBold)
         Text(offer.subtitle(stock))
+        AgentPermissions(offer)
         InventoryNote(R.string.screen_inventory_accept_hint)
         Button(
             stringResource(R.string.screen_inventory_accept),
