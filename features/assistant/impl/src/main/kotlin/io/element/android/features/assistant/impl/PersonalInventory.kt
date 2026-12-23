@@ -14,16 +14,32 @@ internal const val UPDATE_INVENTORY = "device.inventory.update"
 
 internal data class Site(val id: String, val name: String, val editable: Boolean)
 internal data class SiteRoom(val id: String, val siteId: String, val name: String)
+internal sealed interface InventoryItem {
+    val id: String
+    val name: String
+    val kind: String
+    val provider: String
+    val siteId: String?
+}
+
+internal data class DeviceOffer(
+    override val id: String,
+    override val name: String,
+    override val kind: String,
+    override val provider: String,
+    override val siteId: String? = null,
+) : InventoryItem
+
 internal data class PersonalDevice(
-    val id: String,
-    val name: String,
-    val kind: String,
-    val provider: String,
+    override val id: String,
+    override val name: String,
+    override val kind: String,
+    override val provider: String,
     val editable: Boolean,
-    val siteId: String? = null,
+    override val siteId: String? = null,
     val roomId: String? = null,
     val room: String? = null,
-)
+) : InventoryItem
 
 internal data class PersonalInventory(
     val revision: String,
@@ -31,14 +47,16 @@ internal data class PersonalInventory(
     val sites: List<Site>,
     val rooms: List<SiteRoom>,
     val devices: List<PersonalDevice>,
+    val offers: List<DeviceOffer> = emptyList(),
 ) {
     private val bySite = sites.associateBy { it.id }
     private val byRoom = rooms.associateBy { it.id }
     private val duplicateSites = sites.groupingBy { it.name.lowercase() }.eachCount().filterValues { it > 1 }.keys
-    private val duplicateDevices = devices.groupingBy { it.name.lowercase() }.eachCount().filterValues { it > 1 }.keys
+    private val duplicateDevices = (devices.asSequence() + offers.asSequence())
+        .groupingBy { it.name.lowercase() }.eachCount().filterValues { it > 1 }.keys
 
     fun display(site: Site) = if (site.name.lowercase() in duplicateSites) site.name + " · " + site.id else site.name
-    fun display(device: PersonalDevice) = if (device.name.lowercase() in duplicateDevices) device.name + " · " + device.id else device.name
+    fun display(device: InventoryItem) = if (device.name.lowercase() in duplicateDevices) device.name + " · " + device.id else device.name
     fun canEdit(site: Site) = canManage && site.editable
     fun canMove(device: PersonalDevice) = canManage && device.editable
     fun site(id: String?) = bySite[id]
@@ -72,6 +90,7 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
     val sites = linkedMapOf<String, Site>()
     val rooms = linkedMapOf<String, SiteRoom>()
     val devices = linkedMapOf<String, PersonalDevice>()
+    val offers = linkedMapOf<String, DeviceOffer>()
     var revision: String? = null
     var manager: Boolean? = null
     var offset = 0
@@ -88,19 +107,19 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
         require(revision == null || revision == version && manager == allowed)
         revision = version
         manager = allowed
-        val previous = sites.size + rooms.size + devices.size
+        val previous = sites.size + rooms.size + devices.size + offers.size
         for (row in page.getValue("sites") as JsonArray) {
-            require(rooms.isEmpty() && devices.isEmpty() && row is JsonObject)
+            require(rooms.isEmpty() && devices.isEmpty() && offers.isEmpty() && row is JsonObject)
             val site = Site(row.text("id"), row.text("name", 48), row.flag("editable"))
             require(sites.put(site.id, site) == null)
         }
         for (row in page.getValue("rooms") as JsonArray) {
-            require(devices.isEmpty() && row is JsonObject)
+            require(devices.isEmpty() && offers.isEmpty() && row is JsonObject)
             val room = SiteRoom(row.text("id"), row.text("siteId"), row.text("name", 48))
             require(room.siteId in sites && rooms.put(room.id, room) == null)
         }
         for (row in page.getValue("devices") as JsonArray) {
-            require(row is JsonObject)
+            require(offers.isEmpty() && row is JsonObject)
             val device = PersonalDevice(
                 row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.flag("editable"),
                 row.optional("siteId"), row.optional("roomId"), if ("room" in row) row.text("room", 256) else null,
@@ -109,10 +128,23 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
             require(device.roomId == null || device.siteId != null && rooms[device.roomId]?.siteId == device.siteId)
             require(devices.put(device.id, device) == null)
         }
-        val count = sites.size + rooms.size + devices.size
+        val canManage = allowed && UPDATE_INVENTORY in methods
+        if ("offers" in page) {
+            for (row in page.getValue("offers") as JsonArray) {
+                require(canManage && row is JsonObject)
+                val offer = DeviceOffer(
+                    row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.optional("siteId"),
+                )
+                require(offer.siteId == null || offer.siteId in sites)
+                require(offer.id !in devices && offers.put(offer.id, offer) == null)
+            }
+        }
+        val count = sites.size + rooms.size + devices.size + offers.size
         require(count <= 10_000)
         if ("nextOffset" !in page) {
-            return PersonalInventory(version, allowed && UPDATE_INVENTORY in methods, sites.values.toList(), rooms.values.toList(), devices.values.toList())
+            return PersonalInventory(
+                version, canManage, sites.values.toList(), rooms.values.toList(), devices.values.toList(), offers.values.toList(),
+            )
         }
         val next = page.getValue("nextOffset") as JsonPrimitive
         require(count > previous && !next.isString)
@@ -122,6 +154,7 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
 }
 
 internal sealed interface InventoryEdit {
+    data class Accept(val id: String) : InventoryEdit
     data class CreateSite(val name: String) : InventoryEdit
     data class RenameSite(val id: String, val name: String) : InventoryEdit
     data class RemoveSite(val id: String) : InventoryEdit
@@ -141,6 +174,11 @@ internal fun PersonalInventory.parameters(edit: InventoryEdit) = buildJsonObject
     fun checkSite(id: String) = require(site(id)?.editable == true)
     fun checkRoom(id: String) = requireNotNull(room(id)).also { checkSite(it.siteId) }
     when (edit) {
+        is InventoryEdit.Accept -> {
+            require(offers.singleOrNull { it.id == edit.id } != null && devices.none { it.id == edit.id })
+            put("action", "device.accept")
+            put("deviceId", edit.id)
+        }
         is InventoryEdit.CreateSite -> {
             put("action", "site.create")
             name(edit.name)

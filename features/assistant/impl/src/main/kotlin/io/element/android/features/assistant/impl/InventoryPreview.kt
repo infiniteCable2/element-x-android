@@ -12,6 +12,7 @@ internal class InventoryPreviews : PreviewParameterProvider<DevicePage> {
     override val values = sequenceOf(
         DevicePage.List, DevicePage.Filter, DevicePage.Places, DevicePage.Location(null), DevicePage.Location("a"),
         DevicePage.Room("a", "r"), DevicePage.Detail("d"), DevicePage.Move("d"), DevicePage.Add, DevicePage.Guide(DeviceGroup.Network),
+        DevicePage.Offers, DevicePage.Accept("tv", "0".repeat(64)),
     )
 }
 
@@ -24,6 +25,10 @@ internal fun InventoryPreview(@PreviewParameter(InventoryPreviews::class) page: 
             listOf(
                 PersonalDevice("d", "Radio", "speaker", "Demo", true, "a", "r"),
                 PersonalDevice("e", "TV", "television", "Demo", false),
+            ),
+            listOf(
+                DeviceOffer("tv", "TV", "television", "Demo", "a"),
+                DeviceOffer("light", "Leselampe", "light", "Demo"),
             ),
         )
     }

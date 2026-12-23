@@ -34,6 +34,10 @@ class PersonalInventoryTest {
     private val last = """{"revision":"$revision","canManage":true,"sites":[],"rooms":[{"id":"a","siteId":"s","name":"Raum"}],"devices":[
         {"id":"d","name":"Lampe","provider":"test","kind":"light","editable":true,"siteId":"s","roomId":"a"}]}"""
     private val stock = sampleInventory()
+    private val offered = """{"id":"o","name":"TV","kind":"television","provider":"test"}"""
+    private fun offersPage(rows: String, more: String = "") =
+        """{"revision":"$revision","canManage":true,"sites":[],"rooms":[],"devices":[],"offers":[$rows]$more}"""
+    private fun offersFixture() = requireNotNull(javaClass.getResourceAsStream("/inventory-offers-synthetic.json")).bufferedReader().use { it.readText() }
     private val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
 
     private class Gateway(private vararg val pages: String) : AssistantOperatorSession {
@@ -48,6 +52,81 @@ class PersonalInventoryTest {
                 return JsonObject(mapOf("ok" to JsonPrimitive(true)))
             }
             return Json.parseToJsonElement(pages[calls.count { it.first != UPDATE_INVENTORY } - 1]) as JsonObject
+        }
+    }
+
+    @Test
+    fun gatewayOffersAreSeparateAndOnlyAcceptedByExactIdentity() = runTest {
+        val stock = Gateway(offersFixture()).readInventory()
+        assertThat(stock.devices.map { it.id }).containsExactly("lamp")
+        assertThat(stock.offers).containsExactly(
+            DeviceOffer("tv", "Google TV", "television", "google-tv", "home"),
+            DeviceOffer("receiver", "Denon", "media_receiver", "denon"),
+        ).inOrder()
+        for (offer in stock.offers) {
+            val edit = InventoryEdit.Accept(offer.id)
+            val expected = """{"revision":"${stock.revision}","action":"device.accept","deviceId":"${offer.id}"}"""
+            assertThat(stock.parameters(edit)).isEqualTo(Json.parseToJsonElement(expected))
+            assertThat(runCatching { stock.copy(canManage = false).parameters(edit) }.isFailure).isTrue()
+            assertThat(runCatching { stock.parameters(InventoryEdit.Move(offer.id, null, null)) }.isFailure).isTrue()
+        }
+        for (id in listOf("lamp", "Google TV", "unknown")) {
+            assertThat(runCatching { stock.parameters(InventoryEdit.Accept(id)) }.isFailure).isTrue()
+        }
+    }
+
+    @Test
+    fun offersOnLaterPagesKeepTheirRevisionAndDuplicatesFailAcrossPages() = runTest {
+        val second = last.dropLast(1) + ""","nextOffset":3}"""
+        val third = offersPage(offered, ""","nextOffset":4""")
+        val end = offersPage(offered.replace("\"o\"", "\"b\""))
+        val gateway = Gateway(first, second, third, end)
+        val view = gateway.readInventory()
+        assertThat(view.offers.map { view.display(it) }).containsExactly("TV · o", "TV · b").inOrder()
+        assertThat(gateway.calls.last().second).isEqualTo(Json.parseToJsonElement("""{"offset":4,"revision":"$revision"}"""))
+        for (page in listOf(offersPage(offered), last, end.replace(revision, "f".repeat(64)), first)) {
+            assertThat(runCatching { Gateway(first, second, third, page).readInventory() }.isFailure).isTrue()
+        }
+    }
+
+    @Test
+    fun invalidOrUnauthorisedOffersFailClosed() = runTest {
+        val data = offersFixture()
+        for (page in listOf(
+            data.replace("\"tv\"", "\"lamp\""), data.replace("\"receiver\"", "\"tv\""), data.replace("true", "false"),
+            offersPage(offered.dropLast(1) + ""","siteId":"other"}"""),
+            offersPage(offered).replace("\"test\"", "null"), offersPage("").replace("\"offers\":[]", "\"offers\":null"),
+        )) {
+            assertThat(runCatching { Gateway(page).readInventory() }.isFailure).isTrue()
+        }
+        val readOnly = Gateway(data).apply { methods = setOf(LIST_INVENTORY) }
+        assertThat(runCatching { readOnly.readInventory() }.isFailure).isTrue()
+        assertThat(Gateway(first, last).readInventory().offers).isEmpty()
+        assertThat(Gateway(offersPage("")).readInventory().offers).isEmpty()
+    }
+
+    @Test
+    fun acceptReadsBackOnceEvenAfterLostReplyAndStaleClick() = runTest {
+        val after = """{"revision":"${"b".repeat(64)}","canManage":true,"sites":[],"rooms":[],
+            "devices":[{"id":"o","name":"TV","kind":"television","provider":"test","editable":false}]}"""
+        for (lost in listOf(true, false)) {
+            val gateway = Gateway(offersPage(offered), after)
+            gateway.lost = lost
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            val shown = model.content.value as ConsoleContent.Stock
+            val edit = InventoryEdit.Accept("o")
+            repeat(2) { model.updateInventory(shown, edit) }
+            runCurrent()
+            model.updateInventory(shown, edit)
+            runCurrent()
+            val refreshed = model.content.value as ConsoleContent.Stock
+            assertThat(refreshed.uncertain).isEqualTo(lost)
+            assertThat(refreshed.inventory.offers).isEmpty()
+            assertThat(refreshed.inventory.devices.single().id).isEqualTo("o")
+            assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY, UPDATE_INVENTORY, LIST_INVENTORY).inOrder()
         }
     }
 

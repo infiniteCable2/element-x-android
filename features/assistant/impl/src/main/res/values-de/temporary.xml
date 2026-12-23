@@ -215,4 +215,11 @@
     <string name="screen_inventory_missing">Dieser Eintrag ist nicht mehr verfügbar.</string>
     <string name="screen_inventory_current">Ausgewählt</string>
     <string name="screen_inventory_back">Zurück</string>
+    <string name="screen_inventory_offers">Für dich freigegeben</string>
+    <string name="screen_inventory_offers_hint">Wähle ein bereits eingerichtetes Gerät aus.</string>
+    <string name="screen_inventory_physical">Neues Gerät einrichten</string>
+    <string name="screen_inventory_offer_source">%1$s · Anbieter %2$s</string>
+    <string name="screen_inventory_offer_gone">Diese Auswahl ist nicht mehr verfügbar. Aktualisiere „Meine Geräte“.</string>
+    <string name="screen_inventory_accept_hint">Das Gerät erscheint in deiner Liste. Standort und Berechtigungen bleiben unverändert.</string>
+    <string name="screen_inventory_accept">Zu meinen Geräten hinzufügen</string>
 </resources>

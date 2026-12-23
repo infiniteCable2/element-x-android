@@ -1,0 +1,36 @@
+{
+  "revision": "8ce2ff2031886f42995178cfa1eeec7bd9e0115047d7acea419512f53e46cfbf",
+  "canManage": true,
+  "sites": [
+    {
+      "id": "home",
+      "name": "Zuhause",
+      "editable": true
+    }
+  ],
+  "rooms": [],
+  "devices": [
+    {
+      "id": "lamp",
+      "name": "Leselampe",
+      "kind": "light",
+      "provider": "govee",
+      "editable": true
+    }
+  ],
+  "offers": [
+    {
+      "id": "tv",
+      "name": "Google TV",
+      "kind": "television",
+      "provider": "google-tv",
+      "siteId": "home"
+    },
+    {
+      "id": "receiver",
+      "name": "Denon",
+      "kind": "media_receiver",
+      "provider": "denon"
+    }
+  ]
+}

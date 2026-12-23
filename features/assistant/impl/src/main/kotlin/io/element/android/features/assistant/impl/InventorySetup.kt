@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.theme.components.Button
 
-private fun PersonalDevice.group() = when (kind) {
+private fun InventoryItem.group() = when (kind) {
     "vehicle", "dashcam" -> DeviceGroup.Vehicle
     "media_receiver", "television" -> DeviceGroup.Media
     "speaker" -> DeviceGroup.Sound
@@ -23,7 +23,7 @@ private fun PersonalDevice.group() = when (kind) {
 }
 
 @StringRes
-internal fun PersonalDevice.label() = when (kind) {
+internal fun InventoryItem.label() = when (kind) {
     "dashcam" -> R.string.screen_inventory_camera
     "computer" -> R.string.screen_inventory_computer
     "light" -> R.string.screen_inventory_light
@@ -32,7 +32,7 @@ internal fun PersonalDevice.label() = when (kind) {
 }
 
 @Composable
-internal fun PersonalDevice.icon(): ImageVector = when (kind) {
+internal fun InventoryItem.icon(): ImageVector = when (kind) {
     "dashcam" -> CompoundIcons.VideoCall()
     "computer" -> CompoundIcons.Computer()
     "switch" -> CompoundIcons.AdvancedSettings()
@@ -53,6 +53,13 @@ private fun DeviceGroup.icon() = when (this) {
 @Composable
 internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPair: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (stock.canManage && stock.offers.isNotEmpty()) {
+            InventoryRow(
+                stringResource(R.string.screen_inventory_offers), CompoundIcons.Devices(),
+                stringResource(R.string.screen_inventory_offers_hint), accent = true,
+            ) { nav.open(DevicePage.Offers) }
+            InventoryHeading(stringResource(R.string.screen_inventory_physical))
+        }
         if (stock.canManage && stock.sites.isNotEmpty()) {
             val sites = stock.sites.filter { stock.canEdit(it) }
             val pick = nav.proposal?.takeIf { stock.site(it.id)?.editable == true } ?: LocationFilter(null)

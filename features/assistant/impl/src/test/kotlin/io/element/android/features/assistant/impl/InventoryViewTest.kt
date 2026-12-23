@@ -20,6 +20,60 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "de-w412dp-h880dp")
 class InventoryViewTest : RobolectricTest() {
+    private val offered = sampleInventory().copy(
+        offers = listOf(
+            DeviceOffer("one", "TV", "television", "google-tv", "s1"),
+            DeviceOffer("two", "TV", "television", "google-tv"),
+            DeviceOffer("desk", "Bürolampe", "light", "govee", "s2"),
+        ),
+    )
+
+    @Test
+    fun choosingAnOfferRequiresConfirmationAndIgnoresTheSetupLocation() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { select(LocationFilter("s1")) }
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(offered, nav, true, false, {}, {}, { edits.add(it) }) } }
+        onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
+        onNodeWithText("Gerät koppeln").assertExists()
+        onNodeWithText("Für dich freigegeben").performClick()
+        onNodeWithText("TV und Medien").assertIsDisplayed()
+        onNodeWithText("Licht").assertExists()
+        onNodeWithText("Atelier · Anbieter google-tv").assertIsDisplayed()
+        onNodeWithText("Ohne Standort · Anbieter google-tv").assertIsDisplayed()
+        onNodeWithText("TV · one").performClick()
+        onNodeWithText("Abbrechen").performScrollTo().performClick()
+        onNodeWithText("TV · two").performClick()
+        onNodeWithText("Ohne Standort · Anbieter google-tv").assertIsDisplayed()
+        runOnIdle { assertThat(edits).isEmpty() }
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().performClick()
+        runOnIdle {
+            assertThat(edits).containsExactly(InventoryEdit.Accept("two"))
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+            assertThat(nav.filter).isNull()
+            assertThat(nav.proposal).isNull()
+        }
+    }
+
+    @Test
+    fun offersAreIndependentOfNodeSetupAndStaleConfirmationIsRemoved() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
+        val state = androidx.compose.runtime.mutableStateOf(offered)
+        setContent { ElementTheme { InventoryView(state.value, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Gerät koppeln").assertDoesNotExist()
+        onNodeWithText("Für dich freigegeben").performClick()
+        onNodeWithText("TV · one").performClick()
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertExists()
+        runOnIdle { state.value = offered.copy(revision = "B") }
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertDoesNotExist()
+        runOnIdle {
+            state.value = offered.copy(canManage = false)
+            nav.open(DevicePage.Add)
+        }
+        onNodeWithText("Für dich freigegeben").assertDoesNotExist()
+        runOnIdle { state.value = sampleInventory() }
+        onNodeWithText("Für dich freigegeben").assertDoesNotExist()
+    }
+
     @Test
     fun locationFilterReturnsFromSharedEditorWithSelection() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false)
