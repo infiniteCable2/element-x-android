@@ -278,6 +278,7 @@ class MatrixOperatorConnection(
                     "status",
                     "node.list",
                     NODE_STATUS,
+                    LIST_INVENTORY,
                     "agents.list",
                     "models.list",
                     "skills.status",
@@ -291,6 +292,7 @@ class MatrixOperatorConnection(
                 for (suffix in listOf("list", "approve", "reject", "remove")) put("$prefix.$suffix", "operator.pairing")
             }
             put("device.token.revoke", "operator.pairing")
+            put(UPDATE_INVENTORY, "operator.pairing")
             put(NODE_SETUP, "operator.pairing")
             put("device.pair.rename", "operator.pairing")
             put("node.rename", "operator.pairing")

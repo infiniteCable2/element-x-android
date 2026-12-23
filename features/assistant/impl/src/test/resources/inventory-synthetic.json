@@ -1,0 +1,64 @@
+{
+  "revision": "05072e1f6355091667beaf77ff075604e48924f9a565ccbf9f632ed209efaad8",
+  "canManage": true,
+  "sites": [
+    {
+      "id": "home",
+      "name": "Zuhause",
+      "editable": true
+    },
+    {
+      "id": "car",
+      "name": "Cupra Born",
+      "editable": true
+    },
+    {
+      "id": "holiday",
+      "name": "Ferienhaus",
+      "editable": true
+    }
+  ],
+  "rooms": [
+    {
+      "id": "garage",
+      "name": "Garage",
+      "siteId": "home"
+    }
+  ],
+  "devices": [
+    {
+      "id": "charger",
+      "name": "Wallbox",
+      "kind": "ev_charger",
+      "provider": "goe",
+      "editable": true,
+      "siteId": "home",
+      "roomId": "garage",
+      "room": "Garage"
+    },
+    {
+      "id": "camera",
+      "name": "Comma 4",
+      "kind": "dashcam",
+      "provider": "comma-sensors",
+      "editable": true,
+      "siteId": "car"
+    },
+    {
+      "id": "tv",
+      "name": "Google TV",
+      "kind": "television",
+      "provider": "google-tv",
+      "editable": true,
+      "siteId": "home",
+      "room": "Wohnzimmer"
+    },
+    {
+      "id": "lamp",
+      "name": "Leselampe",
+      "kind": "light",
+      "provider": "govee",
+      "editable": true
+    }
+  ]
+}

@@ -109,7 +109,7 @@ class MatrixOperatorConnectionTest {
                                 put("deviceToken", "personal-fixture")
                             })
                             put("features", buildJsonObject {
-                                val offered = listOf("node.list", "device.pair.setupNode", "device.pair.nodeStatus")
+                                val offered = listOf("node.list", "device.pair.setupNode", "device.pair.nodeStatus", LIST_INVENTORY, UPDATE_INVENTORY)
                                 put("methods", JsonArray(if (bootstrap) emptyList() else offered.map(::JsonPrimitive)))
                             })
                         })
@@ -135,7 +135,7 @@ class MatrixOperatorConnectionTest {
         assertThat(admission.methods).containsExactly("connect")
         val session = Link()
         connect(session, credentials).use(null) {
-            assertThat(it.methods).containsExactly("node.list", NODE_STATUS)
+            assertThat(it.methods).containsExactly("node.list", NODE_STATUS, LIST_INVENTORY)
             it.request("node.list", buildJsonObject {})
         }
         assertThat(session.methods).containsExactly("connect", "node.list").inOrder()
@@ -151,7 +151,7 @@ class MatrixOperatorConnectionTest {
         connect(recovery, credentials).use("recovery-code", recoverPairing = true) { assertThat(it.methods).isEmpty() }
         assertThat(recovery.methods).containsExactly("connect")
         assertThat(credentials.entry?.scopes).containsExactly("operator.approvals", "operator.pairing", "operator.questions", "operator.read")
-        connect(Link(), credentials).use(null) { assertThat(it.methods).containsExactly("node.list", NODE_STATUS, NODE_SETUP) }
+        connect(Link(), credentials).use(null) { assertThat(it.methods).containsExactly("node.list", NODE_STATUS, NODE_SETUP, LIST_INVENTORY, UPDATE_INVENTORY) }
     }
 
     @Test
