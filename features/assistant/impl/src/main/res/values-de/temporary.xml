@@ -203,6 +203,9 @@
     <string name="screen_inventory_charger">Laden</string>
     <string name="screen_inventory_network">Netzwerk</string>
     <string name="screen_inventory_no_setup">Für diesen Typ ist keine direkte Einrichtung verfügbar. Am Gateway zugeordnete Geräte erscheinen in deinem Bestand.</string>
+    <string name="screen_inventory_no_offers">Es gibt keine weiteren Geräte zum Übernehmen.</string>
+    <string name="screen_inventory_request_hint">Um freigegebene Geräte zu sehen und zu übernehmen, braucht dieses Telefon das Recht zur Geräteverwaltung. Es erlaubt auch das Koppeln neuer Geräte.</string>
+    <string name="screen_inventory_read_only_hint">Du kannst die Geräteliste ansehen. Über diese Verbindung kannst du keine vorhandenen Geräte übernehmen.</string>
     <string name="screen_inventory_setup_right">Deine Verbindung bietet keine Kopplung an. Prüfe deine Rechte unter „Gateway verwalten“.</string>
     <string name="screen_inventory_light">Licht</string>
     <string name="screen_inventory_switch">Schalter</string>

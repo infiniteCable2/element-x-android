@@ -63,6 +63,10 @@ class MatrixOperatorConnectionTest {
         override var isActive = true
         var seq = 0
         val methods = mutableListOf<String>()
+        var upgradeMethods = emptyList<String>()
+        var requested = JsonArray(emptyList())
+        var replyId = "upgrade"
+        var additionalScope: String? = null
         override suspend fun awaitReady() = Unit
 
         override suspend fun send(eventType: String, contentJson: String): Result<Unit> {
@@ -110,9 +114,20 @@ class MatrixOperatorConnectionTest {
                             })
                             put("features", buildJsonObject {
                                 val offered = listOf("node.list", "device.pair.setupNode", "device.pair.nodeStatus", LIST_INVENTORY, UPDATE_INVENTORY)
-                                put("methods", JsonArray(if (bootstrap) emptyList() else offered.map(::JsonPrimitive)))
+                                put("methods", JsonArray(if (bootstrap) emptyList() else (offered + upgradeMethods).map(::JsonPrimitive)))
                             })
                         })
+                        } else if (method == "device.scopes.requestUpgrade") {
+                            requested = params.getValue("scopes") as JsonArray
+                            put("payload", buildJsonObject { put("requestId", "upgrade") })
+                        } else if (method == "device.scopes.waitUpgrade") {
+                            check(params["requestId"] == JsonPrimitive("upgrade"))
+                            put("payload", buildJsonObject {
+                                put("requestId", replyId)
+                                put("status", "approved")
+                                put("scopes", JsonArray(requested + listOfNotNull(additionalScope?.let(::JsonPrimitive))))
+                                put("deviceToken", "approved-fixture")
+                            })
                         } else {
                             put("payload", buildJsonObject { put("nodes", JsonArray(emptyList())) })
                         }
@@ -139,6 +154,50 @@ class MatrixOperatorConnectionTest {
             it.request("node.list", buildJsonObject {})
         }
         assertThat(session.methods).containsExactly("connect", "node.list").inOrder()
+    }
+
+    private val upgrades = listOf("device.scopes.requestUpgrade", "device.scopes.waitUpgrade")
+
+    @Test
+    fun `inventory management needs a complete offer and a new confirmed session`() = runTest {
+        val credentials = Credentials()
+        connect(Link(), credentials).use("initial-code") {}
+        for (one in upgrades) {
+            val partial = Link().apply { upgradeMethods = listOf(one) }
+            connect(partial, credentials).use(null) { assertThat(it.canRequestPairingAccess).isFalse() }
+            assertThat(partial.methods).containsExactly("connect")
+        }
+        val link = Link().apply { upgradeMethods = upgrades }
+        connect(link, credentials).use(null) {
+            assertThat(it.canRequestPairingAccess).isTrue()
+            assertThat(it.methods).doesNotContain(UPDATE_INVENTORY)
+            it.requestPairingAccess()
+            assertThat(it.methods).doesNotContain(UPDATE_INVENTORY)
+        }
+        assertThat(link.methods).containsExactlyElementsIn(listOf("connect") + upgrades).inOrder()
+        assertThat(link.requested.map { it.jsonPrimitive.content })
+            .containsExactly("operator.approvals", "operator.pairing", "operator.questions", "operator.read")
+        assertThat(credentials.entry?.token).isEqualTo("approved-fixture")
+        connect(Link().apply { upgradeMethods = upgrades }, credentials).use(null) {
+            assertThat(it.canRequestPairingAccess).isFalse()
+            assertThat(it.methods).contains(UPDATE_INVENTORY)
+        }
+    }
+
+    @Test
+    fun `unrelated or overprivileged replies do not grant inventory management`() = runTest {
+        for (wrongId in listOf(true, false)) {
+            val credentials = Credentials()
+            connect(Link(), credentials).use("initial-code") {}
+            val link = Link().apply {
+                upgradeMethods = upgrades
+                if (wrongId) replyId = "different" else additionalScope = "operator.admin"
+            }
+            val result = runCatching { connect(link, credentials).use(null) { it.requestPairingAccess() } }
+            assertThat(result.isFailure).isTrue()
+            assertThat(credentials.entry?.scopes).doesNotContain("operator.pairing")
+            assertThat(credentials.entry?.token).isEqualTo("personal-fixture")
+        }
     }
 
     @Test

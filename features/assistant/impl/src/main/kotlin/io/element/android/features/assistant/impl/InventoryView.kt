@@ -43,6 +43,7 @@ internal fun InventoryView(
     update: (InventoryEdit) -> Unit,
     match: InventoryMatch? = null,
     recheck: InventoryRecheck? = null,
+    requestAccess: (() -> Unit)? = null,
 ) {
     val page = nav.page
     val retry = recheck?.takeIf { nav.chooseAfterSetup && page == DevicePage.List }
@@ -146,7 +147,7 @@ internal fun InventoryView(
                         is DevicePage.Room -> item { RoomEditor(page, stock, nav, update) }
                         is DevicePage.Detail -> item { DeviceDetail(page, stock, nav) }
                         is DevicePage.Move -> item { DeviceAssignment(page, stock, nav, update) }
-                        DevicePage.Add -> item { AddDevice(stock, nav, canPair) }
+                        DevicePage.Add -> item { AddDevice(stock, nav, canPair, requestAccess) }
                         DevicePage.Offers -> offeredDevices(stock, nav)
                         DevicePage.GoogleTv -> item { key(nav) { GoogleTvSearch() } }
                         is DevicePage.Accept -> item { ConfirmOffer(page, stock, nav, update) }

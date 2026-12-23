@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.features.assistant.api.AssistantOperatorAccess
 import io.element.android.features.assistant.api.AssistantOperatorSession
 import io.element.android.features.assistant.api.OperatorTarget
+import io.element.android.features.assistant.api.PairingUpgradeRejected
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
@@ -45,6 +46,15 @@ class PersonalInventoryTest {
         override var methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY)
         val calls = mutableListOf<Pair<String, JsonObject>>()
         var lost = false
+        override var canRequestPairingAccess = false
+        var upgradeCalls = 0
+        var upgrade: () -> Unit = { error("Unexpected upgrade") }
+
+        override suspend fun requestPairingAccess() {
+            upgradeCalls++
+            upgrade()
+        }
+
         override suspend fun request(method: String, parameters: JsonObject): JsonObject {
             calls.add(method to parameters)
             if (method == UPDATE_INVENTORY) {
@@ -347,6 +357,94 @@ class PersonalInventoryTest {
         override suspend fun publicIdentity(target: OperatorTarget) = error("No pairing")
         override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("No pairing")
         override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T = action(gateway)
+    }
+
+    private fun restrictedGateway() = Gateway(offersPage(""), offersPage(offered)).apply {
+        methods = setOf(LIST_INVENTORY)
+        canRequestPairingAccess = true
+    }
+
+    @Test
+    fun upgradeReadsTheSameInventoryExactlyOnceAndRejectsStaleClicks() = runTest {
+        val gateway = restrictedGateway()
+        gateway.upgrade = {
+            gateway.methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY)
+            gateway.canRequestPairingAccess = false
+        }
+        val access = Access(gateway)
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+        model.show()
+        runCurrent()
+        val shown = model.content.value as ConsoleContent.Stock
+        assertThat(shown.canUpgrade).isTrue()
+        assertThat(gateway.upgradeCalls).isEqualTo(0)
+        repeat(2) { model.requestPairingAccess(shown) }
+        assertThat(model.content.value).isEqualTo(ConsoleContent.WaitingForOwner)
+        runCurrent()
+        model.requestPairingAccess(shown)
+        runCurrent()
+        val refreshed = model.content.value as ConsoleContent.Stock
+        assertThat(refreshed.canUpgrade).isFalse()
+        assertThat(refreshed.inventory.offers.single().id).isEqualTo("o")
+        assertThat(gateway.upgradeCalls).isEqualTo(1)
+        assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY, LIST_INVENTORY)
+    }
+
+    @Test
+    fun changingOperatorTargetOrUpgradeCapabilityStopsTheRequest() = runTest {
+        for (change in 0..2) {
+            val gateway = restrictedGateway()
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            val shown = model.content.value as ConsoleContent.Stock
+            when (change) {
+                0 -> gateway.operatorId = "other"
+                1 -> access.current = target.copy(room = RoomId("!other:test"))
+                else -> gateway.canRequestPairingAccess = false
+            }
+            model.requestPairingAccess(shown)
+            runCurrent()
+            assertThat(gateway.upgradeCalls).isEqualTo(0)
+            assertThat(model.content.value).isEqualTo(ConsoleContent.UpgradeUnconfirmed)
+        }
+    }
+
+    @Test
+    fun anotherOperatorCannotReceiveOffersAfterApproval() = runTest {
+        val gateway = restrictedGateway()
+        val access = Access(gateway)
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+        model.show()
+        runCurrent()
+        gateway.upgrade = {
+            gateway.operatorId = "other"
+            gateway.methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY)
+            gateway.canRequestPairingAccess = false
+        }
+        model.requestPairingAccess(model.content.value as ConsoleContent.Stock)
+        runCurrent()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.InventoryUnavailable)
+        assertThat(gateway.upgradeCalls).isEqualTo(1)
+        assertThat(gateway.calls).hasSize(1)
+    }
+
+    @Test
+    fun noAutomaticRetryAfterDenialOrLostReply() = runTest {
+        for (denied in listOf(true, false)) {
+            val gateway = restrictedGateway()
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            gateway.upgrade = { if (denied) throw PairingUpgradeRejected() else error("Lost reply") }
+            model.requestPairingAccess(model.content.value as ConsoleContent.Stock)
+            runCurrent()
+            assertThat(model.content.value).isEqualTo(if (denied) ConsoleContent.UpgradeRejected else ConsoleContent.UpgradeUnconfirmed)
+            assertThat(gateway.upgradeCalls).isEqualTo(1)
+            assertThat(gateway.calls).hasSize(1)
+        }
     }
 
     @Test

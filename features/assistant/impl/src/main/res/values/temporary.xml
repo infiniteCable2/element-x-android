@@ -203,6 +203,9 @@
     <string name="screen_inventory_charger">Charging</string>
     <string name="screen_inventory_network">Network</string>
     <string name="screen_inventory_no_setup">Direct setup is unavailable for this type. Devices assigned at the gateway appear in your inventory.</string>
+    <string name="screen_inventory_no_offers">There are no more devices to add from your existing setup.</string>
+    <string name="screen_inventory_request_hint">To see and add devices shared with you, this phone needs device management access. This also allows pairing new devices.</string>
+    <string name="screen_inventory_read_only_hint">You can view the device list. This connection does not let you add existing devices.</string>
     <string name="screen_inventory_setup_right">Your connection does not offer pairing. Check your permissions under Manage gateway.</string>
     <string name="screen_inventory_light">Light</string>
     <string name="screen_inventory_switch">Switch</string>

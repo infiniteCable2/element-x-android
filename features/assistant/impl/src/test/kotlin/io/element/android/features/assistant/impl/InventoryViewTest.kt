@@ -386,6 +386,38 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun accessRequestIsExplicitAndOffersAppearOnlyAfterRefresh() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
+        val state = androidx.compose.runtime.mutableStateOf(sampleInventory(false))
+        var requests = 0
+        setContent {
+            ElementTheme {
+                InventoryView(state.value, nav, false, false, {}, {}, { error("Unexpected update") }, requestAccess = { requests++ })
+            }
+        }
+        onNodeWithText("Um freigegebene Geräte zu sehen", substring = true).assertIsDisplayed()
+        onNodeWithText("Für dich freigegeben").assertDoesNotExist()
+        runOnIdle { assertThat(requests).isEqualTo(0) }
+        onNodeWithText("Recht zur Geräteverwaltung anfragen").performClick()
+        runOnIdle {
+            assertThat(requests).isEqualTo(1)
+            state.value = offered
+        }
+        onNodeWithText("Recht zur Geräteverwaltung anfragen").assertDoesNotExist()
+        onNodeWithText("Für dich freigegeben").performClick()
+        onNodeWithText("Bürolampe").assertExists()
+    }
+
+    @Test
+    fun fullAccessWithEmptyOffersDoesNotSuggestAnotherRequest() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, {}) } }
+        onNodeWithText("Es gibt keine weiteren Geräte zum Übernehmen.").assertIsDisplayed()
+        onNodeWithText("Recht zur Geräteverwaltung anfragen").assertDoesNotExist()
+        onNodeWithText("Gerät koppeln").assertExists()
+    }
+
+    @Test
     fun noSitesNoRightsAndUnsupportedSetup() = runAndroidComposeUiTest<ComponentActivity> {
         val stock = sampleInventory(false).copy(sites = emptyList(), rooms = emptyList(), devices = sampleInventory().devices.takeLast(1))
         val nav = InventoryNavigation(false)
@@ -394,6 +426,8 @@ class InventoryViewTest : RobolectricTest() {
         onNodeWithText("Standort anlegen").assertDoesNotExist()
         onNodeWithText("Gerät hinzufügen").performClick()
         onNodeWithText("Gerät koppeln").assertDoesNotExist()
+        onNodeWithText("Du kannst die Geräteliste ansehen.", substring = true).assertExists()
+        onNodeWithText("Recht zur Geräteverwaltung anfragen").assertDoesNotExist()
         onNodeWithText("Fahrzeug").performScrollTo().performClick()
         onNodeWithText("Gerät koppeln").assertDoesNotExist()
         onNodeWithText("Parke zuerst", substring = true).assertExists()

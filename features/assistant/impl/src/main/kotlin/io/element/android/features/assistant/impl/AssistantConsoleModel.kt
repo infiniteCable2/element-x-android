@@ -62,6 +62,7 @@ internal sealed interface ConsoleContent {
         val inventory: PersonalInventory,
         val uncertain: Boolean = false,
         val link: InventoryLink? = null,
+        val canUpgrade: Boolean = false,
     ) : ConsoleContent {
         val match: InventoryMatch? get() = link as? InventoryMatch
     }
@@ -388,7 +389,10 @@ internal class AssistantConsoleModel(
                     null
                 }
                 check(session.operatorId == operator)
-                ConsoleContent.Stock(SetupOffer(current, operator), session.methods, inventory, uncertain, link)
+                ConsoleContent.Stock(
+                    SetupOffer(current, operator), session.methods, inventory, uncertain, link,
+                    canUpgrade = !inventory.canManage && session.canRequestPairingAccess,
+                )
             }
             check(access.currentTarget(account) == current && access.isPaired(current))
             stock
@@ -443,12 +447,23 @@ internal class AssistantConsoleModel(
         return if (allowed()) status else NodeStatus.Unknown
     }
 
-    fun requestPairingAccess() {
-        if ((content.value as? ConsoleContent.Devices)?.canUpgrade != true) return
+    fun requestPairingAccess(shown: ConsoleContent) {
+        if (content.value !== shown) return
         val current = target ?: return
+        val owner = when (shown) {
+            is ConsoleContent.Stock -> shown.owner.takeIf {
+                shown.canUpgrade && it.target == current && page.value == ConsolePage.Inventory(false)
+            } ?: return
+            is ConsoleContent.Devices -> if (shown.canUpgrade) null else return
+            else -> return
+        }
         run(ConsoleContent.WaitingForOwner) {
             try {
-                access.withSession(current) { it.requestPairingAccess() }
+                access.withSession(current) { session ->
+                    check(session.canRequestPairingAccess && (owner == null || session.operatorId == owner.operator))
+                    check(access.currentTarget(account) == current && access.isPaired(current))
+                    session.requestPairingAccess()
+                }
             } catch (_: PairingUpgradeRejected) {
                 return@run ConsoleContent.UpgradeRejected
             } catch (_: TimeoutCancellationException) {
@@ -459,7 +474,7 @@ internal class AssistantConsoleModel(
             } catch (_: Exception) {
                 return@run ConsoleContent.UpgradeUnconfirmed
             }
-            load(current, ConsolePage.Devices)
+            if (owner == null) load(current, ConsolePage.Devices) else inventory(current, expected = owner.operator)
         }
     }
 

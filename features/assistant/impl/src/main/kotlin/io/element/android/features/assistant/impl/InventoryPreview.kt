@@ -73,3 +73,11 @@ internal fun InventoryUnverifiedLinkPreview() = ElementPreview {
     val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
     InventoryView(stock, nav, true, false, {}, {}, {}, recheck = InventoryRecheck(pairingConfirmed = false) {})
 }
+
+@PreviewsDayNight
+@Composable
+internal fun InventoryAccessPreview() = ElementPreview {
+    val stock = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
+    val nav = remember { InventoryNavigation(false).apply { open(DevicePage.Add) } }
+    InventoryView(stock, nav, false, false, {}, {}, {}, requestAccess = {})
+}

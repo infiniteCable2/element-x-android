@@ -51,7 +51,7 @@ private fun DeviceGroup.icon() = when (this) {
 }
 
 @Composable
-internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPair: Boolean) {
+internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPair: Boolean, requestAccess: (() -> Unit)?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (stock.canManage && stock.offers.isNotEmpty()) {
             InventoryRow(
@@ -59,6 +59,13 @@ internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPa
                 stringResource(R.string.screen_inventory_offers_hint), accent = true,
             ) { nav.open(DevicePage.Offers) }
             InventoryHeading(stringResource(R.string.screen_inventory_physical))
+        } else if (stock.canManage) {
+            InventoryNote(R.string.screen_inventory_no_offers)
+        } else if (requestAccess != null) {
+            InventoryNote(R.string.screen_inventory_request_hint)
+            Button(stringResource(R.string.screen_assistant_upgrade), requestAccess, Modifier.fillMaxWidth())
+        } else {
+            InventoryNote(R.string.screen_inventory_read_only_hint)
         }
         if (stock.canManage && stock.sites.isNotEmpty()) {
             val sites = stock.sites.filter { stock.canEdit(it) }
@@ -70,7 +77,7 @@ internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPa
         }
         if (canPair) {
             Button(stringResource(R.string.screen_node_title), { nav.open(DevicePage.Setup) }, Modifier.fillMaxWidth())
-        } else {
+        } else if (stock.canManage) {
             InventoryNote(R.string.screen_inventory_setup_right)
         }
         InventoryHeading(stringResource(R.string.screen_inventory_more))
