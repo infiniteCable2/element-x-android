@@ -38,14 +38,14 @@ internal fun InventoryPreview(@PreviewParameter(InventoryPreviews::class) page: 
         )
     }
     val nav = remember(page) { InventoryNavigation(false).apply { open(page) } }
-    InventoryView(stock, nav, true, false, {}, {}, {})
+    InventoryView(stock, nav, true, null, {}, {}, {})
 }
 
 @PreviewsDayNight
 @Composable
 internal fun EmptyInventoryPreview() = ElementPreview {
     val empty = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
-    InventoryView(empty, remember { InventoryNavigation(false) }, false, true, {}, {}, {})
+    InventoryView(empty, remember { InventoryNavigation(false) }, false, InventoryNotice.Unconfirmed, {}, {}, {})
 }
 
 @PreviewsDayNight
@@ -55,7 +55,7 @@ internal fun InventorySetupReturnPreview() = ElementPreview {
         PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList(), listOf(DeviceOffer("demo", "Radio", "speaker", "Demo")))
     }
     val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
-    InventoryView(stock, nav, true, false, {}, {}, {}, InventoryMatch(stock, stock.offers.single()))
+    InventoryView(stock, nav, true, null, {}, {}, {}, InventoryMatch(stock, stock.offers.single()))
 }
 
 @PreviewsDayNight
@@ -63,7 +63,7 @@ internal fun InventorySetupReturnPreview() = ElementPreview {
 internal fun InventoryPendingLinkPreview() = ElementPreview {
     val stock = remember { PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList()) }
     val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
-    InventoryView(stock, nav, true, false, {}, {}, {}, recheck = InventoryRecheck(pairingConfirmed = true) {})
+    InventoryView(stock, nav, true, null, {}, {}, {}, recheck = InventoryRecheck(pairingConfirmed = true) {})
 }
 
 @PreviewsDayNight
@@ -71,7 +71,7 @@ internal fun InventoryPendingLinkPreview() = ElementPreview {
 internal fun InventoryUnverifiedLinkPreview() = ElementPreview {
     val stock = remember { PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList()) }
     val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
-    InventoryView(stock, nav, true, false, {}, {}, {}, recheck = InventoryRecheck(pairingConfirmed = false) {})
+    InventoryView(stock, nav, true, null, {}, {}, {}, recheck = InventoryRecheck(pairingConfirmed = false) {})
 }
 
 @PreviewsDayNight
@@ -79,5 +79,20 @@ internal fun InventoryUnverifiedLinkPreview() = ElementPreview {
 internal fun InventoryAccessPreview() = ElementPreview {
     val stock = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
     val nav = remember { InventoryNavigation(false).apply { open(DevicePage.Add) } }
-    InventoryView(stock, nav, false, false, {}, {}, {}, requestAccess = {})
+    InventoryView(stock, nav, false, null, {}, {}, {}, requestAccess = {})
+}
+
+@PreviewsDayNight
+@Composable
+internal fun SiteRemovalDeniedPreview() = ElementPreview {
+    val stock = PersonalInventory("0".repeat(64), true, listOf(Site("home", "Home", true)), emptyList(), emptyList())
+    val nav = remember { InventoryNavigation(true) }
+    InventoryView(stock, nav, false, InventoryNotice.SiteRemovalDenied, {}, {}, {})
+}
+
+@PreviewsDayNight
+@Composable
+internal fun InventoryChangeDeniedPreview() = ElementPreview {
+    val stock = PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList())
+    InventoryView(stock, remember { InventoryNavigation(false) }, false, InventoryNotice.ChangeDenied, {}, {}, {})
 }

@@ -191,6 +191,8 @@
     <string name="screen_inventory_cancel">Cancel</string>
     <string name="screen_inventory_error">Unable to verify your devices. Check the connection and permissions under Manage gateway. Check the current state before repeating an edit.</string>
     <string name="screen_inventory_conflict">Change not confirmed. Check the updated list before making any further changes.</string>
+    <string name="screen_inventory_change_denied">The gateway declined the change. Check your permissions and the current device list.</string>
+    <string name="screen_inventory_site_removal_denied">The gateway declined the deletion. Check whether the location is still in use and whether you have permission to delete it.</string>
     <string name="screen_inventory_add">Add device</string>
     <string name="screen_inventory_proposal">Suggested location</string>
     <string name="screen_inventory_pending">After setup, select the device in your inventory to confirm its location. It may need to be assigned to your profile first.</string>

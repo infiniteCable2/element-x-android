@@ -37,7 +37,7 @@ internal fun InventoryView(
     stock: PersonalInventory,
     nav: InventoryNavigation,
     canPair: Boolean,
-    uncertain: Boolean,
+    notice: InventoryNotice?,
     back: () -> Unit,
     refresh: () -> Unit,
     update: (InventoryEdit) -> Unit,
@@ -58,7 +58,12 @@ internal fun InventoryView(
                     TextButton(onClick = retry?.refresh ?: refresh) { Text(stringResource(R.string.screen_assistant_refresh)) }
                 }
             }
-            if (uncertain) InventoryNote(R.string.screen_inventory_conflict)
+            when (notice) {
+                InventoryNotice.Unconfirmed -> InventoryNote(R.string.screen_inventory_conflict)
+                InventoryNotice.ChangeDenied -> InventoryNote(R.string.screen_inventory_change_denied)
+                InventoryNotice.SiteRemovalDenied -> InventoryNote(R.string.screen_inventory_site_removal_denied)
+                null -> Unit
+            }
             key(page) {
                 val state = when (page) {
                     DevicePage.List -> nav.list

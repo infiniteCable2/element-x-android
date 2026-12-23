@@ -37,6 +37,21 @@ class InventoryViewTest : RobolectricTest() {
     )
 
     @Test
+    fun removalDenialKeepsLocationsVisibleAndDistinctFromUnconfirmedChanges() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(true)
+        val notice = androidx.compose.runtime.mutableStateOf(InventoryNotice.SiteRemovalDenied)
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, false, notice.value, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Das Gateway hat das Löschen abgelehnt.", substring = true).assertIsDisplayed()
+        onNodeWithText("Atelier").assertIsDisplayed()
+        onNodeWithText("Änderung nicht bestätigt.", substring = true).assertDoesNotExist()
+        runOnIdle { notice.value = InventoryNotice.Unconfirmed }
+        onNodeWithText("Änderung nicht bestätigt.", substring = true).assertIsDisplayed()
+        onNodeWithText("Das Gateway hat das Löschen abgelehnt.", substring = true).assertDoesNotExist()
+        runOnIdle { notice.value = InventoryNotice.ChangeDenied }
+        onNodeWithText("Das Gateway hat die Änderung abgelehnt.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun gatewayLinkOpensOnlyTheOfferedDisplayDespiteIdenticalNames() = runAndroidComposeUiTest<ComponentActivity> {
         val file = requireNotNull(InventoryViewTest::class.java.getResourceAsStream("/inventory-node-link-synthetic.json"))
         val data = Json.parseToJsonElement(file.bufferedReader().use { it.readText() }) as JsonObject
@@ -54,7 +69,7 @@ class InventoryViewTest : RobolectricTest() {
         })
         val nav = InventoryNavigation(false).apply { afterSetup() }
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { edits.add(it) }, link) } }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }, link) } }
         onNodeWithText("Display · second").assertExists()
         onNodeWithText("Display · sample", substring = true).assertIsDisplayed()
         onNodeWithText("Geräteangebot prüfen").performClick()
@@ -75,7 +90,7 @@ class InventoryViewTest : RobolectricTest() {
         setContent {
             ElementTheme {
                 val retry = InventoryRecheck(pairingConfirmed = true) { retries++ }
-                InventoryView(offered, nav, true, false, {}, { refreshes++ }, { error("Unexpected update") }, recheck = retry)
+                InventoryView(offered, nav, true, null, {}, { refreshes++ }, { error("Unexpected update") }, recheck = retry)
             }
         }
         onNodeWithText("Das Gerät ist gekoppelt.", substring = true).assertIsDisplayed()
@@ -97,7 +112,7 @@ class InventoryViewTest : RobolectricTest() {
         setContent {
             ElementTheme {
                 val retry = InventoryRecheck(pairingConfirmed = false) { retries++ }
-                InventoryView(offered, nav, true, false, {}, {}, { error("Unexpected edit") }, recheck = retry)
+                InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected edit") }, recheck = retry)
             }
         }
         onNodeWithText("Kopplungsstatus unbekannt.", substring = true).assertIsDisplayed()
@@ -119,7 +134,7 @@ class InventoryViewTest : RobolectricTest() {
             afterSetup()
         }
         val link = InventoryMatch(stock, stock.devices.first())
-        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { error("Unexpected update") }, link) } }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link) } }
         onNodeWithText("Gerätedetails öffnen").assertIsDisplayed().performClick()
         runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.Detail("d1")) }
         onNodeWithText("Atelier · Küche").assertIsDisplayed()
@@ -133,7 +148,7 @@ class InventoryViewTest : RobolectricTest() {
         val nav = InventoryNavigation(false).apply { afterSetup() }
         val link = InventoryMatch(offered, offered.offers[1])
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(offered, nav, true, false, {}, {}, { edits.add(it) }, link) } }
+        setContent { ElementTheme { InventoryView(offered, nav, true, null, {}, {}, { edits.add(it) }, link) } }
         onNodeWithText("Geräteangebot prüfen").performClick()
         onNodeWithText("TV · two").assertIsDisplayed()
         onNodeWithText("Abbrechen").performScrollTo().performClick()
@@ -149,7 +164,7 @@ class InventoryViewTest : RobolectricTest() {
         val nav = InventoryNavigation(false).apply { afterSetup() }
         val stock = offered.copy(revision = "later")
         val link = InventoryMatch(offered, offered.offers.first())
-        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { error("Unexpected update") }, link) } }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link) } }
         onNodeWithText("Review device offer").assertDoesNotExist()
         onNodeWithText("Choose the device", substring = true).assertIsDisplayed()
         onNodeWithText("Lautsprecher").performClick()
@@ -160,7 +175,7 @@ class InventoryViewTest : RobolectricTest() {
     fun gatewayProjectionKeepsGrantsBoundToTheScreenBeingViewed() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false)
         val stock = PersonalInventoryTest.grantsProjection()
-        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, {}, { error("Unexpected update") }) } }
         onNodeWithText("Fernseher im Ferienhaus").performClick()
         onNodeWithText("Der Zugriff ruht.", substring = true).assertIsDisplayed()
         onNodeWithText("Lesen · Steuern · Beobachten · Führen").assertIsDisplayed()
@@ -185,7 +200,7 @@ class InventoryViewTest : RobolectricTest() {
             placementPending = true, agentGrants = setOf(AgentGrant.Guide, AgentGrant.Observe, AgentGrant.Control, AgentGrant.Read),
         )
         val stock = sampleInventory(false).copy(devices = listOf(device))
-        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, {}, { error("Unexpected update") }) } }
         val pause = onNodeWithText("Der Zugriff ruht.", substring = true).fetchSemanticsNode()
         onNodeWithText("Deine Geräteverwaltung").assertIsDisplayed()
         onNodeWithText("Nur ansehen").assertIsDisplayed()
@@ -203,7 +218,7 @@ class InventoryViewTest : RobolectricTest() {
         val current = androidx.compose.runtime.mutableStateOf(device.copy(agentGrants = setOf(AgentGrant.Read)))
         setContent {
             ElementTheme {
-                InventoryView(sampleInventory().copy(devices = listOf(current.value)), nav, false, false, {}, {}, { error("Unexpected update") })
+                InventoryView(sampleInventory().copy(devices = listOf(current.value)), nav, false, null, {}, {}, { error("Unexpected update") })
             }
         }
         onNodeWithText("Lesen").assertIsDisplayed()
@@ -225,7 +240,7 @@ class InventoryViewTest : RobolectricTest() {
             offered.offers[0].copy(agentGrants = setOf(AgentGrant.Read, AgentGrant.Control)),
             offered.offers[1].copy(agentGrants = setOf(AgentGrant.Observe, AgentGrant.Guide)),
         ))
-        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, {}, { edits.add(it) }) } }
         onNodeWithText("TV · one").performClick()
         onNodeWithText("Permissions for your agent").assertIsDisplayed()
         onNodeWithText("Read · Control").assertIsDisplayed()
@@ -243,7 +258,7 @@ class InventoryViewTest : RobolectricTest() {
     fun choosingAnOfferRequiresConfirmationAndIgnoresTheSetupLocation() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { select(LocationFilter("s1")) }
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(offered, nav, true, false, {}, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(offered, nav, true, null, {}, {}, { edits.add(it) }) } }
         onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
         onNodeWithText("Gerät koppeln").assertExists()
         onNodeWithText("Für dich freigegeben").performClick()
@@ -269,7 +284,7 @@ class InventoryViewTest : RobolectricTest() {
     fun offersAreIndependentOfNodeSetupAndStaleConfirmationIsRemoved() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
         val state = androidx.compose.runtime.mutableStateOf(offered)
-        setContent { ElementTheme { InventoryView(state.value, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(state.value, nav, false, null, {}, {}, { error("Unexpected update") }) } }
         onNodeWithText("Gerät koppeln").assertDoesNotExist()
         onNodeWithText("Für dich freigegeben").performClick()
         onNodeWithText("TV · one").performClick()
@@ -289,7 +304,7 @@ class InventoryViewTest : RobolectricTest() {
     fun locationFilterReturnsFromSharedEditorWithSelection() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false)
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, { edits.add(it) }) } }
         onNodeWithText("Alle Standorte").performClick()
         onNodeWithText("Atelier").performClick()
         onNodeWithText("Lautsprecher").assertIsDisplayed()
@@ -312,7 +327,7 @@ class InventoryViewTest : RobolectricTest() {
         val nav = InventoryNavigation(false)
         val stock = sampleInventory()
         val current = androidx.compose.runtime.mutableStateOf(stock.copy(devices = stock.devices.map { it.copy(placementPending = it.id == "d1") }))
-        setContent { ElementTheme { InventoryView(current.value, nav, true, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(current.value, nav, true, null, {}, {}, { error("Unexpected update") }) } }
         onAllNodesWithText("Zugriff pausiert").assertCountEquals(1)
         onNodeWithText("Zugriff pausiert").performClick()
         onNodeWithText("Lautsprecher").assertIsDisplayed()
@@ -333,7 +348,7 @@ class InventoryViewTest : RobolectricTest() {
     fun roomOnlyAndRevertedLocationNeverWarnOfANewPause() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Move("d1")) }
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, { edits.add(it) }) } }
         onNodeWithText("Nach dem Speichern", substring = true).assertDoesNotExist()
         onNodeWithText("Standort").performClick()
         onNodeWithText("Büro").performClick()
@@ -350,7 +365,7 @@ class InventoryViewTest : RobolectricTest() {
     @Config(qualifiers = "en-rGB-w412dp-h880dp")
     fun assigningFromNoLocationWarnsBeforeSavingInEnglish() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Move("d3")) }
-        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, { error("Unexpected update") }) } }
         onNodeWithText("After saving", substring = true).assertDoesNotExist()
         onNodeWithText("Location").performClick()
         onNodeWithText("Atelier").performClick()
@@ -363,7 +378,7 @@ class InventoryViewTest : RobolectricTest() {
         val nav = InventoryNavigation(false)
         val device = sampleInventory().devices.first().copy(placementPending = true)
         val stock = sampleInventory(false).copy(devices = listOf(device))
-        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, {}, { error("Unexpected update") }) } }
         onNodeWithText("Access paused").performClick()
         onNodeWithText("Access is paused.", substring = true).assertIsDisplayed()
         onNodeWithText("Location and room").assertDoesNotExist()
@@ -373,7 +388,7 @@ class InventoryViewTest : RobolectricTest() {
     fun removingTheLocationNeedsExplicitSave() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false)
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, { edits.add(it) }) } }
         onNodeWithText("Lautsprecher").performClick()
         onNodeWithText("Standort und Raum").performClick()
         onNodeWithText("Standort").performClick()
@@ -392,7 +407,7 @@ class InventoryViewTest : RobolectricTest() {
         var requests = 0
         setContent {
             ElementTheme {
-                InventoryView(state.value, nav, false, false, {}, {}, { error("Unexpected update") }, requestAccess = { requests++ })
+                InventoryView(state.value, nav, false, null, {}, {}, { error("Unexpected update") }, requestAccess = { requests++ })
             }
         }
         onNodeWithText("Um freigegebene Geräte zu sehen", substring = true).assertIsDisplayed()
@@ -411,7 +426,7 @@ class InventoryViewTest : RobolectricTest() {
     @Test
     fun fullAccessWithEmptyOffersDoesNotSuggestAnotherRequest() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
-        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, {}) } }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, {}) } }
         onNodeWithText("Es gibt keine weiteren Geräte zum Übernehmen.").assertIsDisplayed()
         onNodeWithText("Recht zur Geräteverwaltung anfragen").assertDoesNotExist()
         onNodeWithText("Gerät koppeln").assertExists()
@@ -421,7 +436,7 @@ class InventoryViewTest : RobolectricTest() {
     fun noSitesNoRightsAndUnsupportedSetup() = runAndroidComposeUiTest<ComponentActivity> {
         val stock = sampleInventory(false).copy(sites = emptyList(), rooms = emptyList(), devices = sampleInventory().devices.takeLast(1))
         val nav = InventoryNavigation(false)
-        setContent { ElementTheme { InventoryView(stock, nav, false, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, {}, { error("Unexpected update") }) } }
         onNodeWithText("Steckdose").assertIsDisplayed()
         onNodeWithText("Standort anlegen").assertDoesNotExist()
         onNodeWithText("Gerät hinzufügen").performClick()
@@ -436,7 +451,7 @@ class InventoryViewTest : RobolectricTest() {
     @Test
     fun addDeviceOnlyProposesLocationAndRequiresDeliberateSetup() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { select(LocationFilter("s1")) }
-        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, {}, {}, { error("Unexpected assignment") }) } }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, { error("Unexpected assignment") }) } }
         onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
         onNodeWithText("Atelier").assertExists()
         onNodeWithText("Vorschlag für die Zuordnung").performClick()
@@ -456,7 +471,7 @@ class InventoryViewTest : RobolectricTest() {
         val stock = sampleInventory().copy(devices = listOf(PersonalDevice("d", "TV", "television", "test", true, "s1", room = "Salon")))
         val nav = InventoryNavigation(false).apply { open(DevicePage.Move("d")) }
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }) } }
         onNodeWithText("Salon").assertIsDisplayed()
         onNodeWithText("Raum").performClick()
         onNodeWithText("Ohne Raum").performClick()
@@ -470,7 +485,7 @@ class InventoryViewTest : RobolectricTest() {
         val stock = sampleInventory().copy(sites = emptyList(), rooms = emptyList(), devices = emptyList())
         val nav = InventoryNavigation(false)
         val edits = mutableListOf<InventoryEdit>()
-        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }) } }
         onNodeWithText("Standort anlegen").performClick()
         onNodeWithText("Name").performTextReplacement("Haus")
         onNodeWithText("Speichern").performScrollTo().performClick()
@@ -486,7 +501,7 @@ class InventoryViewTest : RobolectricTest() {
         val nav = InventoryNavigation(true)
         val edits = mutableListOf<InventoryEdit>()
         var exits = 0
-        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, false, { exits++ }, {}, { edits.add(it) }) } }
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, { exits++ }, {}, { edits.add(it) }) } }
         onNodeWithText("Standort anlegen").performScrollTo().performClick()
         onNodeWithText("Name").performTextReplacement("  Labor  ")
         onNodeWithText("Speichern").performScrollTo().performClick()

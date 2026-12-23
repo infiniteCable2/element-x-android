@@ -67,6 +67,7 @@ class MatrixOperatorConnectionTest {
         var requested = JsonArray(emptyList())
         var replyId = "upgrade"
         var additionalScope: String? = null
+        var requestError: String? = null
         override suspend fun awaitReady() = Unit
 
         override suspend fun send(eventType: String, contentJson: String): Result<Unit> {
@@ -96,8 +97,14 @@ class MatrixOperatorConnectionTest {
                     reply(buildJsonObject {
                         put("type", "res")
                         put("id", req.getValue("id"))
-                        put("ok", approve)
-                        if (!approve) {
+                        val failure = requestError?.takeUnless { method == "connect" }
+                        put("ok", approve && failure == null)
+                        if (failure != null) {
+                            put("error", buildJsonObject {
+                                put("code", failure)
+                                put("message", "untrusted diagnostic")
+                            })
+                        } else if (!approve) {
                             put("error", buildJsonObject {
                                 put("code", if (invalidCode) "UNAUTHORIZED" else "NOT_PAIRED")
                                 if (invalidCode) put("details", buildJsonObject { put("code", "AUTH_BOOTSTRAP_TOKEN_INVALID") })
@@ -211,6 +218,23 @@ class MatrixOperatorConnectionTest {
         assertThat(recovery.methods).containsExactly("connect")
         assertThat(credentials.entry?.scopes).containsExactly("operator.approvals", "operator.pairing", "operator.questions", "operator.read")
         connect(Link(), credentials).use(null) { assertThat(it.methods).containsExactly("node.list", NODE_STATUS, NODE_SETUP, LIST_INVENTORY, UPDATE_INVENTORY) }
+    }
+
+    @Test
+    fun onlyAnExplicitForbiddenWriteIsAnInventoryDenial() = runTest {
+        val credentials = Credentials()
+        connect(Link(), credentials).use("recovery-code", recoverPairing = true) {}
+        for (code in listOf("FORBIDDEN", "INVALID_REQUEST", "UNAVAILABLE")) {
+            for (method in listOf(UPDATE_INVENTORY, LIST_INVENTORY, "node.list")) {
+                val link = Link().apply { requestError = code }
+                connect(link, credentials).use(null) { session ->
+                    val failure = runCatching { session.request(method, buildJsonObject {}) }.exceptionOrNull()
+                    assertThat(failure).isNotNull()
+                    assertThat(failure is InventoryUpdateDenied).isEqualTo(code == "FORBIDDEN" && method == UPDATE_INVENTORY)
+                    assertThat(failure?.message).doesNotContain("untrusted diagnostic")
+                }
+            }
+        }
     }
 
     @Test

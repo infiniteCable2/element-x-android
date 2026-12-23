@@ -40,6 +40,8 @@ import kotlinx.serialization.json.put
 import java.net.URI
 import java.util.UUID
 
+internal class InventoryUpdateDenied : IllegalStateException("Inventory update denied")
+
 /** One bounded foreground operation over a verified device channel. A failed operation is never replayed here. */
 class MatrixOperatorConnection(
     private val target: OperatorTarget,
@@ -225,16 +227,17 @@ class MatrixOperatorConnection(
                 else -> frame.also { check(!parts.started) }
             }
             check(response.string("type") == "res" && response.string("id") == id)
-            if (method == "connect" && response["ok"] == JsonPrimitive(false)) {
-                check(channel.isActive)
-                checkTarget()
-                val error = response["error"] as? JsonObject
-                if ((error?.get("details") as? JsonObject)?.string("code") == "AUTH_BOOTSTRAP_TOKEN_INVALID") throw OperatorBootstrapInvalid()
-                if (error?.string("code") == "NOT_PAIRED") throw OperatorConfirmationRequired()
-            }
-            check(response["ok"] == JsonPrimitive(true)) { "Gateway declined operator request" }
             check(channel.isActive)
             checkTarget()
+            if (response["ok"] == JsonPrimitive(false)) {
+                val error = response["error"] as? JsonObject
+                if (method == "connect") {
+                    if ((error?.get("details") as? JsonObject)?.string("code") == "AUTH_BOOTSTRAP_TOKEN_INVALID") throw OperatorBootstrapInvalid()
+                    if (error?.string("code") == "NOT_PAIRED") throw OperatorConfirmationRequired()
+                }
+                if (method == UPDATE_INVENTORY && error?.string("code") == "FORBIDDEN") throw InventoryUpdateDenied()
+            }
+            check(response["ok"] == JsonPrimitive(true)) { "Gateway declined operator request" }
             return response.getValue("payload")
         }
     }

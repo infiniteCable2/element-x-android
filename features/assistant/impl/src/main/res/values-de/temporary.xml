@@ -191,6 +191,8 @@
     <string name="screen_inventory_cancel">Abbrechen</string>
     <string name="screen_inventory_error">Geräte nicht bestätigt. Prüfe Verbindung und Rechte unter „Gateway verwalten“. Prüfe vor einer erneuten Änderung den aktuellen Stand.</string>
     <string name="screen_inventory_conflict">Änderung nicht bestätigt. Prüfe den neu geladenen Stand, bevor du weitere Änderungen vornimmst.</string>
+    <string name="screen_inventory_change_denied">Das Gateway hat die Änderung abgelehnt. Prüfe deine Berechtigungen und den aktuellen Gerätebestand.</string>
+    <string name="screen_inventory_site_removal_denied">Das Gateway hat das Löschen abgelehnt. Prüfe, ob der Standort noch verwendet wird und ob du ihn löschen darfst.</string>
     <string name="screen_inventory_add">Gerät hinzufügen</string>
     <string name="screen_inventory_proposal">Vorschlag für die Zuordnung</string>
     <string name="screen_inventory_pending">Wähle das Gerät nach der Einrichtung im Bestand aus und bestätige den Standort. Eventuell muss es zuerst deinem Profil zugeordnet werden.</string>

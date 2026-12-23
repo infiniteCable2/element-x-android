@@ -53,6 +53,8 @@ internal sealed interface ConsolePage {
 
 internal enum class PairingStep { EnterCode, Waiting, Unconfirmed, NewCode }
 
+internal enum class InventoryNotice { Unconfirmed, ChangeDenied, SiteRemovalDenied }
+
 internal class SetupOffer(val target: OperatorTarget, val operator: String)
 
 internal sealed interface ConsoleContent {
@@ -60,7 +62,7 @@ internal sealed interface ConsoleContent {
         val owner: SetupOffer,
         val methods: Set<String>,
         val inventory: PersonalInventory,
-        val uncertain: Boolean = false,
+        val notice: InventoryNotice? = null,
         val link: InventoryLink? = null,
         val canUpgrade: Boolean = false,
     ) : ConsoleContent {
@@ -374,7 +376,7 @@ internal class AssistantConsoleModel(
     private suspend fun inventory(
         current: OperatorTarget,
         expected: String? = null,
-        uncertain: Boolean = false,
+        notice: InventoryNotice? = null,
         returned: NodeReference? = null,
     ): ConsoleContent {
         return try {
@@ -390,7 +392,7 @@ internal class AssistantConsoleModel(
                 }
                 check(session.operatorId == operator)
                 ConsoleContent.Stock(
-                    SetupOffer(current, operator), session.methods, inventory, uncertain, link,
+                    SetupOffer(current, operator), session.methods, inventory, notice, link,
                     canUpgrade = !inventory.canManage && session.canRequestPairingAccess,
                 )
             }
@@ -406,20 +408,25 @@ internal class AssistantConsoleModel(
         if (mutableContent.value !== shown || mutablePage.value !is ConsolePage.Inventory) return
         val current = target?.takeIf { it == shown.owner.target } ?: return
         run {
-            val acknowledged = try {
+            val notice = try {
                 check(access.currentTarget(account) == current && access.isPaired(current))
                 access.withSession(current) { session ->
                     check(session.operatorId == shown.owner.operator && UPDATE_INVENTORY in session.methods && LIST_INVENTORY in session.methods)
                     val request = shown.inventory.parameters(edit)
                     check(access.currentTarget(account) == current)
-                    session.request(UPDATE_INVENTORY, request) == buildJsonObject { put("ok", true) }
+                    val response = session.request(UPDATE_INVENTORY, request)
+                    if (response == buildJsonObject { put("ok", true) }) null else InventoryNotice.Unconfirmed
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                false
+                when {
+                    error !is InventoryUpdateDenied -> InventoryNotice.Unconfirmed
+                    edit is InventoryEdit.RemoveSite -> InventoryNotice.SiteRemovalDenied
+                    else -> InventoryNotice.ChangeDenied
+                }
             }
             // One fresh read even if the acknowledgement was lost. Never repeat the write.
-            inventory(current, shown.owner.operator, uncertain = !acknowledged)
+            inventory(current, shown.owner.operator, notice = notice)
         }
     }
 

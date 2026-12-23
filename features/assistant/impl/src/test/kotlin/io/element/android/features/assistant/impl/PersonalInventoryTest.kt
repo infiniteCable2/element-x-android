@@ -46,6 +46,7 @@ class PersonalInventoryTest {
         override var methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY)
         val calls = mutableListOf<Pair<String, JsonObject>>()
         var lost = false
+        var denied = false
         override var canRequestPairingAccess = false
         var upgradeCalls = 0
         var upgrade: () -> Unit = { error("Unexpected upgrade") }
@@ -59,6 +60,7 @@ class PersonalInventoryTest {
             calls.add(method to parameters)
             if (method == UPDATE_INVENTORY) {
                 if (lost) error("Lost reply")
+                if (denied) throw InventoryUpdateDenied()
                 return JsonObject(mapOf("ok" to JsonPrimitive(true)))
             }
             return Json.parseToJsonElement(pages[calls.count { it.first != UPDATE_INVENTORY } - 1]) as JsonObject
@@ -230,7 +232,7 @@ class PersonalInventoryTest {
             model.updateInventory(shown, edit)
             runCurrent()
             val refreshed = model.content.value as ConsoleContent.Stock
-            assertThat(refreshed.uncertain).isEqualTo(lost)
+            assertThat(refreshed.notice).isEqualTo(if (lost) InventoryNotice.Unconfirmed else null)
             assertThat(refreshed.inventory.offers).isEmpty()
             assertThat(refreshed.inventory.devices.single().id).isEqualTo("o")
             assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY, UPDATE_INVENTORY, LIST_INVENTORY).inOrder()
@@ -462,6 +464,34 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun removalDenialIsDistinctFromTimeoutAndOtherEdits() = runTest {
+        val empty = """{"revision":"$revision","canManage":true,"sites":[{"id":"s","name":"Ort","editable":true}],"rooms":[],"devices":[]}"""
+        for ((edit, expected) in listOf(
+            InventoryEdit.RemoveSite("s") to InventoryNotice.SiteRemovalDenied,
+            InventoryEdit.RenameSite("s", "Neu") to InventoryNotice.ChangeDenied,
+            InventoryEdit.RemoveSite("s") to InventoryNotice.Unconfirmed,
+        )) {
+            val gateway = Gateway(empty, empty, empty)
+            gateway.lost = expected == InventoryNotice.Unconfirmed
+            gateway.denied = !gateway.lost
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(true), this)
+            model.show()
+            runCurrent()
+            val stock = model.content.value as ConsoleContent.Stock
+            repeat(2) { model.updateInventory(stock, edit) }
+            runCurrent()
+            val refreshed = model.content.value as ConsoleContent.Stock
+            assertThat(refreshed.notice).isEqualTo(expected)
+            assertThat(refreshed.inventory.site("s")).isNotNull()
+            assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY, UPDATE_INVENTORY, LIST_INVENTORY).inOrder()
+            model.show()
+            runCurrent()
+            assertThat((model.content.value as ConsoleContent.Stock).notice).isNull()
+        }
+    }
+
+    @Test
     fun lostWriteIsReadBackExactlyOnceAndDoubleTapIgnored() = runTest {
         for (lost in listOf(true, false)) {
             val gateway = Gateway(first, last, first, last)
@@ -473,7 +503,7 @@ class PersonalInventoryTest {
             val shown = model.content.value as ConsoleContent.Stock
             repeat(2) { model.updateInventory(shown, InventoryEdit.CreateSite("Neu")) }
             runCurrent()
-            assertThat((model.content.value as ConsoleContent.Stock).uncertain).isEqualTo(lost)
+            assertThat((model.content.value as ConsoleContent.Stock).notice).isEqualTo(if (lost) InventoryNotice.Unconfirmed else null)
             assertThat(gateway.calls.map { it.first }).containsExactly(
                 LIST_INVENTORY, LIST_INVENTORY, UPDATE_INVENTORY, LIST_INVENTORY, LIST_INVENTORY,
             ).inOrder()

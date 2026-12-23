@@ -63,7 +63,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
             }
         } else {
             InventoryView(
-                content.inventory, nav, NODE_SETUP in content.methods, content.uncertain,
+                content.inventory, nav, NODE_SETUP in content.methods, content.notice,
                 back = back, refresh = { model.show() }, update = { model.updateInventory(content, it) }, match = content.match,
                 requestAccess = if (content.canUpgrade) ({ model.requestPairingAccess(content) }) else null,
                 recheck = (content.link as? InventoryLink.Pending)?.let {

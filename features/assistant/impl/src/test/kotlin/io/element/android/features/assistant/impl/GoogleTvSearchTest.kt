@@ -29,7 +29,7 @@ class GoogleTvSearchTest : RobolectricTest() {
     fun localHintIsSeparateFromAcceptAndNodePairing() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
         val stock = sampleInventory().copy(offers = listOf(DeviceOffer("one", "Test", "television", "test")))
-        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { error("Unexpected update") }) } }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }) } }
         onNodeWithText("Für dich freigegeben").assertExists()
         onNodeWithText("TV und Medien").performScrollTo().performClick()
         onNodeWithText("Google TV").performClick()
