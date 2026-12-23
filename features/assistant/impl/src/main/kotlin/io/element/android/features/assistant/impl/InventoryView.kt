@@ -39,6 +39,7 @@ internal fun InventoryView(
     back: () -> Unit,
     refresh: () -> Unit,
     update: (InventoryEdit) -> Unit,
+    match: InventoryMatch? = null,
 ) {
     val page = nav.page
     LaunchedEffect(stock) { nav.reconcile(stock) }
@@ -72,6 +73,15 @@ internal fun InventoryView(
                     }
                     when (page) {
                         DevicePage.List -> {
+                            if (nav.chooseAfterSetup) item("proposal") {
+                                val linked = match?.forStock(stock)
+                                if (linked != null) {
+                                    SetupMatchRow(linked, stock, nav)
+                                } else {
+                                    InventoryNote(R.string.screen_inventory_pick)
+                                }
+                                TextButton(onClick = nav::done) { Text(stringResource(R.string.screen_inventory_dismiss_hint)) }
+                            }
                             if (stock.sites.isNotEmpty()) item("filter") {
                                 InventoryRow(stock.filterName(nav.filter), CompoundIcons.LocationPin(), accent = true) { nav.open(DevicePage.Filter) }
                             } else item("start") {
@@ -79,10 +89,6 @@ internal fun InventoryView(
                                 if (stock.canManage) InventoryRow(stringResource(R.string.screen_inventory_create), CompoundIcons.Plus()) {
                                     nav.open(DevicePage.Location(null))
                                 }
-                            }
-                            if (nav.chooseAfterSetup) item("proposal") {
-                                InventoryNote(R.string.screen_inventory_pick)
-                                TextButton(onClick = nav::done) { Text(stringResource(R.string.screen_inventory_cancel)) }
                             }
                             if (groups.isEmpty()) item("empty") { InventoryNote(R.string.screen_inventory_empty) }
                             groups.forEach { group ->
@@ -141,6 +147,27 @@ internal fun InventoryView(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SetupMatchRow(item: InventoryItem, stock: PersonalInventory, nav: InventoryNavigation) {
+    val action = when (item) {
+        is PersonalDevice -> R.string.screen_inventory_setup_details
+        is DeviceOffer -> R.string.screen_inventory_setup_offer
+    }
+    val location = stock.filterName(LocationFilter(item.siteId))
+    InventoryRow(
+        stringResource(action), item.icon(), listOf(stock.display(item), location, item.provider).joinToString(" · "),
+        accent = true,
+        notice = if (item is PersonalDevice && item.placementPending) R.string.screen_inventory_access_paused else null,
+    ) {
+        nav.open(
+            when (item) {
+                is PersonalDevice -> DevicePage.Detail(item.id)
+                is DeviceOffer -> DevicePage.Accept(item.id, stock.revision)
+            },
+        )
     }
 }
 

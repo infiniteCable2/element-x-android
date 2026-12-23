@@ -40,7 +40,7 @@ class PersonalInventoryTest {
     private fun offersFixture() = requireNotNull(javaClass.getResourceAsStream("/inventory-offers-synthetic.json")).bufferedReader().use { it.readText() }
     private val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
 
-    private class Gateway(private vararg val pages: String) : AssistantOperatorSession {
+    internal class Gateway(private vararg val pages: String) : AssistantOperatorSession {
         override var operatorId = "operator"
         override var methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY)
         val calls = mutableListOf<Pair<String, JsonObject>>()

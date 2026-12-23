@@ -47,3 +47,13 @@ internal fun EmptyInventoryPreview() = ElementPreview {
     val empty = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
     InventoryView(empty, remember { InventoryNavigation(false) }, false, true, {}, {}, {})
 }
+
+@PreviewsDayNight
+@Composable
+internal fun InventorySetupReturnPreview() = ElementPreview {
+    val stock = remember {
+        PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList(), listOf(DeviceOffer("demo", "Radio", "speaker", "Demo")))
+    }
+    val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
+    InventoryView(stock, nav, true, false, {}, {}, {}, InventoryMatch(stock, stock.offers.single()))
+}

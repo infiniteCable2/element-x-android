@@ -13,7 +13,15 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.assistant.api.OperatorTarget
+import io.element.android.libraries.matrix.api.core.DeviceId
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -27,6 +35,83 @@ class InventoryViewTest : RobolectricTest() {
             DeviceOffer("desk", "Bürolampe", "light", "govee", "s2"),
         ),
     )
+
+    @Test
+    fun gatewayLinkOpensOnlyTheOfferedDisplayDespiteIdenticalNames() = runAndroidComposeUiTest<ComponentActivity> {
+        val file = requireNotNull(InventoryViewTest::class.java.getResourceAsStream("/inventory-node-link-synthetic.json"))
+        val data = Json.parseToJsonElement(file.bufferedReader().use { it.readText() }) as JsonObject
+        val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
+        val ref = NodeReference(target, "operator", "a".repeat(64))
+        val session = PersonalInventoryTest.Gateway(data.getValue("inventory").toString(), data.getValue("status").toString())
+        session.methods += NODE_STATUS
+        val stock = session.readInventory()
+        val link = requireNotNull(session.readInventoryMatch(ref, stock))
+        assertThat(link.forStock(stock)).isSameInstanceAs(stock.offers.single())
+        assertThat(session.calls.map { it.first }).containsExactly(LIST_INVENTORY, NODE_STATUS).inOrder()
+        assertThat(session.calls.last().second).isEqualTo(buildJsonObject {
+            put("deviceId", ref.id)
+            put("inventoryRevision", stock.revision)
+        })
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { edits.add(it) }, link) } }
+        onNodeWithText("Display · second").assertExists()
+        onNodeWithText("Display · sample", substring = true).assertIsDisplayed()
+        onNodeWithText("Geräteangebot prüfen").performClick()
+        onNodeWithText("Display · sample").assertIsDisplayed()
+        onNodeWithText("Display · second").assertDoesNotExist()
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().assertIsDisplayed()
+        runOnIdle {
+            assertThat(nav.page).isEqualTo(DevicePage.Accept("sample", stock.revision))
+            assertThat(edits).isEmpty()
+        }
+    }
+
+    @Test
+    fun setupMatchOpensDeviceDetailsAndNeverMovesTheDevice() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory()
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s2"))
+            open(DevicePage.Add)
+            afterSetup()
+        }
+        val link = InventoryMatch(stock, stock.devices.first())
+        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { error("Unexpected update") }, link) } }
+        onNodeWithText("Gerätedetails öffnen").assertIsDisplayed().performClick()
+        runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.Detail("d1")) }
+        onNodeWithText("Atelier · Küche").assertIsDisplayed()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Hinweis schließen").performClick()
+        onNodeWithText("Gerätedetails öffnen").assertDoesNotExist()
+    }
+
+    @Test
+    fun setupOfferRequiresSeparateConfirmationAndBackReturnsToTheList() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        val link = InventoryMatch(offered, offered.offers[1])
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(offered, nav, true, false, {}, {}, { edits.add(it) }, link) } }
+        onNodeWithText("Geräteangebot prüfen").performClick()
+        onNodeWithText("TV · two").assertIsDisplayed()
+        onNodeWithText("Abbrechen").performScrollTo().performClick()
+        onNodeWithText("Geräteangebot prüfen").performClick()
+        runOnIdle { assertThat(edits).isEmpty() }
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().performClick()
+        runOnIdle { assertThat(edits).containsExactly(InventoryEdit.Accept("two")) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w412dp-h880dp")
+    fun previousSetupMatchCannotReplaceManualChoiceOnAnotherRevision() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        val stock = offered.copy(revision = "later")
+        val link = InventoryMatch(offered, offered.offers.first())
+        setContent { ElementTheme { InventoryView(stock, nav, true, false, {}, {}, { error("Unexpected update") }, link) } }
+        onNodeWithText("Review device offer").assertDoesNotExist()
+        onNodeWithText("Choose the device", substring = true).assertIsDisplayed()
+        onNodeWithText("Lautsprecher").performClick()
+        runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.Detail("d1")) }
+    }
 
     @Test
     fun gatewayProjectionKeepsGrantsBoundToTheScreenBeingViewed() = runAndroidComposeUiTest<ComponentActivity> {

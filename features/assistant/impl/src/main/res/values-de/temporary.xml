@@ -194,7 +194,7 @@
     <string name="screen_inventory_add">Gerät hinzufügen</string>
     <string name="screen_inventory_proposal">Vorschlag für die Zuordnung</string>
     <string name="screen_inventory_pending">Wähle das Gerät nach der Einrichtung im Bestand aus und bestätige den Standort. Eventuell muss es zuerst deinem Profil zugeordnet werden.</string>
-    <string name="screen_inventory_pick">Wähle das neu zugeordnete Gerät, um seinen Standort zu bestätigen. Es wurde noch kein Standort übernommen.</string>
+    <string name="screen_inventory_pick">Wähle das Gerät in der Liste oder prüfe die Angebote unter „Gerät hinzufügen“.</string>
     <string name="screen_inventory_more">Gerätetyp</string>
     <string name="screen_inventory_vehicle">Fahrzeug</string>
     <string name="screen_inventory_tv">TV und Medien</string>
@@ -244,4 +244,7 @@
     <string name="screen_inventory_grant_control">Steuern</string>
     <string name="screen_inventory_grant_observe">Beobachten</string>
     <string name="screen_inventory_grant_guide">Führen</string>
+    <string name="screen_inventory_setup_details">Gerätedetails öffnen</string>
+    <string name="screen_inventory_dismiss_hint">Hinweis schließen</string>
+    <string name="screen_inventory_setup_offer">Geräteangebot prüfen</string>
 </resources>

@@ -2,12 +2,14 @@
 package io.element.android.features.assistant.impl
 
 import io.element.android.features.assistant.api.AssistantOperatorAccess
+import io.element.android.features.assistant.api.AssistantOperatorSession
 import io.element.android.features.assistant.api.GatewayDevice
 import io.element.android.features.assistant.api.OperatorTarget
 import io.element.android.features.assistant.api.PairingOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -36,6 +38,42 @@ private fun JsonObject.flag(key: String) = when (this[key]) {
     else -> error("Invalid node status")
 }
 
+private fun JsonObject.verifiedStatus(ref: NodeReference): NodeStatus.Verified {
+    check(keys == setOf("deviceId", "paired", "connected", "assigned", "voice"))
+    check(this["deviceId"] == JsonPrimitive(ref.id))
+    val state = NodeStatus.Verified(flag("paired"), flag("connected"), flag("assigned"), flag("voice"))
+    check(!state.connected || state.paired)
+    check(!state.voice || state.paired && state.assigned)
+    return state
+}
+
+// A match expires with this exact inventory read, even if a later read has the same revision.
+internal class InventoryMatch(private val source: PersonalInventory, private val item: InventoryItem) {
+    fun forStock(stock: PersonalInventory): InventoryItem? = item.takeIf { stock === source }
+}
+
+internal suspend fun AssistantOperatorSession.readInventoryMatch(ref: NodeReference, stock: PersonalInventory): InventoryMatch? {
+    if (NODE_STATUS !in methods || LIST_INVENTORY !in methods || operatorId != ref.operator) return null
+    if (!nodeIdPattern.matches(ref.id) || ref.operator.isBlank() || ref.id == ref.operator) return null
+    return try {
+        withTimeoutOrNull(4_000L) {
+            val reply = request(NODE_STATUS, buildJsonObject {
+                put("deviceId", ref.id)
+                put("inventoryRevision", stock.revision)
+            }) as JsonObject
+            val state = JsonObject(reply - "inventoryDeviceId").verifiedStatus(ref)
+            if (!state.paired || !state.assigned || operatorId != ref.operator || NODE_STATUS !in methods) return@withTimeoutOrNull null
+            val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@withTimeoutOrNull null
+            val item = (stock.devices.asSequence() + stock.offers.asSequence()).singleOrNull { it.id == id } ?: return@withTimeoutOrNull null
+            if (item is DeviceOffer && (!stock.canManage || UPDATE_INVENTORY !in methods)) return@withTimeoutOrNull null
+            InventoryMatch(stock, item)
+        }
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+}
+
 // Read back only the same operator, target and public key fingerprint. Never retry setup here.
 internal suspend fun AssistantOperatorAccess.readNodeStatus(ref: NodeReference): NodeStatus {
     suspend fun matches() = currentTarget(ref.target.account) == ref.target && isPaired(ref.target)
@@ -44,12 +82,7 @@ internal suspend fun AssistantOperatorAccess.readNodeStatus(ref: NodeReference):
         val result = withSession(ref.target) { session ->
             check(session.operatorId == ref.operator && NODE_STATUS in session.methods)
             val reply = session.request(NODE_STATUS, buildJsonObject { put("deviceId", ref.id) }) as JsonObject
-            check(reply.keys == setOf("deviceId", "paired", "connected", "assigned", "voice"))
-            check(reply["deviceId"] == JsonPrimitive(ref.id))
-            val state = NodeStatus.Verified(reply.flag("paired"), reply.flag("connected"), reply.flag("assigned"), reply.flag("voice"))
-            check(!state.connected || state.paired)
-            check(!state.voice || state.paired && state.assigned)
-            state
+            reply.verifiedStatus(ref)
         }
         check(matches())
         result

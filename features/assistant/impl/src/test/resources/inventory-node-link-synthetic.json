@@ -1,0 +1,39 @@
+{
+  "inventory": {
+    "revision": "fb0b3ef415005dd7dc345b705b3493588c9ca5d19386c0b51600cff7b8f936ae",
+    "canManage": true,
+    "sites": [],
+    "rooms": [],
+    "devices": [
+      {
+        "id": "second",
+        "name": "Display",
+        "kind": "television",
+        "provider": "screen",
+        "agentGrants": [
+          "read"
+        ],
+        "editable": true
+      }
+    ],
+    "offers": [
+      {
+        "id": "sample",
+        "name": "Display",
+        "kind": "television",
+        "provider": "screen",
+        "agentGrants": [
+          "read"
+        ]
+      }
+    ]
+  },
+  "status": {
+    "deviceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "paired": true,
+    "connected": true,
+    "assigned": true,
+    "voice": false,
+    "inventoryDeviceId": "sample"
+  }
+}

@@ -95,6 +95,7 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
     fun afterSetup() {
         chooseAfterSetup = true
         select(null)
+        list = LazyListState()
     }
 
     fun done() {
@@ -112,7 +113,7 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
             is DevicePage.Room -> DevicePage.Location(current.siteId)
             is DevicePage.Move -> DevicePage.Detail(current.id)
             DevicePage.GoogleTv -> DevicePage.Guide(DeviceGroup.Media)
-            is DevicePage.Accept -> DevicePage.Offers
+            is DevicePage.Accept -> if (chooseAfterSetup) DevicePage.List else DevicePage.Offers
             DevicePage.Offers, is DevicePage.Guide, DevicePage.Setup -> DevicePage.Add
         }
         return true

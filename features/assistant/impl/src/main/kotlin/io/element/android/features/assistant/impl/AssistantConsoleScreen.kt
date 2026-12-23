@@ -56,7 +56,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
             NodeSetupScreen(model, content.owner, content.methods) { issued ->
                 if (issued != null) {
                     nav.afterSetup()
-                    model.show()
+                    model.inventoryAfterSetup(content, issued)
                 } else {
                     nav.back()
                 }
@@ -64,7 +64,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
         } else {
             InventoryView(
                 content.inventory, nav, NODE_SETUP in content.methods, content.uncertain,
-                back = back, refresh = { model.show() }, update = { model.updateInventory(content, it) },
+                back = back, refresh = { model.show() }, update = { model.updateInventory(content, it) }, match = content.match,
             )
         }
         return

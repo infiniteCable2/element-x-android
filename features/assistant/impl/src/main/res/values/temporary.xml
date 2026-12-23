@@ -194,7 +194,7 @@
     <string name="screen_inventory_add">Add device</string>
     <string name="screen_inventory_proposal">Suggested location</string>
     <string name="screen_inventory_pending">After setup, select the device in your inventory to confirm its location. It may need to be assigned to your profile first.</string>
-    <string name="screen_inventory_pick">Choose the newly assigned device to confirm its location. No location has been applied yet.</string>
+    <string name="screen_inventory_pick">Choose the device from your list or check shared devices under Add device.</string>
     <string name="screen_inventory_more">Device type</string>
     <string name="screen_inventory_vehicle">Vehicle</string>
     <string name="screen_inventory_tv">TV and media</string>
@@ -244,4 +244,7 @@
     <string name="screen_inventory_grant_control">Control</string>
     <string name="screen_inventory_grant_observe">Observe</string>
     <string name="screen_inventory_grant_guide">Guide</string>
+    <string name="screen_inventory_setup_details">View device details</string>
+    <string name="screen_inventory_dismiss_hint">Dismiss suggestion</string>
+    <string name="screen_inventory_setup_offer">Review device offer</string>
 </resources>

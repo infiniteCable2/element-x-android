@@ -61,6 +61,7 @@ internal sealed interface ConsoleContent {
         val methods: Set<String>,
         val inventory: PersonalInventory,
         val uncertain: Boolean = false,
+        val match: InventoryMatch? = null,
     ) : ConsoleContent
     data object InventoryUnavailable : ConsoleContent
     data object Loading : ConsoleContent
@@ -351,12 +352,33 @@ internal class AssistantConsoleModel(
         return load(current, page)
     }
 
-    private suspend fun inventory(current: OperatorTarget, expected: String? = null, uncertain: Boolean = false): ConsoleContent {
+    fun inventoryAfterSetup(shown: ConsoleContent.Stock, issued: NodeReference) {
+        if (mutableContent.value !== shown || mutablePage.value != ConsolePage.Inventory(false)) return
+        val current = target?.takeIf { it == shown.owner.target } ?: return
+        val ref = issued.takeIf { it == lastAttempt && it.target == current && it.operator == shown.owner.operator && NODE_SETUP in shown.methods }
+        lastAttempt = null
+        run { inventory(current, returned = ref) }
+    }
+
+    private suspend fun inventory(
+        current: OperatorTarget,
+        expected: String? = null,
+        uncertain: Boolean = false,
+        returned: NodeReference? = null,
+    ): ConsoleContent {
         return try {
             check(access.currentTarget(account) == current && access.isPaired(current))
             val stock = access.withSession(current) { session ->
                 val operator = requireNotNull(session.operatorId).also { check(it.isNotBlank() && (expected == null || expected == it)) }
-                ConsoleContent.Stock(SetupOffer(current, operator), session.methods, session.readInventory(), uncertain)
+                val inventory = session.readInventory()
+                val match = if (returned != null && returned.target == current && returned.operator == operator) {
+                    check(access.currentTarget(account) == current && access.isPaired(current))
+                    session.readInventoryMatch(returned, inventory)
+                } else {
+                    null
+                }
+                check(session.operatorId == operator)
+                ConsoleContent.Stock(SetupOffer(current, operator), session.methods, inventory, uncertain, match)
             }
             check(access.currentTarget(account) == current && access.isPaired(current))
             stock
