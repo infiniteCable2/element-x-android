@@ -72,7 +72,7 @@ internal data class PersonalInventory(
     fun canMove(device: PersonalDevice) = canManage && device.editable
     fun site(id: String?) = bySite[id]
     fun room(id: String?) = byRoom[id]
-    fun emptySite(id: String) = rooms.none { it.siteId == id } && devices.none { it.siteId == id }
+    fun emptySite(id: String) = rooms.none { it.siteId == id } && devices.none { it.siteId == id } && offers.none { it.siteId == id }
     fun emptyRoom(room: SiteRoom) = devices.none {
         it.roomId == room.id || it.siteId == room.siteId && it.roomId == null && it.room == room.name
     }

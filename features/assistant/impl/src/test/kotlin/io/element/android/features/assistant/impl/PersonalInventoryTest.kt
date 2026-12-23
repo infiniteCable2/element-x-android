@@ -73,6 +73,20 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun siteWithPendingOfferCannotBeRemovedBeforeAcceptance() = runTest {
+        val assigned = offered.dropLast(1) + ""","siteId":"s"}"""
+        val stock = Gateway(first, offersPage(assigned)).readInventory()
+        assertThat(stock.emptySite("s")).isFalse()
+        assertThat(runCatching { stock.parameters(InventoryEdit.RemoveSite("s")) }.exceptionOrNull())
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(stock.parameters(InventoryEdit.Accept("o"))["deviceId"]).isEqualTo(JsonPrimitive("o"))
+
+        val unassigned = Gateway(first, offersPage(offered)).readInventory()
+        assertThat(unassigned.emptySite("s")).isTrue()
+        assertThat(unassigned.parameters(InventoryEdit.RemoveSite("s"))["siteId"]).isEqualTo(JsonPrimitive("s"))
+    }
+
+    @Test
     fun gatewayFixtureReportsOnlyTheAssignedAgentAcrossPausedDevicesAndOffers() = runTest {
         val stock = grantsProjection()
         val tv = stock.devices.single { it.id == "tv" }
