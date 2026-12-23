@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+package io.element.android.features.assistant.impl
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.libraries.designsystem.theme.components.Button
+
+@Composable
+internal fun InventoryView(
+    stock: PersonalInventory,
+    nav: InventoryNavigation,
+    canPair: Boolean,
+    uncertain: Boolean,
+    back: () -> Unit,
+    refresh: () -> Unit,
+    update: (InventoryEdit) -> Unit,
+) {
+    val page = nav.page
+    LaunchedEffect(stock) { nav.reconcile(stock) }
+    val up = { if (!nav.back()) back() }
+    BackHandler(onBack = up)
+    Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = up) { Text(stringResource(R.string.screen_inventory_back)) }
+                if (page == DevicePage.List || page == DevicePage.Places) {
+                    TextButton(onClick = refresh) { Text(stringResource(R.string.screen_assistant_refresh)) }
+                }
+            }
+            if (uncertain) InventoryNote(R.string.screen_inventory_conflict)
+            key(page) {
+                val state = when (page) {
+                    DevicePage.List -> nav.list
+                    DevicePage.Places -> nav.places
+                    else -> rememberLazyListState()
+                }
+                val groups = remember(stock, nav.filter) { stock.grouped(nav.filter) }
+                LazyColumn(
+                    state = state, verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+                ) {
+                    item("heading") {
+                        Text(
+                            stringResource(page.heading()), Modifier.padding(bottom = 12.dp).semantics { heading() },
+                            style = ElementTheme.typography.fontHeadingLgBold,
+                        )
+                    }
+                    when (page) {
+                        DevicePage.List -> {
+                            if (stock.sites.isNotEmpty()) item("filter") {
+                                InventoryRow(stock.filterName(nav.filter), CompoundIcons.LocationPin(), accent = true) { nav.open(DevicePage.Filter) }
+                            } else item("start") {
+                                InventoryNote(R.string.screen_inventory_empty_sites)
+                                if (stock.canManage) InventoryRow(stringResource(R.string.screen_inventory_create), CompoundIcons.Plus()) {
+                                    nav.open(DevicePage.Location(null))
+                                }
+                            }
+                            if (nav.chooseAfterSetup) item("proposal") {
+                                InventoryNote(R.string.screen_inventory_pick)
+                                TextButton(onClick = nav::done) { Text(stringResource(R.string.screen_inventory_cancel)) }
+                            }
+                            if (groups.isEmpty()) item("empty") { InventoryNote(R.string.screen_inventory_empty) }
+                            groups.forEach { group ->
+                                if (stock.sites.isNotEmpty()) item("site:" + (group.site?.id ?: "")) {
+                                    InventoryHeading(group.site?.let(stock::display) ?: stringResource(R.string.screen_inventory_none))
+                                }
+                                items(group.devices, key = { "device:" + it.id }) { device ->
+                                    val room = stock.room(device.roomId)?.name ?: device.room
+                                    val label = stringResource(device.label())
+                                    InventoryRow(stock.display(device), device.icon(), listOfNotNull(room, label).joinToString(" · ")) {
+                                        nav.open(DevicePage.Detail(device.id))
+                                    }
+                                }
+                            }
+                            item("add") {
+                                Button(stringResource(R.string.screen_inventory_add), { nav.open(DevicePage.Add) }, Modifier.fillMaxWidth())
+                            }
+                        }
+                        DevicePage.Filter -> {
+                            item { InventoryNote(R.string.screen_inventory_filter_hint) }
+                            item { FilterRow(stock, nav, null) }
+                            items(stock.sites) { FilterRow(stock, nav, LocationFilter(it.id)) }
+                            item { FilterRow(stock, nav, LocationFilter(null)) }
+                            item {
+                                InventoryRow(stringResource(R.string.screen_inventory_manage), CompoundIcons.Settings()) { nav.open(DevicePage.Places) }
+                            }
+                        }
+                        DevicePage.Places -> {
+                            if (stock.sites.isEmpty()) item { InventoryNote(R.string.screen_inventory_empty_sites) }
+                            items(stock.sites, key = { "place:" + it.id }) { site ->
+                                InventoryRow(
+                                    stock.display(site), CompoundIcons.Home(),
+                                    if (stock.canEdit(site)) null else stringResource(R.string.screen_inventory_read),
+                                ) { nav.open(DevicePage.Location(site.id)) }
+                            }
+                            if (stock.canManage) item {
+                                Button(
+                                    stringResource(R.string.screen_inventory_create), { nav.open(DevicePage.Location(null)) }, Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        is DevicePage.Location -> locationEditor(page, stock, nav, update)
+                        is DevicePage.Room -> item { RoomEditor(page, stock, nav, update) }
+                        is DevicePage.Detail -> item { DeviceDetail(page, stock, nav) }
+                        is DevicePage.Move -> item { DeviceAssignment(page, stock, nav, update) }
+                        DevicePage.Add -> item { AddDevice(stock, nav, canPair) }
+                        is DevicePage.Guide -> item { CategoryGuide(page.kind, nav, canPair) }
+                        DevicePage.Setup -> item { InventoryNote(R.string.screen_inventory_setup_right) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterRow(stock: PersonalInventory, nav: InventoryNavigation, filter: LocationFilter?) {
+    InventoryRow(
+        stock.filterName(filter), CompoundIcons.LocationPin(),
+        if (nav.filter == filter) stringResource(R.string.screen_inventory_current) else null,
+    ) { nav.select(filter) }
+}
+
+@StringRes
+private fun DevicePage.heading() = when (this) {
+    DevicePage.List -> R.string.screen_inventory_title
+    DevicePage.Filter -> R.string.screen_inventory_filter
+    DevicePage.Places -> R.string.screen_inventory_places
+    is DevicePage.Location -> if (id == null) R.string.screen_inventory_create else R.string.screen_inventory_edit
+    is DevicePage.Room -> if (id == null) R.string.screen_inventory_create_room else R.string.screen_inventory_edit_room
+    is DevicePage.Detail -> R.string.screen_inventory_generic
+    is DevicePage.Move -> R.string.screen_inventory_move
+    DevicePage.Add, DevicePage.Setup -> R.string.screen_inventory_add
+    is DevicePage.Guide -> kind.label
+}

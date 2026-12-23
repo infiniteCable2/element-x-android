@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+package io.element.android.features.assistant.impl
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.element.android.libraries.designsystem.preview.ElementPreview
+import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+
+internal class InventoryPreviews : PreviewParameterProvider<DevicePage> {
+    override val values = sequenceOf(
+        DevicePage.List, DevicePage.Filter, DevicePage.Places, DevicePage.Location(null), DevicePage.Location("a"),
+        DevicePage.Room("a", "r"), DevicePage.Detail("d"), DevicePage.Move("d"), DevicePage.Add, DevicePage.Guide(DeviceGroup.Network),
+    )
+}
+
+@PreviewsDayNight
+@Composable
+internal fun InventoryPreview(@PreviewParameter(InventoryPreviews::class) page: DevicePage) = ElementPreview {
+    val stock = remember {
+        PersonalInventory(
+            "0".repeat(64), true, listOf(Site("a", "Atelier", true)), listOf(SiteRoom("r", "a", "Studio")),
+            listOf(
+                PersonalDevice("d", "Radio", "speaker", "Demo", true, "a", "r"),
+                PersonalDevice("e", "TV", "television", "Demo", false),
+            ),
+        )
+    }
+    val nav = remember(page) { InventoryNavigation(false).apply { open(page) } }
+    InventoryView(stock, nav, true, false, {}, {}, {})
+}
+
+@PreviewsDayNight
+@Composable
+internal fun EmptyInventoryPreview() = ElementPreview {
+    val empty = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
+    InventoryView(empty, remember { InventoryNavigation(false) }, false, true, {}, {}, {})
+}
