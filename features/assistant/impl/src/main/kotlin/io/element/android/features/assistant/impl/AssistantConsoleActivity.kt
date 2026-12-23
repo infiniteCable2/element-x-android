@@ -35,7 +35,8 @@ class AssistantConsoleActivity : ComponentActivity() {
             ApprovalRef(id, kind)
         }
         val question = intent.getStringExtra("question")
-        val binding = if (ref == null && question == null) {
+        val pairing = intent.getStringExtra("pairRequest")
+        val binding = if (ref == null && question == null && pairing == null) {
             null
         } else {
             OperatorTarget(
@@ -48,6 +49,10 @@ class AssistantConsoleActivity : ComponentActivity() {
         val page = when {
             ref != null -> ConsolePage.Approval(ref)
             question != null -> ConsolePage.Question(question)
+            pairing != null -> ConsolePage.PairRequest(
+                pairing, intent.getStringExtra("pairOwner") ?: return finish(), intent.getStringExtra("pairDevice") ?: return finish()
+            )
+            intent.getBooleanExtra("inventory", false) -> ConsolePage.Inventory(intent.getBooleanExtra("sites", false))
             intent.getBooleanExtra("devices", false) -> ConsolePage.Devices
             else -> ConsolePage.Inbox
         }

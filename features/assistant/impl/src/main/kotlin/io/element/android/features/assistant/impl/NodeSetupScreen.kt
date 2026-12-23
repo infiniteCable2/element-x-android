@@ -74,14 +74,13 @@ internal enum class SetupStage {
 }
 
 @Composable
-internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleContent.Devices, close: () -> Unit) {
+internal fun NodeSetupScreen(model: AssistantConsoleModel, offer: SetupOffer, methods: Set<String>, close: (NodeReference?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf(SetupStage.Choose) }
     var challenge by remember { mutableStateOf<SetupChallenge?>(null) }
     var pending by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
     var attempt by remember { mutableStateOf<Job?>(null) }
-    val offer = requireNotNull(devices.offer)
     var issuedFor by remember(offer) { mutableStateOf<NodeReference?>(null) }
     var search by remember { mutableStateOf<SearchState>(SearchState.Searching()) }
     var round by remember { mutableStateOf(0) }
@@ -160,15 +159,14 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, devices: ConsoleConte
             }
             else -> {
                 attempt?.cancel()
-                close()
-                if (issuedFor != null) model.show(ConsolePage.Devices)
+                close(issuedFor)
             }
         }
     }
     BackHandler(onBack = dismiss)
     NodeSetupPanel(stage, offer.target.peer.value, challenge, dismiss, search = search, retry = { round++ }, status = {
         val reference = issuedFor
-        if (reference != null && NODE_STATUS in devices.methods) {
+        if (reference != null && NODE_STATUS in methods) {
             NodeStatusPanel(model, reference)
         } else {
             Text(stringResource(R.string.screen_node_unknown))

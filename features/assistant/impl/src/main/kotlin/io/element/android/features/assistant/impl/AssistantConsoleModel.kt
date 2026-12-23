@@ -40,6 +40,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal sealed interface ConsolePage {
+    data class Inventory(val sites: Boolean) : ConsolePage
+    data class PairRequest(val request: String, val owner: String, val id: String) : ConsolePage
     data object Inbox : ConsolePage
     data object Devices : ConsolePage
     data class Report(val report: GatewayReport) : ConsolePage
@@ -54,6 +56,13 @@ internal enum class PairingStep { EnterCode, Waiting, Unconfirmed, NewCode }
 internal class SetupOffer(val target: OperatorTarget, val operator: String)
 
 internal sealed interface ConsoleContent {
+    data class Stock(
+        val owner: SetupOffer,
+        val methods: Set<String>,
+        val inventory: PersonalInventory,
+        val uncertain: Boolean = false,
+    ) : ConsoleContent
+    data object InventoryUnavailable : ConsoleContent
     data object Loading : ConsoleContent
     data class Report(val data: GatewayReport.Snapshot) : ConsoleContent
     data object MissingTarget : ConsoleContent
@@ -151,6 +160,7 @@ internal class AssistantConsoleModel(
     }
 
     private suspend fun load(current: OperatorTarget, page: ConsolePage): ConsoleContent {
+        if (page is ConsolePage.Inventory) return inventory(current)
         if (page == ConsolePage.Inbox) {
             inbox.refresh(account)
             val snapshot = inbox.state.value
@@ -159,7 +169,14 @@ internal class AssistantConsoleModel(
         }
         return access.withSession(current) { session ->
             when (page) {
-                ConsolePage.Inbox -> error("Invalid page")
+                ConsolePage.Inbox, is ConsolePage.Inventory -> error("Invalid page")
+                is ConsolePage.PairRequest -> {
+                    val list = DeviceAdministration(session).list()
+                    val match = list.pending.single {
+                        it.owner.name == page.owner && it.id == page.id && it.requestId == page.request
+                    }
+                    ConsoleContent.Device(match, list.paired.firstOrNull { it.owner == match.owner && it.id == match.id }, session.methods, session.operatorId)
+                }
                 is ConsolePage.Report -> ConsoleContent.Report(page.report.read(session))
                 is ConsolePage.Approval -> {
                     val review = ApprovalReviewer(session).get(page.ref)
@@ -334,8 +351,49 @@ internal class AssistantConsoleModel(
         return load(current, page)
     }
 
+    private suspend fun inventory(current: OperatorTarget, expected: String? = null, uncertain: Boolean = false): ConsoleContent {
+        return try {
+            check(access.currentTarget(account) == current && access.isPaired(current))
+            val stock = access.withSession(current) { session ->
+                val operator = requireNotNull(session.operatorId).also { check(it.isNotBlank() && (expected == null || expected == it)) }
+                ConsoleContent.Stock(SetupOffer(current, operator), session.methods, session.readInventory(), uncertain)
+            }
+            check(access.currentTarget(account) == current && access.isPaired(current))
+            stock
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            ConsoleContent.InventoryUnavailable
+        }
+    }
+
+    fun updateInventory(shown: ConsoleContent.Stock, edit: InventoryEdit) {
+        if (mutableContent.value !== shown || mutablePage.value !is ConsolePage.Inventory) return
+        val current = target?.takeIf { it == shown.owner.target } ?: return
+        run {
+            val acknowledged = try {
+                check(access.currentTarget(account) == current && access.isPaired(current))
+                access.withSession(current) { session ->
+                    check(session.operatorId == shown.owner.operator && UPDATE_INVENTORY in session.methods && LIST_INVENTORY in session.methods)
+                    val request = shown.inventory.parameters(edit)
+                    check(access.currentTarget(account) == current)
+                    session.request(UPDATE_INVENTORY, request) == buildJsonObject { put("ok", true) }
+                }
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                false
+            }
+            // One fresh read even if the acknowledgement was lost. Never repeat the write.
+            inventory(current, shown.owner.operator, uncertain = !acknowledged)
+        }
+    }
+
     suspend fun issueSetup(offer: SetupOffer, peer: SetupPeer): SetupGrant {
-        check((content.value as? ConsoleContent.Devices)?.offer === offer && target == offer.target)
+        val allowed = when (val shown = content.value) {
+            is ConsoleContent.Devices -> shown.offer === offer
+            is ConsoleContent.Stock -> shown.owner === offer && NODE_SETUP in shown.methods
+            else -> false
+        }
+        check(allowed && target == offer.target)
         lastAttempt = NodeReference(offer.target, offer.operator, peer.id)
         return access.issueSetup(offer.target, offer.operator, peer)
     }
@@ -344,6 +402,7 @@ internal class AssistantConsoleModel(
         fun allowed() = target == reference.target && when (val shown = content.value) {
             is ConsoleContent.Devices -> reference == lastAttempt && NODE_STATUS in shown.methods &&
                 (shown.recent == reference || shown.offer?.operator == reference.operator)
+            is ConsoleContent.Stock -> reference == lastAttempt && shown.owner.operator == reference.operator && NODE_STATUS in shown.methods
             is ConsoleContent.Device -> shown.reference == reference
             else -> false
         }

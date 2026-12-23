@@ -49,9 +49,32 @@ import java.util.Date
 
 @Composable
 internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, model: AssistantConsoleModel, back: () -> Unit) {
+    val history = remember(model, page) { InventorySessions() }
+    if (content is ConsoleContent.Stock && page is ConsolePage.Inventory) {
+        val nav = remember(content) { history.navigation(content.owner, page.sites) }
+        if (nav.page == DevicePage.Setup && NODE_SETUP in content.methods) {
+            NodeSetupScreen(model, content.owner, content.methods) { issued ->
+                if (issued != null) {
+                    nav.afterSetup()
+                    model.show()
+                } else {
+                    nav.back()
+                }
+            }
+        } else {
+            InventoryView(
+                content.inventory, nav, NODE_SETUP in content.methods, content.uncertain,
+                back = back, refresh = { model.show() }, update = { model.updateInventory(content, it) },
+            )
+        }
+        return
+    }
     var setup by remember(content) { mutableStateOf(false) }
     if (setup && content is ConsoleContent.Devices && content.offer != null) {
-        NodeSetupScreen(model, content) { setup = false }
+        NodeSetupScreen(model, content.offer, content.methods) { issued ->
+            setup = false
+            if (issued != null) model.show(ConsolePage.Devices)
+        }
         return
     }
     Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {
@@ -69,6 +92,8 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                 stringResource(
                     when (page) {
                     ConsolePage.Inbox -> R.string.screen_assistant_inbox
+                    is ConsolePage.Inventory -> if (page.sites) R.string.screen_inventory_places else R.string.screen_inventory_title
+                    is ConsolePage.PairRequest -> R.string.screen_assistant_pairings
                     ConsolePage.Devices, is ConsolePage.Device -> R.string.screen_assistant_devices
                     is ConsolePage.History -> R.string.screen_assistant_history
                     is ConsolePage.Approval -> R.string.screen_assistant_review
@@ -94,7 +119,8 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
             key(page, content) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (content) {
-                        ConsoleContent.Loading -> CircularProgressIndicator()
+                        ConsoleContent.InventoryUnavailable -> Text(stringResource(R.string.screen_inventory_error))
+                        is ConsoleContent.Stock, ConsoleContent.Loading -> CircularProgressIndicator()
                         ConsoleContent.WaitingForOwner -> Text(stringResource(R.string.screen_assistant_wait_owner))
                         ConsoleContent.UpgradeRejected -> Text(stringResource(R.string.screen_assistant_upgrade_rejected))
                         ConsoleContent.UpgradeUnconfirmed -> {

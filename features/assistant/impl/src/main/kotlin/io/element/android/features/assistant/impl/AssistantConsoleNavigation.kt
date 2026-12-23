@@ -17,6 +17,20 @@ object AssistantConsoleNavigation {
         context.startActivity(intent(context, account).putExtra("devices", devices))
     }
 
+    fun inventory(context: Context, account: SessionId, sites: Boolean = false) {
+        context.startActivity(intent(context, account).putExtra("inventory", true).putExtra("sites", sites))
+    }
+
+    fun pairing(context: Context, target: OperatorTarget, device: io.element.android.features.assistant.api.GatewayDevice) {
+        val requestId = device.requestId ?: return
+        context.startActivity(
+            targetIntent(context, target)
+                .putExtra("pairRequest", requestId)
+                .putExtra("pairOwner", device.owner.name)
+                .putExtra("pairDevice", device.id)
+        )
+    }
+
     fun review(context: Context, target: OperatorTarget, ref: ApprovalRef) {
         context.startActivity(
             targetIntent(context, target)

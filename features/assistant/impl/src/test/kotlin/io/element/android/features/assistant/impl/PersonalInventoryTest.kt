@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial.
+package io.element.android.features.assistant.impl
+
+import com.google.common.truth.Truth.assertThat
+import io.element.android.features.assistant.api.AssistantOperatorAccess
+import io.element.android.features.assistant.api.AssistantOperatorSession
+import io.element.android.features.assistant.api.OperatorTarget
+import io.element.android.libraries.matrix.api.core.DeviceId
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Test
+
+internal fun sampleInventory(manage: Boolean = true) = PersonalInventory(
+    "revision-A", manage,
+    listOf(Site("s1", "Atelier", true), Site("s2", "Büro", true), Site("s3", "Geteilt", false)),
+    listOf(SiteRoom("a", "s1", "Küche"), SiteRoom("b", "s2", "Küche")),
+    listOf(
+        PersonalDevice("d1", "Lautsprecher", "speaker", "Echo", true, "s1", "a"),
+        PersonalDevice("d2", "Lampe", "light", "Test", false, "s3"),
+        PersonalDevice("d3", "Steckdose", "switch", "Test", true),
+    ),
+)
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class PersonalInventoryTest {
+    private val revision = "a".repeat(64)
+    private val first = """{"revision":"$revision","canManage":true,
+        "sites":[{"id":"s","name":"Ort","editable":true}],"rooms":[],"devices":[],"nextOffset":1}"""
+    private val last = """{"revision":"$revision","canManage":true,"sites":[],"rooms":[{"id":"a","siteId":"s","name":"Raum"}],"devices":[
+        {"id":"d","name":"Lampe","provider":"test","kind":"light","editable":true,"siteId":"s","roomId":"a"}]}"""
+    private val stock = sampleInventory()
+    private val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
+
+    private class Gateway(private vararg val pages: String) : AssistantOperatorSession {
+        override var operatorId = "operator"
+        override var methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY)
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        var lost = false
+        override suspend fun request(method: String, parameters: JsonObject): JsonObject {
+            calls.add(method to parameters)
+            if (method == UPDATE_INVENTORY) {
+                if (lost) error("Lost reply")
+                return JsonObject(mapOf("ok" to JsonPrimitive(true)))
+            }
+            return Json.parseToJsonElement(pages[calls.count { it.first != UPDATE_INVENTORY } - 1]) as JsonObject
+        }
+    }
+
+    @Test
+    fun twoPagesStayBoundToRevisionAndPreserveOpaqueIds() = runTest {
+        val gateway = Gateway(first, last)
+        val result = gateway.readInventory()
+        assertThat(gateway.calls[0].second).isEmpty()
+        assertThat(gateway.calls[1].second).isEqualTo(Json.parseToJsonElement("""{"offset":1,"revision":"$revision"}"""))
+        assertThat(result.room(result.devices.single().roomId)?.name).isEqualTo("Raum")
+        assertThat(result.canManage).isTrue()
+    }
+
+    @Test
+    fun incompleteOrMismatchedPagesFailAsAUnit() = runTest {
+        for (page in listOf(
+            last.replace(revision, "b".repeat(64)), last.replace(revision, "short"), last.replace("true", "false"), last.replace(""""s"""", """"missing""""),
+            last.replace(""""roomId":"a"""", """"roomId":"other""""), first, last.replace("true", """"true""""),
+            last.replace("rooms", "bad"), last.replace("Raum", "a".repeat(49)),
+        )) {
+            assertThat(runCatching { Gateway(first, page).readInventory() }.isFailure).isTrue()
+        }
+    }
+
+    @Test
+    fun missingScopeDisablesEveryMutationAndNeverListsWithoutRead() = runTest {
+        val gateway = Gateway(first, last)
+        gateway.methods = setOf(LIST_INVENTORY)
+        assertThat(gateway.readInventory().canManage).isFalse()
+        gateway.methods = setOf(UPDATE_INVENTORY)
+        assertThat(runCatching { gateway.readInventory() }.isFailure).isTrue()
+        assertThat(gateway.calls).hasSize(2)
+    }
+
+    @Test
+    fun exactMutationsUseOnlyRevisionAndScopedKeys() {
+        val commands = mapOf(
+            InventoryEdit.CreateSite(" A ") to """"action":"site.create","name":"A"""",
+            InventoryEdit.RenameSite("s1","B") to """"action":"site.rename","siteId":"s1","name":"B"""",
+            InventoryEdit.RemoveSite("s2") to """"action":"site.remove","siteId":"s2"""",
+            InventoryEdit.CreateRoom("s1","C") to """"action":"room.create","siteId":"s1","name":"C"""",
+            InventoryEdit.RenameRoom("a","D") to """"action":"room.rename","roomId":"a","name":"D"""",
+            InventoryEdit.RemoveRoom("b") to """"action":"room.remove","roomId":"b"""",
+            InventoryEdit.Move("d1","s2","b") to """"action":"device.move","deviceId":"d1","siteId":"s2","roomId":"b"""",
+            InventoryEdit.Move("d1",null,null) to """"action":"device.move","deviceId":"d1"""",
+        )
+        for ((edit, fields) in commands) {
+            val view = if (edit is InventoryEdit.RemoveSite) stock.copy(rooms = emptyList()) else stock
+            assertThat(view.parameters(edit)).isEqualTo(Json.parseToJsonElement("""{"revision":"revision-A",$fields}"""))
+            assertThat(runCatching { view.copy(canManage = false).parameters(edit) }.isFailure).isTrue()
+        }
+    }
+
+    @Test
+    fun readOnlyOccupiedInvalidAndForeignDestinationsAreRejected() {
+        for (edit in listOf(
+            InventoryEdit.CreateSite("  "), InventoryEdit.CreateSite("🚘".repeat(25)), InventoryEdit.CreateSite("x\ny"),
+            InventoryEdit.RenameSite("s3", "C"), InventoryEdit.RemoveSite("s2"), InventoryEdit.RemoveRoom("a"),
+            InventoryEdit.CreateRoom("s3","Z"), InventoryEdit.Move("d1","s1","b"), InventoryEdit.Move("d2",null,null),
+            InventoryEdit.Move("d1","s3",null), InventoryEdit.Move("d1",null,"a"),
+        )) {
+            assertThat(runCatching { stock.parameters(edit) }.isFailure).isTrue()
+        }
+        assertThat(validInventoryName("🚘".repeat(24))).isTrue()
+    }
+
+    @Test
+    fun groupingIncludesUnassignedWithoutInventingLocations() {
+        assertThat(stock.grouped(null).map { it.site?.id }).containsExactly("s1", "s3", null).inOrder()
+        assertThat(stock.grouped(LocationFilter(null)).single().devices.single().id).isEqualTo("d3")
+        assertThat(stock.grouped(LocationFilter("s2"))).isEmpty()
+    }
+
+    @Test
+    fun locationStateIsScopedAndRevocationResetsFilter() {
+        val sessions = InventorySessions()
+        val nav = sessions.navigation(SetupOffer(target, "operator"), false)
+        nav.select(LocationFilter("s1"))
+        val state = nav.list
+        nav.open(DevicePage.Places)
+        assertThat(nav.back()).isTrue()
+        assertThat(sessions.navigation(SetupOffer(target,"operator"), false).list).isSameInstanceAs(state)
+        nav.reconcile(stock.copy(sites = emptyList()))
+        assertThat(nav.filter).isNull()
+        nav.select(LocationFilter("s1"))
+        assertThat(sessions.navigation(SetupOffer(target, "other"), false).filter).isNull()
+        assertThat(sessions.navigation(SetupOffer(target.copy(account = UserId("@b:test")), "other"), false)).isNotSameInstanceAs(nav)
+    }
+
+    @Test
+    fun gatewayProjectorKeepsRoomIdLegacyRoomAndUnassignedDeviceDistinct() = runTest {
+        val raw = requireNotNull(javaClass.getResourceAsStream("/inventory-synthetic.json")).bufferedReader().use { it.readText() }
+        val view = Gateway(raw).readInventory()
+        assertThat(view.grouped(null).map { it.site?.name }).containsExactly("Zuhause", "Cupra Born", null).inOrder()
+        assertThat(view.site("holiday")?.name).isEqualTo("Ferienhaus")
+        val charger = view.devices.single { it.id == "charger" }
+        assertThat(view.room(charger.roomId)?.name).isEqualTo("Garage")
+        val tv = view.devices.single { it.id == "tv" }
+        assertThat(tv.roomId).isNull()
+        assertThat(tv.room).isEqualTo("Wohnzimmer")
+        assertThat(view.grouped(LocationFilter(null)).single().devices.single().name).isEqualTo("Leselampe")
+        assertThat(view.devices.single { it.id == "camera" }.roomId).isNull()
+    }
+
+    @Test
+    fun identicalSiteNamesDoNotMergeIdentities() {
+        val view = stock.copy(sites = stock.sites.map { it.copy(name = "Zuhause") })
+        assertThat(view.sites.map { view.display(it) }.distinct()).hasSize(3)
+        assertThat(view.grouped(LocationFilter("s1")).single().devices.single().id).isEqualTo("d1")
+    }
+
+    @Test
+    fun aSinglePendingPairingOpensOnlyItsVerifiedOwnerRequestAndDevice() = runTest {
+        val response = """{"paired":[],"pending":[{"nodeId":"unit","requestId":"one","displayName":"Speaker"}]}"""
+        val expected = ConsolePage.PairRequest("one", "Node", "unit")
+        for (page in listOf(expected, expected.copy(owner = "Device"), expected.copy(request = "two"), expected.copy(id = "other"))) {
+            val gateway = Gateway(response).apply { methods = setOf("node.pair.list") }
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, page, this)
+            model.show()
+            runCurrent()
+            if (page == expected) {
+                assertThat((model.content.value as ConsoleContent.Device).device.name).isEqualTo("Speaker")
+            } else {
+                assertThat(model.content.value).isEqualTo(ConsoleContent.Unavailable)
+            }
+            assertThat(gateway.calls.map { it.first }).containsExactly("node.pair.list")
+        }
+    }
+
+    private inner class Access(val gateway: Gateway) : AssistantOperatorAccess {
+        var current = target
+        override suspend fun currentTarget(account: UserId) = current
+        override suspend fun isPaired(target: OperatorTarget) = true
+        override suspend fun publicIdentity(target: OperatorTarget) = error("No pairing")
+        override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("No pairing")
+        override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T = action(gateway)
+    }
+
+    @Test
+    fun lostWriteIsReadBackExactlyOnceAndDoubleTapIgnored() = runTest {
+        for (lost in listOf(true, false)) {
+            val gateway = Gateway(first, last, first, last)
+            gateway.lost = lost
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            val shown = model.content.value as ConsoleContent.Stock
+            repeat(2) { model.updateInventory(shown, InventoryEdit.CreateSite("Neu")) }
+            runCurrent()
+            assertThat((model.content.value as ConsoleContent.Stock).uncertain).isEqualTo(lost)
+            assertThat(gateway.calls.map { it.first }).containsExactly(
+                LIST_INVENTORY, LIST_INVENTORY, UPDATE_INVENTORY, LIST_INVENTORY, LIST_INVENTORY,
+            ).inOrder()
+        }
+    }
+
+    @Test
+    fun differentOperatorOrTargetCannotWriteOrReuseDisplayedData() = runTest {
+        for (switch in listOf(true, false)) {
+            val gateway = Gateway(first, last)
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            val shown = model.content.value as ConsoleContent.Stock
+            if (switch) gateway.operatorId = "other" else access.current = target.copy(room = RoomId("!other:test"))
+            model.updateInventory(shown, InventoryEdit.CreateSite("Neu"))
+            runCurrent()
+            assertThat(model.content.value).isEqualTo(ConsoleContent.InventoryUnavailable)
+            assertThat(gateway.calls).hasSize(2)
+        }
+    }
+}
