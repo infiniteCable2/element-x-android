@@ -13,6 +13,7 @@ internal class InventoryPreviews : PreviewParameterProvider<DevicePage> {
         DevicePage.List, DevicePage.Filter, DevicePage.Places, DevicePage.Location(null), DevicePage.Location("a"),
         DevicePage.Room("a", "r"), DevicePage.Detail("d"), DevicePage.Move("d"), DevicePage.Add, DevicePage.Guide(DeviceGroup.Network),
         DevicePage.Offers, DevicePage.Accept("tv", "0".repeat(64)),
+        DevicePage.Guide(DeviceGroup.Media), DevicePage.GoogleTv,
     )
 }
 

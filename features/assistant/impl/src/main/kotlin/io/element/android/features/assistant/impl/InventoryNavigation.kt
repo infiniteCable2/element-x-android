@@ -28,6 +28,7 @@ internal sealed interface DevicePage {
     data class Move(val id: String) : DevicePage
     data object Add : DevicePage
     data object Offers : DevicePage
+    data object GoogleTv : DevicePage
     data class Accept(val id: String, val revision: String) : DevicePage
     data class Guide(val kind: DeviceGroup) : DevicePage
     data object Setup : DevicePage
@@ -110,6 +111,7 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
             is DevicePage.Location -> if (locationFromList) DevicePage.List else DevicePage.Places
             is DevicePage.Room -> DevicePage.Location(current.siteId)
             is DevicePage.Move -> DevicePage.Detail(current.id)
+            DevicePage.GoogleTv -> DevicePage.Guide(DeviceGroup.Media)
             is DevicePage.Accept -> DevicePage.Offers
             DevicePage.Offers, is DevicePage.Guide, DevicePage.Setup -> DevicePage.Add
         }

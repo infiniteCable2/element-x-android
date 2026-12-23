@@ -130,6 +130,7 @@ internal fun InventoryView(
                         is DevicePage.Move -> item { DeviceAssignment(page, stock, nav, update) }
                         DevicePage.Add -> item { AddDevice(stock, nav, canPair) }
                         DevicePage.Offers -> offeredDevices(stock, nav)
+                        DevicePage.GoogleTv -> item { key(nav) { GoogleTvSearch() } }
                         is DevicePage.Accept -> item { ConfirmOffer(page, stock, nav, update) }
                         is DevicePage.Guide -> item { CategoryGuide(page.kind, nav, canPair) }
                         DevicePage.Setup -> item { InventoryNote(R.string.screen_inventory_setup_right) }
@@ -159,5 +160,6 @@ private fun DevicePage.heading() = when (this) {
     is DevicePage.Move -> R.string.screen_inventory_move
     DevicePage.Add, DevicePage.Setup -> R.string.screen_inventory_add
     DevicePage.Offers, is DevicePage.Accept -> R.string.screen_inventory_offers
+    DevicePage.GoogleTv -> R.string.screen_inventory_google_tv
     is DevicePage.Guide -> kind.label
 }

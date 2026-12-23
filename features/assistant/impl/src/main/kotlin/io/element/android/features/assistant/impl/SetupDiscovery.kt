@@ -21,7 +21,8 @@ import java.net.Inet4Address
 import java.util.concurrent.Executor
 
 internal const val PAIR_SERVICE = "_openclaw-pair._tcp."
-private const val SEARCH_MS = 20_000L
+internal const val LOCAL_SEARCH_MS = 20_000L
+internal const val LOCAL_SEARCH_LIMIT = 12
 
 private fun isPairService(type: String?) =
     type?.removePrefix(".")?.removeSuffix(".")?.removeSuffix(".local") == PAIR_SERVICE.dropLast(1)
@@ -36,7 +37,7 @@ internal class SetupCandidates {
 
     fun found(name: String, type: String, network: Network? = null): Any? {
         if (!isPairService(type)) return null
-        if (name.length !in 1..63 || slots.size >= 12 || name in slots) return null
+        if (name.length !in 1..63 || slots.size >= LOCAL_SEARCH_LIMIT || name in slots) return null
         return Any().also { slots[name] = Slot(it, network) }
     }
 
@@ -55,7 +56,7 @@ internal class SetupCandidates {
         }
     }
 
-    fun addresses() = slots.values.flatMap { it.addresses }.distinct().sorted().take(12)
+    fun addresses() = slots.values.flatMap { it.addresses }.distinct().sorted().take(LOCAL_SEARCH_LIMIT)
 }
 
 internal sealed interface SearchState {
@@ -69,7 +70,7 @@ internal suspend fun searchNearby(
     show: (SearchState) -> Unit,
 ) {
     try {
-        withTimeoutOrNull(SEARCH_MS) { results.collect { show(SearchState.Searching(it)) } }
+        withTimeoutOrNull(LOCAL_SEARCH_MS) { results.collect { show(SearchState.Searching(it)) } }
         show(SearchState.Finished)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled

@@ -222,4 +222,17 @@
     <string name="screen_inventory_offer_gone">Diese Auswahl ist nicht mehr verfügbar. Aktualisiere „Meine Geräte“.</string>
     <string name="screen_inventory_accept_hint">Das Gerät erscheint in deiner Liste. Standort und Berechtigungen bleiben unverändert.</string>
     <string name="screen_inventory_accept">Zu meinen Geräten hinzufügen</string>
+    <string name="screen_inventory_google_tv">Google TV</string>
+    <string name="screen_inventory_tv_local">Nur lokale Suche</string>
+    <string name="screen_inventory_tv_hint">Zeigt Namen, die Google TV oder Android TV in diesem WLAN melden. Die Namen sind ungeprüft. Es erfolgt keine Kopplung oder Übertragung an den Gateway.</string>
+    <string name="screen_inventory_tv_search">Im WLAN suchen</string>
+    <string name="screen_inventory_tv_stop">Suche beenden</string>
+    <string name="screen_inventory_tv_searching">Suche im WLAN läuft bis zu 20 Sekunden…</string>
+    <string name="screen_inventory_tv_last">Suche beendet. Während der Suche gemeldete Namen</string>
+    <string name="screen_inventory_tv_empty">Kein Dienst gefunden. Prüfe, ob der Fernseher eingeschaltet und im selben WLAN ist.</string>
+    <string name="screen_inventory_tv_unsupported">Die lokale TV-Suche erfordert Android 13 oder neuer.</string>
+    <string name="screen_inventory_tv_permission">Erlaube in den App-Berechtigungen den Zugriff auf das lokale Netzwerk, um zu suchen.</string>
+    <string name="screen_inventory_tv_wifi">Für die Suche muss genau ein WLAN die aktive Verbindung sein. Über VPN oder Mobilfunk ist die Suche nicht verfügbar.</string>
+    <string name="screen_inventory_tv_changed">Das Netzwerk hat sich geändert. Starte die Suche im gewünschten WLAN erneut.</string>
+    <string name="screen_inventory_tv_error">Android konnte die lokale Suche nicht ausführen. Versuche es später erneut.</string>
 </resources>

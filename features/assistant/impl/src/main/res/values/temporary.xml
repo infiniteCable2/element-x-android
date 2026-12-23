@@ -222,4 +222,17 @@
     <string name="screen_inventory_offer_gone">This selection is no longer available. Refresh My devices.</string>
     <string name="screen_inventory_accept_hint">This adds the device to your list. Its location and permissions stay the same.</string>
     <string name="screen_inventory_accept">Add to my devices</string>
+    <string name="screen_inventory_google_tv">Google TV</string>
+    <string name="screen_inventory_tv_local">Local discovery only</string>
+    <string name="screen_inventory_tv_hint">Shows names advertised by Google TV or Android TV on this Wi-Fi network. Names are unverified. No pairing or data transfer to the gateway.</string>
+    <string name="screen_inventory_tv_search">Search Wi-Fi</string>
+    <string name="screen_inventory_tv_stop">Stop search</string>
+    <string name="screen_inventory_tv_searching">Searching this Wi-Fi network for up to 20 seconds…</string>
+    <string name="screen_inventory_tv_last">Search complete. Names seen during this search</string>
+    <string name="screen_inventory_tv_empty">No services found. Check that the TV is on and using the same Wi-Fi network.</string>
+    <string name="screen_inventory_tv_unsupported">Local TV discovery requires Android 13 or later.</string>
+    <string name="screen_inventory_tv_permission">Allow local network access in the app permissions to search.</string>
+    <string name="screen_inventory_tv_wifi">Use one Wi-Fi network as your active connection. Discovery is unavailable over VPN or mobile data.</string>
+    <string name="screen_inventory_tv_changed">The network changed. Start a new search on the desired Wi-Fi network.</string>
+    <string name="screen_inventory_tv_error">Android could not run local discovery. Try again later.</string>
 </resources>

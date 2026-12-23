@@ -90,6 +90,9 @@ internal fun CategoryGuide(kind: DeviceGroup, nav: InventoryNavigation, canPair:
                 InventoryNote(R.string.screen_node_dot_hint)
             }
             DeviceGroup.Network -> InventoryNote(R.string.screen_node_board_hint)
+            DeviceGroup.Media -> InventoryRow(
+                stringResource(R.string.screen_inventory_google_tv), kind.icon(), stringResource(R.string.screen_inventory_tv_local),
+            ) { nav.open(DevicePage.GoogleTv) }
             else -> InventoryNote(R.string.screen_inventory_no_setup)
         }
         if (kind == DeviceGroup.Vehicle || kind == DeviceGroup.Sound) {
