@@ -74,7 +74,8 @@ class InventoryViewTest : RobolectricTest() {
         var refreshes = 0
         setContent {
             ElementTheme {
-                InventoryView(offered, nav, true, false, {}, { refreshes++ }, { error("Unexpected update") }, recheck = { retries++ })
+                val retry = InventoryRecheck(pairingConfirmed = true) { retries++ }
+                InventoryView(offered, nav, true, false, {}, { refreshes++ }, { error("Unexpected update") }, recheck = retry)
             }
         }
         onNodeWithText("Das Gerät ist gekoppelt.", substring = true).assertIsDisplayed()
@@ -87,6 +88,26 @@ class InventoryViewTest : RobolectricTest() {
             assertThat(retries).isEqualTo(1)
             assertThat(refreshes).isEqualTo(1)
         }
+    }
+
+    @Test
+    fun unavailableStatusOffersReadbackWithoutClaimingPairingOrPickingByName() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        var retries = 0
+        setContent {
+            ElementTheme {
+                val retry = InventoryRecheck(pairingConfirmed = false) { retries++ }
+                InventoryView(offered, nav, true, false, {}, {}, { error("Unexpected edit") }, recheck = retry)
+            }
+        }
+        onNodeWithText("Kopplungsstatus unbekannt.", substring = true).assertIsDisplayed()
+        onNodeWithText("Das Gerät ist gekoppelt.", substring = true).assertDoesNotExist()
+        onNodeWithText("Geräteangebot prüfen").assertDoesNotExist()
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle { assertThat(retries).isEqualTo(1) }
+        onNodeWithText("Hinweis schließen").performClick()
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle { assertThat(retries).isEqualTo(1) }
     }
 
     @Test

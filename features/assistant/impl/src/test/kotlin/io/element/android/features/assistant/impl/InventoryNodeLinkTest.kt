@@ -257,6 +257,7 @@ class InventoryNodeLinkTest {
             model.inventoryAfterSetup(shown, ref)
             advanceTimeBy(4_001)
             runCurrent()
+            assertThat((model.stock().link as InventoryLink.Pending).pairingConfirmed).isFalse()
             assertThat(model.stock().match).isNull()
             assertThat(model.stock().inventory.devices).hasSize(1)
             assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(1)
@@ -293,5 +294,49 @@ class InventoryNodeLinkTest {
             }
             assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(1)
         }
+    }
+
+    @Test
+    fun lostReceiptAllowsOnlyAnExplicitReadAfterAssignment() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        access.reply = { JsonObject(status(null) + ("assigned" to JsonPrimitive(false))) }
+        model.inventoryAfterSetup(initial, ref)
+        runCurrent()
+
+        // A restart drops the receipt before the durable profile link exists.
+        val before = model.stock()
+        access.reply = { error("Gateway declined operator request") }
+        model.recheckInventoryLink(before)
+        runCurrent()
+        val unavailable = model.stock()
+        assertThat((before.link as InventoryLink.Pending).pairingConfirmed).isTrue()
+        assertThat((unavailable.link as InventoryLink.Pending).pairingConfirmed).isFalse()
+        assertThat(unavailable.match).isNull()
+        assertThat(unavailable.inventory.devices).hasSize(1)
+        advanceTimeBy(60_000)
+        assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(2)
+
+        access.inventory = JsonObject(page + ("revision" to JsonPrimitive("c".repeat(64))))
+        access.reply = { status("o") }
+        model.recheckInventoryLink(before)
+        runCurrent()
+        assertThat(model.stock()).isSameInstanceAs(unavailable)
+        repeat(2) { model.recheckInventoryLink(unavailable) }
+        runCurrent()
+        val resolved = model.stock()
+        assertThat(resolved.match?.forStock(resolved.inventory)).isSameInstanceAs(resolved.inventory.offers.single())
+        assertThat(resolved.match?.forStock(unavailable.inventory)).isNull()
+        assertThat(access.calls.last().second).isEqualTo(buildJsonObject {
+            put("deviceId", ref.id)
+            put("inventoryRevision", "c".repeat(64))
+        })
+        assertThat(access.calls.map { it.first }).containsExactly(
+            LIST_INVENTORY, NODE_SETUP, LIST_INVENTORY, NODE_STATUS, LIST_INVENTORY, NODE_STATUS, LIST_INVENTORY, NODE_STATUS,
+        ).inOrder()
     }
 }

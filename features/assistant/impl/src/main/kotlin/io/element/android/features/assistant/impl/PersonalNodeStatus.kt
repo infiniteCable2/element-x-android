@@ -48,7 +48,7 @@ private fun JsonObject.verifiedStatus(ref: NodeReference): NodeStatus.Verified {
 }
 
 internal sealed interface InventoryLink {
-    class Pending(val reference: NodeReference) : InventoryLink
+    class Pending(val reference: NodeReference, val pairingConfirmed: Boolean) : InventoryLink
 }
 
 // A match expires with this exact inventory read, even if a later read has the same revision.
@@ -57,27 +57,36 @@ internal class InventoryMatch(private val source: PersonalInventory, private val
 }
 
 internal suspend fun AssistantOperatorSession.readInventoryLink(ref: NodeReference, stock: PersonalInventory): InventoryLink? {
-    if (NODE_STATUS !in methods || LIST_INVENTORY !in methods || operatorId != ref.operator) return null
-    if (!nodeIdPattern.matches(ref.id) || ref.operator.isBlank() || ref.id == ref.operator) return null
-    return try {
+    fun available() = NODE_STATUS in methods && LIST_INVENTORY in methods && operatorId == ref.operator
+    if (!available() || !nodeIdPattern.matches(ref.id) || ref.operator.isBlank() || ref.id == ref.operator) return null
+    val response = try {
         withTimeoutOrNull(4_000L) {
-            val reply = request(NODE_STATUS, buildJsonObject {
+            request(NODE_STATUS, buildJsonObject {
                 put("deviceId", ref.id)
                 put("inventoryRevision", stock.revision)
-            }) as JsonObject
-            val state = JsonObject(reply - "inventoryDeviceId").verifiedStatus(ref)
-            if (!state.paired || operatorId != ref.operator || NODE_STATUS !in methods || LIST_INVENTORY !in methods) return@withTimeoutOrNull null
-            if ("inventoryDeviceId" !in reply) return@withTimeoutOrNull InventoryLink.Pending(ref)
-            if (!state.assigned) return@withTimeoutOrNull null
-            val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@withTimeoutOrNull null
-            val item = (stock.devices.asSequence() + stock.offers.asSequence()).singleOrNull { it.id == id } ?: return@withTimeoutOrNull null
-            if (item is DeviceOffer && (!stock.canManage || UPDATE_INVENTORY !in methods)) return@withTimeoutOrNull null
-            InventoryMatch(stock, item)
+            })
         }
     } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
         null
     }
+    if (!available()) return null
+    // A restart can invalidate the temporary receipt before the profile link is ready.
+    // Keep only the address for an explicit recheck, never an old match or pairing claim.
+    if (response == null) return InventoryLink.Pending(ref, pairingConfirmed = false)
+    val reply = response as? JsonObject ?: return null
+    val state = try {
+        JsonObject(reply - "inventoryDeviceId").verifiedStatus(ref)
+    } catch (_: IllegalStateException) {
+        return null
+    }
+    if (!state.paired) return null
+    if ("inventoryDeviceId" !in reply) return InventoryLink.Pending(ref, pairingConfirmed = true)
+    if (!state.assigned) return null
+    val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    val item = (stock.devices.asSequence() + stock.offers.asSequence()).singleOrNull { it.id == id } ?: return null
+    if (item is DeviceOffer && (!stock.canManage || UPDATE_INVENTORY !in methods)) return null
+    return InventoryMatch(stock, item)
 }
 
 // Read back only the same operator, target and public key fingerprint. Never retry setup here.

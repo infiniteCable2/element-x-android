@@ -65,7 +65,9 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
             InventoryView(
                 content.inventory, nav, NODE_SETUP in content.methods, content.uncertain,
                 back = back, refresh = { model.show() }, update = { model.updateInventory(content, it) }, match = content.match,
-                recheck = if (content.link is InventoryLink.Pending) ({ model.recheckInventoryLink(content) }) else null,
+                recheck = (content.link as? InventoryLink.Pending)?.let {
+                    InventoryRecheck(it.pairingConfirmed) { model.recheckInventoryLink(content) }
+                },
             )
         }
         return
