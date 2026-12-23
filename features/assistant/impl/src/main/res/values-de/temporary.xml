@@ -247,4 +247,5 @@
     <string name="screen_inventory_setup_details">Gerätedetails öffnen</string>
     <string name="screen_inventory_dismiss_hint">Hinweis schließen</string>
     <string name="screen_inventory_setup_offer">Geräteangebot prüfen</string>
+    <string name="screen_inventory_link_pending">Das Gerät ist gekoppelt. Tippe auf „Aktualisieren“, um die Zuordnung erneut zu prüfen.</string>
 </resources>

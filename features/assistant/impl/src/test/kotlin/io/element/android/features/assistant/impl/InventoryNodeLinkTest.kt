@@ -128,6 +128,92 @@ class InventoryNodeLinkTest {
     }
 
     @Test
+    fun pendingLinkNeedsExplicitRefreshAndRechecksOnlyTheFreshRevision() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        access.reply = { JsonObject(status(null) + ("assigned" to JsonPrimitive(false))) }
+        model.inventoryAfterSetup(initial, ref)
+        runCurrent()
+        val pending = model.stock()
+        assertThat((pending.link as InventoryLink.Pending).reference).isEqualTo(ref)
+        assertThat(pending.match).isNull()
+        advanceTimeBy(60_000)
+        assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(1)
+
+        // The personal assignment and the provider offer may become available separately.
+        access.reply = { status(null) }
+        repeat(2) { model.recheckInventoryLink(pending) }
+        runCurrent()
+        val assigned = model.stock()
+        assertThat(assigned.link).isInstanceOf(InventoryLink.Pending::class.java)
+        access.inventory = JsonObject(page + ("revision" to JsonPrimitive("c".repeat(64))))
+        access.reply = { status("o") }
+        model.recheckInventoryLink(pending)
+        runCurrent()
+        assertThat(model.stock()).isSameInstanceAs(assigned)
+        model.recheckInventoryLink(assigned)
+        runCurrent()
+        val resolved = model.stock()
+        assertThat(resolved.match?.forStock(resolved.inventory)).isSameInstanceAs(resolved.inventory.offers.single())
+        assertThat(resolved.match?.forStock(assigned.inventory)).isNull()
+        model.recheckInventoryLink(resolved)
+        runCurrent()
+        assertThat(access.calls.last().second).isEqualTo(buildJsonObject {
+            put("deviceId", ref.id)
+            put("inventoryRevision", "c".repeat(64))
+        })
+        assertThat(access.calls.map { it.first }).containsExactly(
+            LIST_INVENTORY, NODE_SETUP, LIST_INVENTORY, NODE_STATUS, LIST_INVENTORY, NODE_STATUS, LIST_INVENTORY, NODE_STATUS,
+        ).inOrder()
+    }
+
+    @Test
+    fun recheckStopsAtRevocationOrOwnerChangeAndIgnoresOldScreens() = runTest {
+        for (case in 0..7) {
+            val access = Access()
+            val model = access.model(this)
+            model.show()
+            runCurrent()
+            val initial = model.stock()
+            model.issueSetup(initial.owner, node)
+            access.reply = { status(null) }
+            model.inventoryAfterSetup(initial, ref)
+            runCurrent()
+            val pending = model.stock()
+            when (case) {
+                0 -> access.current = target.copy(room = RoomId("!other:test"))
+                1 -> access.operatorId = "other"
+                2 -> access.paired = false
+                3 -> access.methods -= NODE_SETUP
+                4 -> access.methods -= NODE_STATUS
+                5 -> model.show()
+                6 -> access.reply = { JsonObject(status(null) + ("paired" to JsonPrimitive(false))) }
+                7 -> access.reply = { awaitCancellation() }
+            }
+            runCurrent()
+            model.recheckInventoryLink(pending)
+            runCurrent()
+            if (case == 7) {
+                model.show()
+                runCurrent()
+            }
+            val result = model.content.value
+            if (case <= 2) {
+                assertThat(result).isEqualTo(ConsoleContent.InventoryUnavailable)
+            } else {
+                assertThat((result as ConsoleContent.Stock).link).isNull()
+            }
+            assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(if (case >= 6) 2 else 1)
+            assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+            assertThat(access.calls.none { it.first == UPDATE_INVENTORY }).isTrue()
+        }
+    }
+
+    @Test
     fun onlyRevisionRequestAllowsAnExtraIdAndNeverMatchesByName() = runTest {
         val access = Access()
         val stock = access.readInventory()
@@ -136,7 +222,7 @@ class InventoryNodeLinkTest {
         access.reply = { status(null) }
         assertThat(access.readNodeStatus(ref)).isEqualTo(NodeStatus.Verified(true, false, true, false))
         val bad = listOf(
-            status(null), status("Radio"), status("unknown"), status(""),
+            JsonObject(status(null) + ("paired" to JsonPrimitive(false))), status("Radio"), status("unknown"), status(""),
             JsonObject(status() + ("paired" to JsonPrimitive(false))),
             JsonObject(status() + ("assigned" to JsonPrimitive(false))),
             JsonObject(status() + ("assigned" to JsonPrimitive("true"))),
@@ -147,15 +233,15 @@ class InventoryNodeLinkTest {
         )
         for (reply in bad) {
             access.reply = { reply }
-            assertThat(access.readInventoryMatch(ref, stock)).isNull()
+            assertThat(access.readInventoryLink(ref, stock)).isNull()
         }
         access.reply = { status("o") }
         val collision = stock.copy(devices = listOf(stock.devices.single().copy(id = "o")))
-        assertThat(access.readInventoryMatch(ref, collision)).isNull()
-        assertThat(access.readInventoryMatch(ref, stock)?.forStock(stock)).isSameInstanceAs(stock.offers.single())
-        assertThat(access.readInventoryMatch(ref, stock.copy(canManage = false))).isNull()
+        assertThat(access.readInventoryLink(ref, collision)).isNull()
+        assertThat((access.readInventoryLink(ref, stock) as InventoryMatch).forStock(stock)).isSameInstanceAs(stock.offers.single())
+        assertThat(access.readInventoryLink(ref, stock.copy(canManage = false))).isNull()
         access.methods -= UPDATE_INVENTORY
-        assertThat(access.readInventoryMatch(ref, stock)).isNull()
+        assertThat(access.readInventoryLink(ref, stock)).isNull()
     }
 
     @Test

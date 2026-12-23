@@ -57,3 +57,11 @@ internal fun InventorySetupReturnPreview() = ElementPreview {
     val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
     InventoryView(stock, nav, true, false, {}, {}, {}, InventoryMatch(stock, stock.offers.single()))
 }
+
+@PreviewsDayNight
+@Composable
+internal fun InventoryPendingLinkPreview() = ElementPreview {
+    val stock = remember { PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList()) }
+    val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
+    InventoryView(stock, nav, true, false, {}, {}, {}, recheck = {})
+}

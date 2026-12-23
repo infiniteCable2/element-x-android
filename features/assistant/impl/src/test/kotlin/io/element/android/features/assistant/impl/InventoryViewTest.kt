@@ -45,7 +45,7 @@ class InventoryViewTest : RobolectricTest() {
         val session = PersonalInventoryTest.Gateway(data.getValue("inventory").toString(), data.getValue("status").toString())
         session.methods += NODE_STATUS
         val stock = session.readInventory()
-        val link = requireNotNull(session.readInventoryMatch(ref, stock))
+        val link = session.readInventoryLink(ref, stock) as InventoryMatch
         assertThat(link.forStock(stock)).isSameInstanceAs(stock.offers.single())
         assertThat(session.calls.map { it.first }).containsExactly(LIST_INVENTORY, NODE_STATUS).inOrder()
         assertThat(session.calls.last().second).isEqualTo(buildJsonObject {
@@ -64,6 +64,28 @@ class InventoryViewTest : RobolectricTest() {
         runOnIdle {
             assertThat(nav.page).isEqualTo(DevicePage.Accept("sample", stock.revision))
             assertThat(edits).isEmpty()
+        }
+    }
+
+    @Test
+    fun onlyVisiblePendingHintUsesRefreshForRecheck() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        var retries = 0
+        var refreshes = 0
+        setContent {
+            ElementTheme {
+                InventoryView(offered, nav, true, false, {}, { refreshes++ }, { error("Unexpected update") }, recheck = { retries++ })
+            }
+        }
+        onNodeWithText("Das Gerät ist gekoppelt.", substring = true).assertIsDisplayed()
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle { assertThat(retries).isEqualTo(1) }
+        onNodeWithText("Hinweis schließen").performClick()
+        onNodeWithText("Das Gerät ist gekoppelt.", substring = true).assertDoesNotExist()
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle {
+            assertThat(retries).isEqualTo(1)
+            assertThat(refreshes).isEqualTo(1)
         }
     }
 

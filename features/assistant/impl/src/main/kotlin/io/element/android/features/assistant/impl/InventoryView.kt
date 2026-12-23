@@ -40,8 +40,10 @@ internal fun InventoryView(
     refresh: () -> Unit,
     update: (InventoryEdit) -> Unit,
     match: InventoryMatch? = null,
+    recheck: (() -> Unit)? = null,
 ) {
     val page = nav.page
+    val retry = recheck?.takeIf { nav.chooseAfterSetup && page == DevicePage.List }
     LaunchedEffect(stock) { nav.reconcile(stock) }
     val up = { if (!nav.back()) back() }
     BackHandler(onBack = up)
@@ -50,7 +52,7 @@ internal fun InventoryView(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = up) { Text(stringResource(R.string.screen_inventory_back)) }
                 if (page == DevicePage.List || page == DevicePage.Places) {
-                    TextButton(onClick = refresh) { Text(stringResource(R.string.screen_assistant_refresh)) }
+                    TextButton(onClick = retry ?: refresh) { Text(stringResource(R.string.screen_assistant_refresh)) }
                 }
             }
             if (uncertain) InventoryNote(R.string.screen_inventory_conflict)
@@ -78,7 +80,7 @@ internal fun InventoryView(
                                 if (linked != null) {
                                     SetupMatchRow(linked, stock, nav)
                                 } else {
-                                    InventoryNote(R.string.screen_inventory_pick)
+                                    InventoryNote(if (retry != null) R.string.screen_inventory_link_pending else R.string.screen_inventory_pick)
                                 }
                                 TextButton(onClick = nav::done) { Text(stringResource(R.string.screen_inventory_dismiss_hint)) }
                             }

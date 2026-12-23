@@ -47,12 +47,16 @@ private fun JsonObject.verifiedStatus(ref: NodeReference): NodeStatus.Verified {
     return state
 }
 
+internal sealed interface InventoryLink {
+    class Pending(val reference: NodeReference) : InventoryLink
+}
+
 // A match expires with this exact inventory read, even if a later read has the same revision.
-internal class InventoryMatch(private val source: PersonalInventory, private val item: InventoryItem) {
+internal class InventoryMatch(private val source: PersonalInventory, private val item: InventoryItem) : InventoryLink {
     fun forStock(stock: PersonalInventory): InventoryItem? = item.takeIf { stock === source }
 }
 
-internal suspend fun AssistantOperatorSession.readInventoryMatch(ref: NodeReference, stock: PersonalInventory): InventoryMatch? {
+internal suspend fun AssistantOperatorSession.readInventoryLink(ref: NodeReference, stock: PersonalInventory): InventoryLink? {
     if (NODE_STATUS !in methods || LIST_INVENTORY !in methods || operatorId != ref.operator) return null
     if (!nodeIdPattern.matches(ref.id) || ref.operator.isBlank() || ref.id == ref.operator) return null
     return try {
@@ -62,7 +66,9 @@ internal suspend fun AssistantOperatorSession.readInventoryMatch(ref: NodeRefere
                 put("inventoryRevision", stock.revision)
             }) as JsonObject
             val state = JsonObject(reply - "inventoryDeviceId").verifiedStatus(ref)
-            if (!state.paired || !state.assigned || operatorId != ref.operator || NODE_STATUS !in methods) return@withTimeoutOrNull null
+            if (!state.paired || operatorId != ref.operator || NODE_STATUS !in methods || LIST_INVENTORY !in methods) return@withTimeoutOrNull null
+            if ("inventoryDeviceId" !in reply) return@withTimeoutOrNull InventoryLink.Pending(ref)
+            if (!state.assigned) return@withTimeoutOrNull null
             val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@withTimeoutOrNull null
             val item = (stock.devices.asSequence() + stock.offers.asSequence()).singleOrNull { it.id == id } ?: return@withTimeoutOrNull null
             if (item is DeviceOffer && (!stock.canManage || UPDATE_INVENTORY !in methods)) return@withTimeoutOrNull null
