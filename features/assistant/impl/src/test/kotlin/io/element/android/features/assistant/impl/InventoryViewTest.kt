@@ -2,6 +2,7 @@
 package io.element.android.features.assistant.impl
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -37,6 +38,28 @@ class InventoryViewTest : RobolectricTest() {
             DeviceOffer("desk", "Bürolampe", "light", "govee", "s2"),
         ),
     )
+
+    @Test
+    fun distinctDeviceSymbolsStayConsistentAcrossOffersAndInventory() = runAndroidComposeUiTest<ComponentActivity> {
+        val kinds = listOf(
+            "vehicle", "dashcam", "media_receiver", "television", "speaker", "thermostat",
+            "ev_charger", "computer", "switch", "light", "other",
+        )
+        val offers = kinds.map { DeviceOffer(it, "Demo", it, "Demo") }
+        val devices = kinds.map { PersonalDevice(it, "Demo", it, "Demo", false) }
+        lateinit var offeredIcons: List<ImageVector>
+        lateinit var savedIcons: List<ImageVector>
+        setContent {
+            ElementTheme {
+                offeredIcons = offers.map { it.icon() }
+                savedIcons = devices.map { it.icon() }
+            }
+        }
+        runOnIdle {
+            assertThat(offeredIcons.map { it.root }).containsNoDuplicates()
+            assertThat(savedIcons).containsExactlyElementsIn(offeredIcons).inOrder()
+        }
+    }
 
     @Test
     fun offerIdentifiesTheRoomBeforeAcceptanceAndPreventsEditingItsPlacement() = runAndroidComposeUiTest<ComponentActivity> {

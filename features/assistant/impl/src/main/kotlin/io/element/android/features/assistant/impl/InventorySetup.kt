@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.theme.components.Button
@@ -33,19 +34,22 @@ internal fun InventoryItem.label() = when (kind) {
 
 @Composable
 internal fun InventoryItem.icon(): ImageVector = when (kind) {
-    "dashcam" -> CompoundIcons.VideoCall()
+    "dashcam" -> ImageVector.vectorResource(R.drawable.ic_inventory_dashcam)
+    "media_receiver" -> ImageVector.vectorResource(R.drawable.ic_inventory_receiver)
     else -> group().icon()
 }
 
 @Composable
 private fun DeviceGroup.icon() = when (this) {
-    DeviceGroup.Vehicle -> CompoundIcons.LocationNavigator()
-    DeviceGroup.Media, DeviceGroup.Computer -> CompoundIcons.Computer()
+    DeviceGroup.Vehicle -> ImageVector.vectorResource(R.drawable.ic_inventory_car)
+    DeviceGroup.Media -> ImageVector.vectorResource(R.drawable.ic_inventory_tv)
+    DeviceGroup.Computer -> CompoundIcons.Computer()
     DeviceGroup.Sound -> CompoundIcons.VolumeOn()
-    DeviceGroup.Heating, DeviceGroup.Light -> CompoundIcons.Home()
-    DeviceGroup.Charging -> CompoundIcons.Time()
-    DeviceGroup.Network -> CompoundIcons.Link()
-    DeviceGroup.Switch -> CompoundIcons.AdvancedSettings()
+    DeviceGroup.Heating -> ImageVector.vectorResource(R.drawable.ic_inventory_heat)
+    DeviceGroup.Light -> ImageVector.vectorResource(R.drawable.ic_inventory_light)
+    DeviceGroup.Charging -> ImageVector.vectorResource(R.drawable.ic_inventory_charge)
+    DeviceGroup.Network -> ImageVector.vectorResource(R.drawable.ic_inventory_network)
+    DeviceGroup.Switch -> ImageVector.vectorResource(R.drawable.ic_inventory_switch)
     DeviceGroup.Other -> CompoundIcons.Devices()
 }
 
