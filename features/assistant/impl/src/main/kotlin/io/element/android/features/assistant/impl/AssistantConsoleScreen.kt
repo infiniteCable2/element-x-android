@@ -89,7 +89,9 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = back) { Text(stringResource(R.string.screen_assistant_back)) }
                 if (content !is ConsoleContent.Pair && content !is ConsoleContent.Loading && content !is ConsoleContent.WaitingForOwner) {
-                    TextButton(onClick = { model.show() }) { Text(stringResource(R.string.screen_assistant_refresh)) }
+                    TextButton(onClick = { if (model.content.value === content) model.show() }) {
+                        Text(stringResource(R.string.screen_assistant_refresh))
+                    }
                 }
             }
             Text(
@@ -123,7 +125,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
             key(page, content) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (content) {
-                        ConsoleContent.InventoryUnavailable -> Text(stringResource(R.string.screen_inventory_error))
+                        is ConsoleContent.InventoryInterrupted, ConsoleContent.InventoryUnavailable -> Text(stringResource(R.string.screen_inventory_error))
                         is ConsoleContent.Stock, ConsoleContent.Loading -> CircularProgressIndicator()
                         ConsoleContent.WaitingForOwner -> Text(stringResource(R.string.screen_assistant_wait_owner))
                         ConsoleContent.UpgradeRejected -> Text(stringResource(R.string.screen_assistant_upgrade_rejected))

@@ -68,6 +68,8 @@ internal sealed interface ConsoleContent {
     ) : ConsoleContent {
         val match: InventoryMatch? get() = link as? InventoryMatch
     }
+    // Foreground readback only. No setup code, previous stock, write or pairing result is reusable.
+    class InventoryInterrupted(val owner: SetupOffer, val notice: InventoryNotice?, val pending: InventoryLink.Pending?) : ConsoleContent
     data object InventoryUnavailable : ConsoleContent
     data object Loading : ConsoleContent
     data class Report(val data: GatewayReport.Snapshot) : ConsoleContent
@@ -130,6 +132,11 @@ internal class AssistantConsoleModel(
     }
 
     fun show(page: ConsolePage = mutablePage.value) {
+        val interrupted = content.value as? ConsoleContent.InventoryInterrupted
+        if (interrupted != null && page is ConsolePage.Inventory && page == mutablePage.value && target == interrupted.owner.target) {
+            run { inventory(interrupted.owner.target, interrupted.owner.operator, interrupted.notice, interrupted.pending) }
+            return
+        }
         val pairing = content.value as? ConsoleContent.Pair
         if (page == mutablePage.value && pairing != null && bootstrap != null) {
             run {
@@ -388,29 +395,36 @@ internal class AssistantConsoleModel(
         notice: InventoryNotice? = null,
         returned: InventoryLink.Pending? = null,
     ): ConsoleContent {
+        suspend fun stillPaired() = access.currentTarget(account) == current && access.isPaired(current)
         return try {
-            check(access.currentTarget(account) == current && access.isPaired(current))
+            if (!stillPaired()) return ConsoleContent.InventoryUnavailable
             val stock = access.withSession(current) { session ->
-                val operator = requireNotNull(session.operatorId).also { check(it.isNotBlank() && (expected == null || expected == it)) }
+                val operator = session.operatorId
+                if (operator.isNullOrBlank() || (expected != null && expected != operator) || LIST_INVENTORY !in session.methods) {
+                    return@withSession ConsoleContent.InventoryUnavailable
+                }
                 val inventory = session.readInventory()
                 val ref = returned?.reference
                 val link = if (ref != null && ref.target == current && ref.operator == operator && NODE_SETUP in session.methods) {
-                    check(access.currentTarget(account) == current && access.isPaired(current))
+                    if (!stillPaired() || session.operatorId != operator) return@withSession ConsoleContent.InventoryUnavailable
                     session.readInventoryLink(ref, inventory, awaitingPairing = returned.state == InventoryLink.Pending.State.AwaitingPairing)
                 } else {
                     null
                 }
-                check(session.operatorId == operator)
+                if (session.operatorId != operator || LIST_INVENTORY !in session.methods) return@withSession ConsoleContent.InventoryUnavailable
                 ConsoleContent.Stock(
                     SetupOffer(current, operator), session.methods, inventory, notice, link,
                     canUpgrade = !inventory.canManage && session.canRequestPairingAccess,
                 )
             }
-            check(access.currentTarget(account) == current && access.isPaired(current))
-            stock
+            if (stillPaired()) stock else ConsoleContent.InventoryUnavailable
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            ConsoleContent.InventoryUnavailable
+            if (expected != null && (returned != null || notice != null)) {
+                ConsoleContent.InventoryInterrupted(SetupOffer(current, expected), notice, returned)
+            } else {
+                ConsoleContent.InventoryUnavailable
+            }
         }
     }
 

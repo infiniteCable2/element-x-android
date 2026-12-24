@@ -731,6 +731,33 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun interruptedReadbackKeepsTheOriginalDecisionWithoutAnotherWrite() = runTest {
+        for (denied in listOf(true, false)) {
+            val gateway = Gateway(first, last, first, "{}", first, last, first, last)
+            gateway.denied = denied
+            gateway.lost = !denied
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            val stock = model.content.value as ConsoleContent.Stock
+            model.updateInventory(stock, InventoryEdit.CreateSite("Test"))
+            runCurrent()
+            assertThat(model.content.value is ConsoleContent.Stock).isFalse()
+            assertThat(gateway.calls).hasSize(5)
+
+            model.show()
+            runCurrent()
+            val fresh = model.content.value as ConsoleContent.Stock
+            assertThat(fresh.notice).isEqualTo(if (denied) InventoryNotice.ChangeDenied else InventoryNotice.Unconfirmed)
+            model.show()
+            runCurrent()
+            assertThat((model.content.value as ConsoleContent.Stock).notice).isNull()
+            assertThat(gateway.calls.count { it.first == UPDATE_INVENTORY }).isEqualTo(1)
+        }
+    }
+
+    @Test
     fun differentOperatorOrTargetCannotWriteOrReuseDisplayedData() = runTest {
         for (switch in listOf(true, false)) {
             val gateway = Gateway(first, last)

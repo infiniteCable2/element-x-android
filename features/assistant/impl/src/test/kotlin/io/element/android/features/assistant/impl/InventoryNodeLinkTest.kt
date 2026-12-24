@@ -46,6 +46,7 @@ class InventoryNodeLinkTest {
 
     private inner class Access : AssistantOperatorAccess, AssistantOperatorSession {
         var current = target
+        var offline = false
         var paired = true
         var inventory = page
         var reply: suspend () -> JsonObject = { status() }
@@ -56,12 +57,19 @@ class InventoryNodeLinkTest {
         override suspend fun isPaired(target: OperatorTarget) = paired
         override suspend fun publicIdentity(target: OperatorTarget) = error("No identity change")
         override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("No bootstrap")
-        override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T = action(this)
+        override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T {
+            check(!offline) { "Session interrupted" }
+            return action(this)
+        }
+
         override suspend fun request(method: String, parameters: JsonObject): JsonObject {
             calls.add(method to parameters)
             return when (method) {
                 "node.pair.list" -> Json.parseToJsonElement("""{"pending":[],"paired":[]}""") as JsonObject
-                LIST_INVENTORY -> inventory
+                LIST_INVENTORY -> {
+                    check("offset" !in parameters) { "Second page interrupted" }
+                    inventory
+                }
                 NODE_STATUS -> reply()
                 NODE_SETUP -> buildJsonObject {
                     val data = """{"url":"wss://gateway.invalid","bootstrapToken":"fixture-only"}"""
@@ -102,6 +110,117 @@ class InventoryNodeLinkTest {
         runCurrent()
         assertThat(model.stock().match).isNull()
         assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(1)
+    }
+
+    @Test
+    fun interruptedSetupRefreshUsesOnlyTheOriginalNodeAndFreshInventory() = runTest {
+        for (duringSession in listOf(false, true)) {
+            val access = Access()
+            val model = access.model(this)
+            model.show()
+            runCurrent()
+            val initial = model.stock()
+            model.issueSetup(initial.owner, node)
+            access.offline = duringSession
+            access.inventory = JsonObject(page + ("nextOffset" to JsonPrimitive(2)))
+            model.afterSetup(initial, ref)
+            runCurrent()
+            assertThat(model.content.value).isInstanceOf(ConsoleContent.InventoryInterrupted::class.java)
+            if (!duringSession) assertThat(access.calls.last().second["offset"]).isEqualTo(JsonPrimitive(2))
+            assertThat(access.calls.none { it.first == NODE_STATUS }).isTrue()
+
+            access.offline = false
+            val version = "b".repeat(64)
+            access.inventory = JsonObject(page + ("revision" to JsonPrimitive(version)))
+            access.reply = { status("o") }
+            model.show()
+            runCurrent()
+            val fresh = model.stock()
+            assertThat(fresh.match?.forStock(fresh.inventory)).isSameInstanceAs(fresh.inventory.offers.single())
+            assertThat(access.calls.last().second).isEqualTo(buildJsonObject {
+                put("deviceId", ref.id)
+                put("inventoryRevision", version)
+            })
+            model.show()
+            runCurrent()
+            assertThat(model.stock().link).isNull()
+            assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(1)
+            assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+            assertThat(access.calls.none { it.first == UPDATE_INVENTORY }).isTrue()
+        }
+    }
+
+    @Test
+    fun interruptedRecheckNeverRevivesRevokedPairingOrAnOldMatch() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        access.reply = { status(null) }
+        model.afterSetup(initial, ref)
+        runCurrent()
+        val pending = model.stock()
+        access.offline = true
+        model.recheckInventoryLink(pending)
+        runCurrent()
+        model.show()
+        runCurrent()
+        assertThat(model.content.value is ConsoleContent.Stock).isFalse()
+        access.offline = false
+        access.reply = { JsonObject(status(null) + ("paired" to JsonPrimitive(false))) }
+        model.show()
+        runCurrent()
+        assertThat(model.stock().link).isNull()
+        assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(2)
+        assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+    }
+
+    @Test
+    fun interruptedReadIsDiscardedOnOwnerChangeRevocationOrLeavingTheScreen() = runTest {
+        for (change in 0..5) {
+            val access = Access()
+            val model = access.model(this)
+            model.show()
+            runCurrent()
+            val initial = model.stock()
+            model.issueSetup(initial.owner, node)
+            access.offline = true
+            model.afterSetup(initial, ref)
+            runCurrent()
+            assertThat(model.content.value).isInstanceOf(ConsoleContent.InventoryInterrupted::class.java)
+            access.offline = false
+            when (change) {
+                0 -> access.current = target.copy(room = RoomId("!other:test"))
+                1 -> access.operatorId = "other"
+                2 -> access.paired = false
+                3 -> access.methods -= NODE_SETUP
+                4 -> access.methods -= LIST_INVENTORY
+                5 -> {
+                    model.show(ConsolePage.Inventory(true))
+                    runCurrent()
+                    assertThat(model.back()).isTrue()
+                }
+            }
+            if (change != 5) model.show()
+            runCurrent()
+            if (change == 3 || change == 5) {
+                assertThat(model.stock().link).isNull()
+            } else {
+                assertThat(model.content.value).isEqualTo(ConsoleContent.InventoryUnavailable)
+                assertThat(access.calls.map { it.first }).containsExactly(LIST_INVENTORY, NODE_SETUP).inOrder()
+            }
+            access.current = target
+            access.operatorId = ref.operator
+            access.paired = true
+            access.methods += setOf(NODE_SETUP, LIST_INVENTORY)
+            model.show()
+            runCurrent()
+            assertThat(model.stock().link).isNull()
+            assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+            assertThat(access.calls.none { it.first == NODE_STATUS || it.first == UPDATE_INVENTORY }).isTrue()
+        }
     }
 
     @Test
