@@ -1182,21 +1182,13 @@ class InventoryViewTest : RobolectricTest() {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun categoryRefreshSurvivesLoadingOnlyForTheSameOperator() = runAndroidComposeUiTest<ComponentActivity> {
         val scope = TestScope()
-        val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
         fun page(key: String, offers: String = "") = """
             {"revision":"${key.repeat(64)}","canManage":true,"sites":[],"rooms":[],"devices":[],"offers":[$offers]}
         """.trimIndent()
         val share = """{"id":"tv","name":"Demo TV","kind":"television","provider":"test"}"""
         val gateway = PersonalInventoryTest.Gateway(page("a"), page("b", share), page("c", share))
-        val access = object : AssistantOperatorAccess {
-            override suspend fun currentTarget(account: UserId) = target
-            override suspend fun isPaired(target: OperatorTarget) = true
-            override suspend fun publicIdentity(target: OperatorTarget) = error("Unexpected identity request")
-            override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("Unexpected pairing")
-            override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T = action(gateway)
-        }
         val screen = ConsolePage.Inventory(false)
-        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, screen, scope)
+        val model = inventoryModel(gateway, scope)
         model.show()
         scope.runCurrent()
         setContent { ElementTheme { AssistantConsoleScreen(screen, model.content.collectAsState().value, model) {} } }
@@ -1215,5 +1207,90 @@ class InventoryViewTest : RobolectricTest() {
         runOnIdle {
             assertThat(gateway.calls).containsExactlyElementsIn(List(3) { LIST_INVENTORY to buildJsonObject {} })
         }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun detailRefreshReadsTheCurrentPathWithoutManagementAndNeverSwitchesToANamesake() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val gateway = PersonalInventoryTest.Gateway(
+            chargerPage("stationary"), chargerPage("mobile"), chargerPage("unavailable"), chargerPage("stationary", id = "other"),
+        )
+        gateway.methods = setOf(LIST_INVENTORY)
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        setContent { ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Wallbox").performScrollTo().performClick()
+        onNodeWithText("Stationäre Node verbunden.", substring = true).performScrollTo().assertIsDisplayed()
+        for (next in listOf("Mobile Node verbunden.", "Keine passende Node verfügbar.", "Dieser Eintrag ist nicht mehr verfügbar.")) {
+            onNodeWithText("Aktualisieren").performClick()
+            onNodeWithText("Statuszugang beim letzten Abruf").assertDoesNotExist()
+            runOnIdle { scope.runCurrent() }
+            onNodeWithText(next, substring = true).performScrollTo().assertIsDisplayed()
+            onNodeWithText("Stationäre Node verbunden.", substring = true).assertDoesNotExist()
+        }
+        onNodeWithText("Wallbox").assertDoesNotExist()
+        runOnIdle {
+            assertThat(gateway.calls).containsExactlyElementsIn(List(4) { LIST_INVENTORY to buildJsonObject {} })
+        }
+    }
+
+    @Test
+    fun detailRefreshStaysOutOfTheAssignmentEditor() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Detail("d1")) }
+        var reads = 0
+        setContent { ElementTheme { InventoryView(sampleInventory(), nav, false, null, {}, { reads++ }, { error("Unexpected update") }) } }
+        onNodeWithText("Aktualisieren").performClick()
+        onNodeWithText("Standort und Raum").performScrollTo().performClick()
+        onNodeWithText("Aktualisieren").assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Aktualisieren").assertIsDisplayed()
+        runOnIdle { assertThat(reads).isEqualTo(1) }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun detailRefreshDropsTheSelectionWhenTheOperatorChangesEvenWithTheSameId() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val gateway = PersonalInventoryTest.Gateway(chargerPage("stationary"), chargerPage("mobile"))
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        setContent { ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Wallbox").performScrollTo().performClick()
+        onNodeWithText("Stationäre Node verbunden.", substring = true).performScrollTo().assertIsDisplayed()
+        runOnIdle { gateway.operatorId = "replacement" }
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle { scope.runCurrent() }
+        onNodeWithText("Meine Geräte").assertIsDisplayed()
+        onNodeWithText("Statuszugang beim letzten Abruf").assertDoesNotExist()
+        onNodeWithText("Wallbox").performScrollTo().performClick()
+        onNodeWithText("Mobile Node verbunden.", substring = true).performScrollTo().assertIsDisplayed()
+        runOnIdle {
+            assertThat(gateway.calls).containsExactlyElementsIn(List(2) { LIST_INVENTORY to buildJsonObject {} })
+        }
+    }
+
+    private fun chargerPage(path: String, id: String = "box"): String {
+        val revision = if (id == "box") "a" else "b"
+        return """
+            {"revision":"${revision.repeat(64)}","canManage":false,"sites":[],"rooms":[],"devices":[
+                {"id":"$id","name":"Wallbox","kind":"ev_charger","provider":"goe","editable":false,"agentGrants":["read"],"statusPath":"$path"}
+            ]}
+        """.trimIndent()
+    }
+
+    private fun inventoryModel(gateway: PersonalInventoryTest.Gateway, scope: TestScope): AssistantConsoleModel {
+        val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
+        val access = object : AssistantOperatorAccess {
+            override suspend fun currentTarget(account: UserId) = target
+            override suspend fun isPaired(target: OperatorTarget) = true
+            override suspend fun publicIdentity(target: OperatorTarget) = error("Unexpected identity request")
+            override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("Unexpected pairing")
+            override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T = action(gateway)
+        }
+        val screen = ConsolePage.Inventory(false)
+        return AssistantConsoleModel(access, AssistantInbox(access), target.account, target, screen, scope)
     }
 }
