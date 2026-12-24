@@ -14,6 +14,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantWifiGrant
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.mockk.coEvery
 import io.mockk.every
@@ -38,6 +39,83 @@ import java.net.SocketTimeoutException
 
 class GoEChargerNetworkTest {
     @Test
+    fun `two trusted networks and chargers do not grant the cross product`() = runTest {
+        val home = "a".repeat(64)
+        val away = "b".repeat(64)
+        val chat = AssistantChat(
+            SessionId("@owner:example.org"),
+            RoomId("!room:example.org"),
+            toolCapabilities = setOf(AndroidToolCapabilities.NETWORK, AndroidToolCapabilities.NETWORK_DEVICE_STOP),
+            networkNodeEnabled = true,
+            goEChargerSerials = setOf("000123", "000124"),
+            approvedWifiAccessPoints = mapOf(home to "Same name", away to "Same name"),
+        )
+        fun point(key: String) = ApprovedWifiAccess.Connection(mockk<Network>(), ApprovedWifiAccess.AccessPoint(key, "Same name"))
+        val links = MutableStateFlow<ApprovedWifiAccess.Connection?>(point(home))
+        val selected = MutableStateFlow<AssistantChat?>(chat)
+        val access = mockk<ApprovedWifiAccess> {
+            every { connection } returns links
+            every { current() } answers { links.value }
+        }
+        val requests = mutableListOf<String>()
+        val network = mockk<GoEChargerNetwork> {
+            every { wifi } returns access
+            every { isCurrent(any()) } answers { firstArg<GoEChargerNetwork.Binding>().connection == links.value }
+            coEvery { read(any(), any(), any()) } coAnswers {
+                requests += firstArg<GoEChargerNetwork.Binding>().serial
+                AndroidToolResult.Success(JsonObject(emptyMap()))
+            }
+        }
+        val prefs = mockk<AppPreferencesStore> { every { getAssistantChatFlow() } returns selected }
+        val module = GoEChargerToolModule(network, prefs)
+        suspend fun read(serial: String) = module.execute(
+            AndroidToolCapabilities.NETWORK_DEVICE_READ_V2,
+            buildJsonObject {
+                put("plugin", "go-e")
+                put("deviceKey", serial)
+            },
+            RecordingAndroidToolLauncher(),
+        ) { chat.toolCapabilities }
+
+        val cross = read("000124")
+        assertThat(requests).isEmpty()
+        assertThat((cross as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_WIFI_NOT_APPROVED)
+        val here = AssistantWifiGrant.charger("000123", home)
+        val there = AssistantWifiGrant.charger("000124", away)
+        selected.value = chat.copy(deviceWifiGrants = setOf(here, there))
+        assertThat((read("000124") as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_WIFI_NOT_APPROVED)
+        for (command in listOf(AndroidToolCapabilities.NETWORK_DEVICE_HISTORY, AndroidToolCapabilities.NETWORK_DEVICE_STOP)) {
+            val result = module.execute(
+                command,
+                buildJsonObject {
+                    put("plugin", "go-e")
+                    put("deviceKey", "000124")
+                    if (command == AndroidToolCapabilities.NETWORK_DEVICE_HISTORY) put("limit", 3)
+                },
+                RecordingAndroidToolLauncher(),
+            ) { chat.toolCapabilities }
+            assertThat((result as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_WIFI_NOT_APPROVED)
+        }
+        selected.value = chat.copy(goEChargerSerials = setOf("000124"), deviceWifiGrants = setOf(there))
+        val legacy = module.execute(
+            AndroidToolCapabilities.NETWORK_DEVICE_READ,
+            JsonObject(emptyMap()),
+            RecordingAndroidToolLauncher(),
+        ) { chat.toolCapabilities }
+        assertThat((legacy as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_WIFI_NOT_APPROVED)
+        selected.value = chat.copy(deviceWifiGrants = setOf(here, there))
+        val first = read("000123") as AndroidToolResult.Success
+        assertThat(first.canDisclose!!.invoke()).isTrue()
+        selected.value = chat.copy(deviceWifiGrants = setOf(there))
+        assertThat(first.canDisclose!!.invoke()).isFalse()
+        selected.value = chat.copy(deviceWifiGrants = setOf(here, there))
+        links.value = point(away)
+        assertThat((read("000123") as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_WIFI_NOT_APPROVED)
+        assertThat(read("000124") is AndroidToolResult.Success).isTrue()
+        assertThat(requests).containsExactly("000123", "000124").inOrder()
+    }
+
+    @Test
     fun `history uses the status grant and checks the same assigned device and WLAN`() = runTest {
         val chat = AssistantChat(
             SessionId("@sample:example.org"),
@@ -48,6 +126,7 @@ class GoEChargerNetworkTest {
             goEChargerSerials = setOf("000123"),
             networkNodeEnabled = true,
             approvedWifiAccessPoints = mapOf("sample-approved-wifi" to "Sample WLAN"),
+            deviceWifiGrants = setOf(AssistantWifiGrant.charger("000123", "sample-approved-wifi")),
         )
         val selected = MutableStateFlow<AssistantChat?>(chat)
         val connected = ApprovedWifiAccess.Connection(mockk<Network>(), ApprovedWifiAccess.AccessPoint("sample-other-wifi", "Other WLAN"))
@@ -114,6 +193,7 @@ class GoEChargerNetworkTest {
             goEChargerSerials = setOf("000123"),
             networkNodeEnabled = true,
             approvedWifiAccessPoints = mapOf(key to "Sample WLAN"),
+            deviceWifiGrants = setOf(AssistantWifiGrant.charger("000123", key)),
         )
         val approved = ApprovedWifiAccess.Connection(mockk<Network>(), ApprovedWifiAccess.AccessPoint(key, "Sample WLAN"))
         val unknown = approved.copy(accessPoint = ApprovedWifiAccess.AccessPoint("2".repeat(64), "Sample WLAN"))
@@ -166,7 +246,10 @@ class GoEChargerNetworkTest {
         selections.value = chat.copy(approvedWifiAccessPoints = emptyMap())
         assertThat(revoked.await().reason).isEqualTo(Reason.NOT_AUTHORIZED)
 
-        selections.value = chat.copy(goEChargerSerials = setOf("000123", "000124"))
+        selections.value = chat.copy(
+            goEChargerSerials = setOf("000123", "000124"),
+            deviceWifiGrants = chat.deviceWifiGrants + AssistantWifiGrant.charger("000124", key),
+        )
         assertThat(invoke().reason).isEqualTo(Reason.GO_E_TARGET_REQUIRED)
         assertThat(requestedSerials).containsExactly("000123", "000123")
         suspend fun invokeV2(key: String) = module.execute(
@@ -177,15 +260,27 @@ class GoEChargerNetworkTest {
         assertThat((invokeV2("000125") as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_DEVICE_NOT_APPROVED)
         assertThat((invokeV2("192.0.2.10") as AndroidToolResult.Failure).reason).isEqualTo(Reason.INVALID_PARAMS)
         started = CompletableDeferred()
+        val removedPair = async { invokeV2("000124") }
+        started.await()
+        selections.value = chat.copy(goEChargerSerials = setOf("000123", "000124"))
+        assertThat((removedPair.await() as AndroidToolResult.Failure).reason).isEqualTo(Reason.NOT_AUTHORIZED)
+        selections.value = chat.copy(
+            goEChargerSerials = setOf("000123", "000124"),
+            deviceWifiGrants = chat.deviceWifiGrants + AssistantWifiGrant.charger("000124", key),
+        )
+        started = CompletableDeferred()
         val removedDevice = async { invokeV2("000124") }
         started.await()
         selections.value = chat
         assertThat((removedDevice.await() as AndroidToolResult.Failure).reason).isEqualTo(Reason.NOT_AUTHORIZED)
-        selections.value = chat.copy(goEChargerSerials = setOf("000123", "000124"))
+        selections.value = chat.copy(
+            goEChargerSerials = setOf("000123", "000124"),
+            deviceWifiGrants = chat.deviceWifiGrants + AssistantWifiGrant.charger("000124", key),
+        )
         respond = true
         assertThat((invokeV2("000124") as AndroidToolResult.Success).payload["deviceKey"]).isEqualTo(JsonPrimitive("000124"))
         assertThat((invokeV2("000123") as AndroidToolResult.Success).payload["deviceKey"]).isEqualTo(JsonPrimitive("000123"))
-        assertThat(requestedSerials).containsExactly("000123", "000123", "000124", "000124", "000123").inOrder()
+        assertThat(requestedSerials).containsExactly("000123", "000123", "000124", "000124", "000124", "000123").inOrder()
     }
 
     @Test

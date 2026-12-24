@@ -110,9 +110,9 @@ class GoEChargerToolModule @Inject constructor(
         val connection = network.wifi.current()
         val accessPoint = connection?.accessPoint
             ?: return network.availabilityFailure() ?: goEFailure(AndroidToolResult.Reason.GO_E_WIFI_UNAVAILABLE)
-        if (accessPoint.key !in chat.approvedWifiAccessPoints) return goEFailure(AndroidToolResult.Reason.GO_E_WIFI_NOT_APPROVED)
+        if (!chat.permitsCharger(serial, accessPoint.key)) return goEFailure(AndroidToolResult.Reason.GO_E_WIFI_NOT_APPROVED)
         val link = GoEChargerNetwork.Binding(serial, connection)
-        fun isConfigured(selection: AssistantChat?) = hasDeviceGrant(selection) && accessPoint.key in selection?.approvedWifiAccessPoints.orEmpty()
+        fun isConfigured(selection: AssistantChat?) = hasDeviceGrant(selection) && selection?.permitsCharger(serial, accessPoint.key) == true
         suspend fun revocation(): AndroidToolResult.Failure? {
             if (!granted(grants()) || !isConfigured(selections.first())) {
                 return goEFailure(AndroidToolResult.Reason.NOT_AUTHORIZED)

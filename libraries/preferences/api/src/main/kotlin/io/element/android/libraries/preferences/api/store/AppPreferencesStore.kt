@@ -54,6 +54,7 @@ interface AppPreferencesStore {
     suspend fun setAssistantToolApp(chat: AssistantChat, category: String, app: AssistantToolApp, enabled: Boolean)
     suspend fun setAssistantToolAppAction(chat: AssistantChat, category: String, alias: String, command: String, enabled: Boolean)
     suspend fun setAssistantToolCalendar(chat: AssistantChat, calendarId: Long, enabled: Boolean)
+    suspend fun setAssistantWifiGrant(chat: AssistantChat, grant: AssistantWifiGrant, enabled: Boolean)
     suspend fun setAssistantGoECharger(chat: AssistantChat, serial: String, enabled: Boolean)
     suspend fun setAssistantNetworkAccessEnabled(chat: AssistantChat, enabled: Boolean)
 

@@ -42,6 +42,7 @@ import io.element.android.libraries.designsystem.theme.components.Switch
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantWifiGrant
 import io.element.android.libraries.preferences.api.store.AssistantWifiBand
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.x.R
@@ -112,6 +113,7 @@ internal fun AssistantNetworkSettings(
         !locationEnabled -> R.string.screen_network_settings_location_off
         currentPoint == null -> R.string.screen_network_settings_waiting_for_wifi
         currentPoint.key !in approved -> R.string.screen_network_settings_wifi_not_approved
+        chargerCount > 0 && !chat.hasChargerAt(currentPoint.key) -> R.string.screen_network_settings_go_e_unlinked
         else -> R.string.screen_network_settings_ready
     }
     val title = when {
@@ -123,9 +125,18 @@ internal fun AssistantNetworkSettings(
     PreferencePage(stringResource(title), onBackClick = goBack) {
         if (showCharger) {
             key(chat.sessionId, chat.roomId) {
-                GoEChargerSettings(chat.goEChargerSerials) { serial, enabled ->
-                    scope.launch { prefs.setAssistantGoECharger(chat, serial, enabled) }
-                }
+                GoEChargerSettings(
+                    saved = chat.goEChargerSerials,
+                    approved = approved,
+                    currentKey = approvedCurrentKey,
+                    grants = chat.deviceWifiGrants,
+                    onSave = { serial, enabled -> scope.launch { prefs.setAssistantGoECharger(chat, serial, enabled) } },
+                    onGrant = { grant, enabled ->
+                        if (!enabled || grant.accessPointKey == wifi.current()?.accessPoint?.key) {
+                            scope.launch { prefs.setAssistantWifiGrant(chat, grant, enabled) }
+                        }
+                    },
+                )
                 PreferenceSwitch(
                     title = stringResource(R.string.screen_network_settings_go_e_stop),
                     subtitle = stringResource(R.string.screen_network_settings_go_e_stop_description),
@@ -334,7 +345,14 @@ private fun NetworkSettingsMenu(
 }
 
 @Composable
-private fun GoEChargerSettings(saved: Set<String>, onSave: (String, Boolean) -> Unit) {
+internal fun GoEChargerSettings(
+    saved: Set<String>,
+    approved: Map<String, String>,
+    currentKey: String?,
+    grants: Set<AssistantWifiGrant>,
+    onSave: (String, Boolean) -> Unit,
+    onGrant: (AssistantWifiGrant, Boolean) -> Unit,
+) {
     var serial by remember { mutableStateOf("") }
     val duplicate = serial in saved
     ListItem(content = { Text(stringResource(R.string.screen_network_settings_go_e_description)) })
@@ -355,6 +373,10 @@ private fun GoEChargerSettings(saved: Set<String>, onSave: (String, Boolean) -> 
             serial = ""
         },
     )
+    if (saved.isNotEmpty() && currentKey == null) {
+        val accessPoints = stringResource(R.string.screen_network_settings_known_wifi)
+        ListItem(content = { Text(stringResource(R.string.screen_network_settings_go_e_connect, accessPoints)) })
+    }
     for (device in saved.sorted()) {
         ListItem(
             content = { Text(device) },
@@ -362,6 +384,28 @@ private fun GoEChargerSettings(saved: Set<String>, onSave: (String, Boolean) -> 
                 TextButton(text = stringResource(CommonStrings.action_remove), onClick = { onSave(device, false) })
             }),
         )
+        for ((key, label) in approved.toSortedMap()) {
+            val grant = AssistantWifiGrant.charger(device, key)
+            val reference = key.take(6).uppercase()
+            if (key == currentKey) {
+                PreferenceSwitch(
+                    title = stringResource(R.string.screen_network_settings_go_e_allow_here, device),
+                    subtitle = stringResource(R.string.screen_network_settings_go_e_point, label, reference),
+                    isChecked = grant in grants,
+                    onCheckedChange = { onGrant(grant, it) },
+                )
+            } else if (grant in grants) {
+                ListItem(
+                    content = { Text(stringResource(R.string.screen_network_settings_go_e_point, label, reference)) },
+                    trailingContent = ListItemContent.Custom({
+                        TextButton(
+                            text = stringResource(R.string.screen_network_settings_go_e_revoke),
+                            onClick = { onGrant(grant, false) },
+                        )
+                    }),
+                )
+            }
+        }
     }
 }
 
@@ -376,7 +420,16 @@ private fun NetworkSettingsPreview() = ElementPreview {
 @PreviewsDayNight
 @Composable
 private fun GoEChargerSettingsPreview() = ElementPreview {
-    Column { GoEChargerSettings(setOf("000123", "000124"), onSave = { _, _ -> }) }
+    Column {
+        GoEChargerSettings(
+            saved = setOf("000123", "000124"),
+            approved = mapOf("aabbcc" to "Studio", "ddeeff" to "Studio"),
+            currentKey = "aabbcc",
+            grants = setOf(AssistantWifiGrant.charger("000123", "ddeeff")),
+            onSave = { _, _ -> },
+            onGrant = { _, _ -> },
+        )
+    }
 }
 
 @PreviewsDayNight

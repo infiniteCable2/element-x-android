@@ -103,7 +103,12 @@
     <string name="screen_network_settings_wifi_band_5">5 GHz</string>
     <string name="screen_network_settings_wifi_band_6">6 GHz</string>
     <string name="screen_network_settings_wifi_band_60">60 GHz</string>
-    <string name="screen_network_settings_go_e_description">Add the serial number of each charger you want to use. Enable local HTTP API v2 in the go-e app.</string>
+    <string name="screen_network_settings_go_e_description">Add each charger by serial number and allow the current Wi-Fi access point. Enable local HTTP API v2 in the go-e app.</string>
+    <string name="screen_network_settings_go_e_unlinked">No charger is approved for this access point yet.</string>
+    <string name="screen_network_settings_go_e_connect">Connect to the desired Wi-Fi network and approve the access point under “%1$s”. Then select the charger here.</string>
+    <string name="screen_network_settings_go_e_allow_here">Allow charger %1$s here</string>
+    <string name="screen_network_settings_go_e_point">%1$s · Access point %2$s</string>
+    <string name="screen_network_settings_go_e_revoke">Revoke access</string>
     <string name="screen_network_settings_serial">go-e charger serial number</string>
     <string name="screen_network_settings_devices_configured">Approved chargers (%1$d)</string>
     <string name="screen_network_settings_duplicate_device">This charger is already approved.</string>

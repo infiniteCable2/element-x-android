@@ -13,6 +13,7 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantWifiGrant
 import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantToolApp
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
@@ -239,9 +240,20 @@ class InMemoryAppPreferencesStore(
         isDeveloperModeEnabled.value = enabled
     }
 
+    override suspend fun setAssistantWifiGrant(chat: AssistantChat, grant: AssistantWifiGrant, enabled: Boolean) {
+        assistantChat.update { current ->
+            if (current?.hasSameTargetAs(chat) != true || grant.provider != "go-e" ||
+                grant.deviceKey !in current.goEChargerSerials || grant.accessPointKey !in current.approvedWifiAccessPoints
+            ) current else current.copy(
+                deviceWifiGrants = if (enabled) current.deviceWifiGrants + grant else current.deviceWifiGrants - grant,
+            )
+        }
+    }
+
     override suspend fun setAssistantGoECharger(chat: AssistantChat, serial: String, enabled: Boolean) {
         assistantChat.update { current ->
             if (current?.hasSameTargetAs(chat) != true) current else current.copy(
+                deviceWifiGrants = current.deviceWifiGrants.filterNot { !enabled && it.provider == "go-e" && it.deviceKey == serial }.toSet(),
                 goEChargerSerials = if (enabled) current.goEChargerSerials + serial else current.goEChargerSerials - serial,
             )
         }
@@ -263,6 +275,7 @@ class InMemoryAppPreferencesStore(
         if (label == null && assistantChat.value?.hasSameTargetAs(chat) == true) assistantWifiBands.update { it - key }
         assistantChat.update { current ->
             if (current?.hasSameTargetAs(chat) != true) current else current.copy(
+                deviceWifiGrants = current.deviceWifiGrants.filterNot { label == null && it.accessPointKey == key }.toSet(),
                 approvedWifiAccessPoints = if (label == null) current.approvedWifiAccessPoints - key else current.approvedWifiAccessPoints + (key to label),
             )
         }

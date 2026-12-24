@@ -42,6 +42,7 @@ import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.sync.SyncState
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantWifiGrant
 import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.mockk.coEvery
 import io.mockk.every
@@ -1151,6 +1152,7 @@ class AssistantNodeCoordinatorTest {
                     },
                     networkNodeEnabled = nodeEnabled,
                     goEChargerSerials = if (chargerConfigured) setOf("000123") else emptySet(),
+                    deviceWifiGrants = if (chargerConfigured) setOf(AssistantWifiGrant.charger("000123", "sample-ap")) else emptySet(),
                     approvedWifiAccessPoints = if (chargerConfigured) mapOf("sample-ap" to "Sample WLAN") else emptyMap(),
                 ) to binding
                 }

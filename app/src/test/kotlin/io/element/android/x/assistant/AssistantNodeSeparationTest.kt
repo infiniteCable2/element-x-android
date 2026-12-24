@@ -11,6 +11,7 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantWifiGrant
 import org.junit.Test
 
 class AssistantNodeSeparationTest {
@@ -51,9 +52,16 @@ class AssistantNodeSeparationTest {
             voiceEnabled = false,
             toolCapabilities = setOf(network, AndroidToolCapabilities.LOCATION, background, sensor, disabledChargerRead),
             goEChargerSerials = setOf("012345"),
+            approvedWifiAccessPoints = mapOf("ap1" to "Mesh", "ap2" to "Mesh"),
+            deviceWifiGrants = setOf(AssistantWifiGrant.charger("012345", "ap1")),
             networkNodeEnabled = true,
             toolboxEnabled = false,
         )
+        assertThat(chat.hasChargerAt("ap1")).isTrue()
+        assertThat(chat.hasChargerAt("ap2")).isFalse()
+        assertThat(chat.copy(deviceWifiGrants = emptySet()).effectiveToolGrants()).doesNotContain(network)
+        assertThat(chat.copy(approvedWifiAccessPoints = emptyMap()).effectiveToolGrants()).doesNotContain(network)
+        assertThat(chat.copy(goEChargerSerials = setOf("123456")).effectiveToolGrants()).doesNotContain(network)
         assertThat(chat.effectiveToolGrants())
             .containsExactly(network, disabledChargerRead, AndroidToolCapabilities.DEVICE, "device.status")
         assertThat(chat.copy(toolboxEnabled = true).effectiveToolGrants()).containsAtLeast(background, sensor)

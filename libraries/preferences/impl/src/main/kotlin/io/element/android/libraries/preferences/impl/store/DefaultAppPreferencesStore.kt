@@ -8,6 +8,7 @@
 
 package io.element.android.libraries.preferences.impl.store
 
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -25,6 +26,7 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantWifiGrant
 import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
 import io.element.android.libraries.preferences.api.store.AssistantToolApp
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
@@ -78,6 +80,7 @@ private val assistantGoEChargerKey = stringPreferencesKey("assistantGoECharger")
 private val assistantGoEChargersKey = stringSetPreferencesKey("assistantGoEChargers")
 private val assistantNetworkAccessEnabledKey = booleanPreferencesKey("assistantNetworkAccessEnabled")
 private val assistantNetworkNodeEnabledKey = booleanPreferencesKey("assistantNetworkNodeEnabled")
+private val assistantWifiGrantsKey = stringSetPreferencesKey("assistantWifiGrants")
 private val assistantWifiAccessPointsKey = stringSetPreferencesKey("assistantWifiAccessPoints")
 private val assistantWifiAccessPointBandsKey = stringSetPreferencesKey("assistantWifiAccessPointBands")
 private val timelineMediaPreviewValueKey = stringPreferencesKey("timelineMediaPreviewValue")
@@ -183,10 +186,8 @@ class DefaultAppPreferencesStore(
                 networkAccessEnabled = prefs[assistantNetworkAccessEnabledKey],
                 networkNodeEnabled = prefs[assistantNetworkNodeEnabledKey] == true,
                 toolboxEnabled = prefs[assistantToolboxEnabledKey] ?: true,
-                approvedWifiAccessPoints = prefs[assistantWifiAccessPointsKey].orEmpty().mapNotNull { entry ->
-                    val separator = entry.indexOf('=')
-                    if (separator <= 0) null else entry.substring(0, separator) to entry.substring(separator + 1)
-                }.toMap(),
+                approvedWifiAccessPoints = prefs.approvedAccessPoints(),
+                deviceWifiGrants = prefs.wifiGrants(),
             )
         }.getOrNull()
     }.distinctUntilChanged()
@@ -282,6 +283,7 @@ class DefaultAppPreferencesStore(
                     prefs.remove(assistantGoEChargersKey)
                     prefs.remove(assistantNetworkAccessEnabledKey)
                     prefs.remove(assistantNetworkNodeEnabledKey)
+                    prefs.remove(assistantWifiGrantsKey)
                     prefs.remove(assistantWifiAccessPointsKey)
                     prefs.remove(assistantWifiAccessPointBandsKey)
                 }
@@ -304,6 +306,7 @@ class DefaultAppPreferencesStore(
                 prefs.remove(assistantGoEChargersKey)
                 prefs.remove(assistantNetworkAccessEnabledKey)
                 prefs.remove(assistantNetworkNodeEnabledKey)
+                prefs.remove(assistantWifiGrantsKey)
                 prefs.remove(assistantWifiAccessPointsKey)
                 prefs.remove(assistantWifiAccessPointBandsKey)
             }
@@ -411,10 +414,51 @@ class DefaultAppPreferencesStore(
 
     private fun isGoEChargerSerial(serial: String) = serial.length == 6 && serial.all { it in '0'..'9' }
 
+    private fun Preferences.approvedAccessPoints() = this[assistantWifiAccessPointsKey].orEmpty().mapNotNull { entry ->
+        val separator = entry.indexOf('=')
+        if (separator <= 0) null else entry.substring(0, separator) to entry.substring(separator + 1)
+    }.toMap()
+
+    private fun Preferences.wifiGrants(): Set<AssistantWifiGrant> {
+        val serials = goEChargerSerials()
+        val keys = approvedAccessPoints().keys
+        val saved = this[assistantWifiGrantsKey]
+        // Only a one-to-one legacy configuration has an unambiguous binding.
+        if (saved == null) {
+            val serial = serials.singleOrNull() ?: return emptySet()
+            val key = keys.singleOrNull() ?: return emptySet()
+            return setOf(AssistantWifiGrant.charger(serial, key))
+        }
+        return saved.mapNotNullTo(mutableSetOf()) { value ->
+            val parts = value.split('|')
+            if (parts.size == 3 && parts[0] == "go-e" && parts[1] in serials && parts[2] in keys) {
+                AssistantWifiGrant.charger(parts[1], parts[2])
+            } else null
+        }
+    }
+
+    // Persist even an empty set before changing either list. Removing an entry
+    // must never turn an ambiguous legacy configuration into a new permission.
+    private fun MutablePreferences.saveGrants(grants: Collection<AssistantWifiGrant>) {
+        this[assistantWifiGrantsKey] = grants.mapTo(mutableSetOf()) { "${it.provider}|${it.deviceKey}|${it.accessPointKey}" }
+    }
+
+    override suspend fun setAssistantWifiGrant(chat: AssistantChat, grant: AssistantWifiGrant, enabled: Boolean) {
+        store.edit { prefs ->
+            if (!prefs.matchesAssistantChat(chat)) return@edit
+            if (grant.provider != "go-e" || grant.deviceKey !in prefs.goEChargerSerials() ||
+                grant.accessPointKey !in prefs.approvedAccessPoints()
+            ) return@edit
+            val grants = prefs.wifiGrants()
+            prefs.saveGrants(if (enabled) grants + grant else grants - grant)
+        }
+    }
+
     override suspend fun setAssistantGoECharger(chat: AssistantChat, serial: String, enabled: Boolean) {
         require(isGoEChargerSerial(serial))
         store.edit { prefs ->
             if (!prefs.matchesAssistantChat(chat)) return@edit
+            prefs.saveGrants(prefs.wifiGrants().filterNot { !enabled && it.provider == "go-e" && it.deviceKey == serial })
             val serials = prefs.goEChargerSerials()
             prefs[assistantGoEChargersKey] = if (enabled) serials + serial else serials - serial
             prefs.remove(assistantGoEChargerKey)
@@ -437,6 +481,7 @@ class DefaultAppPreferencesStore(
         require(key.length == 64 && key.all { it in '0'..'9' || it in 'a'..'f' })
         store.edit { prefs ->
             if (!prefs.matchesAssistantChat(chat)) return@edit
+            prefs.saveGrants(prefs.wifiGrants().filterNot { label == null && it.accessPointKey == key })
             val entries = prefs[assistantWifiAccessPointsKey].orEmpty().filterNot { it.startsWith("$key=") }.toSet()
             prefs[assistantWifiAccessPointsKey] = if (label == null) entries else entries + "$key=$label"
             if (label == null) {

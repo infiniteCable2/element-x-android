@@ -27,8 +27,16 @@ data class AssistantChat(
     val confirmedAssistantDeviceId: String? = null,
     // Older selections predate the master switch and retain their existing network grant.
     val networkAccessEnabled: Boolean? = null,
+    val deviceWifiGrants: Set<AssistantWifiGrant> = emptySet(),
 ) {
     val networkAccessAllowed: Boolean get() = networkAccessEnabled ?: ("network" in toolCapabilities)
+
+    fun permitsCharger(serial: String, key: String): Boolean =
+        serial in goEChargerSerials && key in approvedWifiAccessPoints && AssistantWifiGrant.charger(serial, key) in deviceWifiGrants
+
+    fun hasChargerAt(key: String?): Boolean = key != null && goEChargerSerials.any { permitsCharger(it, key) }
+
+    fun hasChargerBinding(): Boolean = approvedWifiAccessPoints.keys.any(::hasChargerAt)
 
     fun hasSameTargetAs(other: AssistantChat): Boolean = sessionId == other.sessionId && roomId == other.roomId
 
@@ -38,3 +46,10 @@ data class AssistantChat(
 }
 
 data class AssistantToolApp(val alias: String, val packageName: String, val commands: Set<String> = emptySet(), val enabled: Boolean = true)
+
+/** Device-local permission for one provider target on one approved access point. */
+data class AssistantWifiGrant(val provider: String, val deviceKey: String, val accessPointKey: String) {
+    companion object {
+        fun charger(serial: String, key: String) = AssistantWifiGrant("go-e", serial, key)
+    }
+}

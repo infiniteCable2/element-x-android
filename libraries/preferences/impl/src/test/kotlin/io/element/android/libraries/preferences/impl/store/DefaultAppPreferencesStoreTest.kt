@@ -9,12 +9,14 @@ package io.element.android.libraries.preferences.impl.store
 
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.core.meta.BuildType
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AssistantChat
+import io.element.android.libraries.preferences.api.store.AssistantWifiGrant
 import io.element.android.libraries.preferences.api.store.AssistantToolApp
 import io.element.android.libraries.preferences.api.store.AssistantVoiceOptions
 import io.element.android.libraries.preferences.api.store.AssistantOverlayOptions
@@ -44,6 +46,79 @@ class DefaultAppPreferencesStoreTest : RobolectricTest() {
         flavorDescription = "test",
         flavorShortDescription = "test",
     )
+
+    @Test
+    fun `access point permissions belong to the selected device and survive a new reader`() = runTest {
+        val data = FakePreferenceDataStoreFactory().create("network")
+        val factory = object : PreferenceDataStoreFactory { override fun create(name: String) = data }
+        val store = DefaultAppPreferencesStore(buildMeta, factory)
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val other = chat.copy(roomId = RoomId("!other:example.org"))
+        val home = AssistantWifiGrant.charger("000123", "a".repeat(64))
+        val away = AssistantWifiGrant.charger("000124", "b".repeat(64))
+        suspend fun grants() = DefaultAppPreferencesStore(buildMeta, factory).getAssistantChatFlow().first()!!.deviceWifiGrants
+        store.setAssistantChatEnabled(chat, true)
+        for (pair in listOf(home, away)) {
+            store.setAssistantWifiGrant(chat, pair, true)
+            store.setAssistantGoECharger(chat, pair.deviceKey, true)
+            store.setAssistantWifiAccessPoint(chat, pair.accessPointKey, "Mesh")
+        }
+        store.setAssistantWifiGrant(other, home, true)
+        store.setAssistantWifiGrant(chat, away.copy(provider = "other"), true)
+        assertThat(grants()).isEmpty()
+        store.setAssistantWifiGrant(chat, home, true)
+        store.setAssistantWifiGrant(chat, away, true)
+        assertThat(grants()).containsExactly(home, away)
+        val mesh = home.copy(accessPointKey = away.accessPointKey)
+        store.setAssistantWifiGrant(chat, mesh, true)
+        assertThat(grants()).containsExactly(home, away, mesh)
+        store.setAssistantWifiGrant(chat, home, false)
+        assertThat(grants()).containsExactly(away, mesh)
+        store.setAssistantGoECharger(chat, home.deviceKey, false)
+        store.setAssistantGoECharger(chat, home.deviceKey, true)
+        assertThat(grants()).containsExactly(away)
+        store.setAssistantWifiAccessPoint(chat, away.accessPointKey, null)
+        store.setAssistantWifiAccessPoint(chat, away.accessPointKey, "Mesh")
+        assertThat(grants()).isEmpty()
+        store.setAssistantWifiGrant(chat, home, true)
+        store.setAssistantChatEnabled(other, true)
+        assertThat(grants()).isEmpty()
+        store.setAssistantChatEnabled(chat, true)
+        store.setAssistantGoECharger(chat, home.deviceKey, true)
+        store.setAssistantWifiAccessPoint(chat, home.accessPointKey, "Mesh")
+        assertThat(grants()).isEmpty()
+    }
+
+    @Test
+    fun `only an unambiguous legacy pair migrates and an empty decision stays empty`() = runTest {
+        val data = FakePreferenceDataStoreFactory().create("legacy")
+        val store = DefaultAppPreferencesStore(buildMeta, object : PreferenceDataStoreFactory { override fun create(name: String) = data })
+        val chat = AssistantChat(SessionId("@sample:example.org"), RoomId("!first:example.org"))
+        val home = AssistantWifiGrant.charger("000123", "a".repeat(64))
+        val second = "b".repeat(64)
+        val points = stringSetPreferencesKey("assistantWifiAccessPoints")
+        suspend fun read() = store.getAssistantChatFlow().first()!!
+        store.setAssistantChatEnabled(chat, true)
+        data.edit {
+            it[stringPreferencesKey("assistantGoECharger")] = home.deviceKey
+            it[points] = setOf("${home.accessPointKey}=Mesh")
+        }
+        assertThat(read().deviceWifiGrants).containsExactly(home)
+        store.setAssistantWifiAccessPoint(chat, second, "Mesh")
+        assertThat(read().deviceWifiGrants).containsExactly(home)
+        store.setAssistantWifiGrant(chat, home, false)
+        store.setAssistantWifiAccessPoint(chat, second, null)
+        assertThat(read().deviceWifiGrants).isEmpty()
+        data.edit {
+            it.remove(stringSetPreferencesKey("assistantWifiGrants"))
+            it[points] = setOf("${home.accessPointKey}=Mesh", "$second=Mesh")
+        }
+        assertThat(read().deviceWifiGrants).isEmpty()
+        store.setAssistantWifiAccessPoint(chat, second, null)
+        assertThat(read().deviceWifiGrants).isEmpty()
+        assertThat(read().goEChargerSerials).containsExactly(home.deviceKey)
+        assertThat(read().approvedWifiAccessPoints).containsExactly(home.accessPointKey, "Mesh")
+    }
 
     @Test
     fun `assistant preferences default to off and opaque and persist across consumers`() = runTest {

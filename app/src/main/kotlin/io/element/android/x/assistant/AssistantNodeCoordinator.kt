@@ -516,7 +516,7 @@ class AssistantNodeCoordinator(
                 val useWifi = !pairingOnly && AndroidToolCapabilities.NETWORK in grants && approved.isNotEmpty()
                 useWifiObservation(useWifi)
                 if (useWifi) {
-                    if (wifi.current()?.accessPoint?.key in approved) grants else grants - AndroidToolCapabilities.NETWORK
+                    if (chat?.hasChargerAt(wifi.current()?.accessPoint?.key) == true) grants else grants - AndroidToolCapabilities.NETWORK
                 } else {
                     grants - AndroidToolCapabilities.NETWORK
                 }
@@ -747,7 +747,7 @@ class AssistantNodeCoordinator(
 }
 
 internal fun AssistantChat?.effectiveToolGrants(): Set<String> = this?.let { chat ->
-    val networkGrants = if (chat.networkNodeEnabled && chat.networkAccessAllowed && chat.goEChargerSerials.isNotEmpty() &&
+    val networkGrants = if (chat.networkNodeEnabled && chat.networkAccessAllowed && chat.hasChargerBinding() &&
         AndroidToolCapabilities.NETWORK in chat.toolCapabilities
     ) {
         chat.toolCapabilities.intersect(networkNodeCapabilities)
