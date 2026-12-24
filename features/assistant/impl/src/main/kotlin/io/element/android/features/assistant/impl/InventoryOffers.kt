@@ -42,9 +42,15 @@ internal fun LazyListScope.offeredDevices(stock: PersonalInventory, nav: Invento
 }
 
 @Composable
-internal fun ConfirmOffer(page: DevicePage.Accept, stock: PersonalInventory, nav: InventoryNavigation, update: (InventoryEdit) -> Unit) {
+internal fun ConfirmOffer(
+    page: DevicePage.Accept,
+    stock: PersonalInventory,
+    nav: InventoryNavigation,
+    linked: InventoryItem?,
+    update: (InventoryEdit) -> Unit,
+) {
     val offer = stock.offers.singleOrNull { it.id == page.id }
-    if (!stock.canManage || stock.revision != page.revision || offer == null) {
+    if (!stock.canManage || stock.revision != page.revision || offer == null || (nav.chooseAfterSetup && linked !== offer)) {
         InventoryNote(R.string.screen_inventory_offer_gone)
         return
     }
@@ -57,8 +63,7 @@ internal fun ConfirmOffer(page: DevicePage.Accept, stock: PersonalInventory, nav
         Button(
             stringResource(R.string.screen_inventory_accept),
             {
-                nav.done()
-                if (nav.filter != null && nav.filter?.id != offer.siteId) nav.select(null)
+                nav.afterEdit(offer)
                 update(InventoryEdit.Accept(offer.id))
             },
             Modifier.fillMaxWidth(),

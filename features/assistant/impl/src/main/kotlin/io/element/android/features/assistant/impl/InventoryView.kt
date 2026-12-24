@@ -51,7 +51,7 @@ internal fun InventoryView(
     val page = nav.page
     val linked = if (nav.chooseAfterSetup) match?.forStock(stock) else null
     val retry = recheck?.takeIf { nav.chooseAfterSetup && page == DevicePage.List }
-    LaunchedEffect(stock, notice) { nav.reconcile(stock) }
+    LaunchedEffect(stock, notice) { nav.reconcile(stock, notice) }
     val up = { if (!nav.back()) back() }
     BackHandler(onBack = up)
     Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {
@@ -172,7 +172,7 @@ internal fun InventoryView(
                         DevicePage.Add -> item { AddDevice(stock, nav, canPair, requestAccess) }
                         DevicePage.Offers -> offeredDevices(stock, nav)
                         DevicePage.GoogleTv -> item { key(nav) { GoogleTvSearch() } }
-                        is DevicePage.Accept -> item { ConfirmOffer(page, stock, nav, update) }
+                        is DevicePage.Accept -> item { ConfirmOffer(page, stock, nav, linked, update) }
                         is DevicePage.Guide -> {
                             if (!page.kind.requiresOffer) item { CategoryGuide(page.kind, nav, canPair) }
                             offeredDevices(stock, nav, page.kind)

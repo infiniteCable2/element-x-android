@@ -455,6 +455,108 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun setupConfirmationExpiresWhenTheLinkBelongsToAnotherRead() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        val link = androidx.compose.runtime.mutableStateOf(InventoryMatch(offered, offered.offers[1], connected = true))
+        setContent { ElementTheme { InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected update") }, link.value) } }
+        onNodeWithText("Geräteangebot prüfen").performClick()
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertExists()
+        runOnIdle { link.value = InventoryMatch(offered.copy(), offered.offers[1], connected = true) }
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertDoesNotExist()
+        runOnIdle { link.value = InventoryMatch(offered, offered.offers[0], connected = true) }
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.List) }
+    }
+
+    @Test
+    fun acceptedOfferOpensTheExactDeviceAtItsReportedLocation() = checkOfferResult(null)
+
+    @Test
+    fun unconfirmedOfferStillShowsTheActualDeviceWithoutRepeatingTheEdit() = checkOfferResult(InventoryNotice.Unconfirmed)
+
+    @Test
+    fun deniedOfferNeverOpensDetailsEvenWhenAnotherClientAcceptedIt() = checkOfferResult(InventoryNotice.ChangeDenied)
+
+    @Test
+    fun missingOfferResultDoesNotSelectANamesake() = checkOfferResult(null, id = "other")
+
+    @Test
+    fun changedProviderDoesNotOpenAReplacementWithTheSameId() = checkOfferResult(null, provider = "replacement")
+
+    @Test
+    fun offerWithoutLocationFollowsOnlyTheFirstReadAndRespectsManualNavigation() {
+        val nav = InventoryNavigation(false)
+        val offer = offered.offers[1]
+        val device = PersonalDevice(offer.id, offer.name, offer.kind, offer.provider, true)
+        val stock = offered.copy(devices = listOf(device), offers = emptyList())
+        nav.afterEdit(offer)
+        nav.reconcile(stock)
+        assertThat(nav.page).isEqualTo(DevicePage.Detail(offer.id))
+        assertThat(nav.filter).isEqualTo(LocationFilter(null))
+
+        nav.afterEdit(offer)
+        nav.reconcile(stock.copy(sites = emptyList(), rooms = emptyList()))
+        assertThat(nav.page).isEqualTo(DevicePage.Detail(offer.id))
+        assertThat(nav.filter).isNull()
+
+        nav.afterEdit(offer)
+        nav.select(LocationFilter("s1"))
+        nav.reconcile(stock)
+        assertThat(nav.page).isEqualTo(DevicePage.List)
+        assertThat(nav.filter).isEqualTo(LocationFilter("s1"))
+
+        nav.afterEdit(offer)
+        nav.open(DevicePage.Add)
+        nav.reconcile(stock)
+        assertThat(nav.page).isEqualTo(DevicePage.Add)
+    }
+
+    private fun checkOfferResult(
+        notice: InventoryNotice?,
+        id: String = "two",
+        provider: String = "google-tv",
+    ) = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { select(LocationFilter("s1")) }
+        val actual = PersonalDevice(id, "TV", "television", provider, true, "s2", "b")
+        val fleet = List(120) { actual.copy(id = "tv-$it") }
+        val stock = androidx.compose.runtime.mutableStateOf(offered)
+        val message = androidx.compose.runtime.mutableStateOf<InventoryNotice?>(null)
+        val edits = mutableListOf<InventoryEdit>()
+        setContent {
+            ElementTheme {
+                InventoryView(stock.value, nav, false, message.value, {}, {}, {
+                    edits.add(it)
+                    message.value = notice
+                    stock.value = offered.copy(revision = "revision-B", devices = fleet + actual, offers = emptyList())
+                })
+            }
+        }
+        onNodeWithText("Für dich freigegeben · 3").performClick()
+        onNodeWithText("TV · two").performClick()
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().performClick()
+        if (notice == InventoryNotice.Unconfirmed) onNodeWithText("Änderung nicht bestätigt.", substring = true).assertIsDisplayed()
+        if (notice == InventoryNotice.ChangeDenied) onNodeWithText("Das Gateway hat die Änderung abgelehnt.", substring = true).assertIsDisplayed()
+        if (notice != InventoryNotice.ChangeDenied && id == "two" && provider == "google-tv") {
+            runOnIdle {
+                assertThat(nav.page).isEqualTo(DevicePage.Detail("two"))
+                assertThat(nav.filter).isEqualTo(LocationFilter("s2"))
+            }
+            onNodeWithText("TV · two").assertIsDisplayed()
+            onNodeWithText("Büro · Küche").assertIsDisplayed()
+            onNodeWithText("Zurück").performClick()
+        }
+        runOnIdle {
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+            stock.value = stock.value.copy(revision = "revision-C", devices = listOf(actual.copy(id = "two", provider = "google-tv")))
+        }
+        runOnIdle {
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+            assertThat(edits).containsExactly(InventoryEdit.Accept("two"))
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rGB-w412dp-h880dp")
     fun previousSetupMatchCannotReplaceManualChoiceOnAnotherRevision() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { afterSetup() }

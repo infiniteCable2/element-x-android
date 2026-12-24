@@ -62,7 +62,7 @@ internal fun PersonalInventory.grouped(filter: LocationFilter?): List<DeviceGrou
 internal class InventoryNavigation(private val sitesOnly: Boolean) {
     private var offersFromList = false
     private var locationFromList = false
-    private var movedDeviceId: String? = null
+    private var pending: InventoryItem? = null
     private val first = if (sitesOnly) DevicePage.Places else DevicePage.List
     var page by mutableStateOf<DevicePage>(first)
         private set
@@ -76,22 +76,28 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
         private set
 
     fun select(next: LocationFilter?) {
-        movedDeviceId = null
+        pending = null
         if (filter != next) list = LazyListState()
         filter = next
         page = DevicePage.List
     }
 
-    fun afterMove(deviceId: String) {
+    fun afterEdit(item: InventoryItem) {
         done()
         select(null)
-        movedDeviceId = deviceId
+        pending = item
     }
 
-    fun reconcile(stock: PersonalInventory) {
-        // A rejected move or a lost confirmation can leave the device at a different site.
-        movedDeviceId?.let { id ->
-            select(stock.devices.singleOrNull { it.id == id }?.let { LocationFilter(it.siteId) })
+    fun reconcile(stock: PersonalInventory, notice: InventoryNotice? = null) {
+        // Follow one readback, never the proposed site or a device with a matching name.
+        pending?.let { item ->
+            pending = null
+            val device = stock.devices.singleOrNull { it.id == item.id }
+            val denied = item is DeviceOffer && notice == InventoryNotice.ChangeDenied
+            if (!denied && device != null && device.kind == item.kind && device.provider == item.provider) {
+                if (stock.sites.isNotEmpty()) select(LocationFilter(device.siteId))
+                if (item is DeviceOffer) open(DevicePage.Detail(device.id))
+            }
         }
         if (filter?.id != null && stock.site(filter?.id) == null) {
             filter = null
@@ -101,7 +107,7 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
     }
 
     fun open(next: DevicePage) {
-        movedDeviceId = null
+        pending = null
         if (next == DevicePage.Offers) offersFromList = page == DevicePage.List
         if (next is DevicePage.Location) locationFromList = page == DevicePage.List
         if (next == DevicePage.Add) {
