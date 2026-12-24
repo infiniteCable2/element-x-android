@@ -70,7 +70,7 @@ internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPa
         if (stock.canManage && stock.sites.isNotEmpty()) {
             val sites = stock.sites.filter { stock.canEdit(it) }
             val pick = nav.proposal?.takeIf { stock.site(it.id)?.editable == true } ?: LocationFilter(null)
-            PlaceMenu(R.string.screen_inventory_proposal, stock.filterName(pick), sites.map { it.id to stock.display(it) }) {
+            PlaceMenu(R.string.screen_inventory_proposal, stock.filterName(pick), sites.map { it.id to stock.siteLabel(it) }) {
                 nav.proposal = LocationFilter(it)
             }
             InventoryNote(R.string.screen_inventory_pending)

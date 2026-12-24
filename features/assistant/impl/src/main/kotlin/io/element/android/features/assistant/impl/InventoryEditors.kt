@@ -39,7 +39,7 @@ internal fun LazyListScope.locationEditor(
     val editable = if (site == null) stock.canManage else stock.canEdit(site)
     item {
         NameEditor(
-            site?.name, editable, site != null && stock.emptySite(site.id),
+            site?.name, site?.let { stock.siteLabel(it) }, editable, site != null && stock.emptySite(site.id),
             onRemove = {
                 nav.back()
                 update(InventoryEdit.RemoveSite(requireNotNull(site).id))
@@ -56,9 +56,9 @@ internal fun LazyListScope.locationEditor(
     if (rooms.isEmpty()) item { InventoryNote(R.string.screen_inventory_empty_rooms) }
     items(rooms, key = { "room:" + it.id }) { room ->
         if (editable) {
-            InventoryRow(room.name, CompoundIcons.Room()) { nav.open(DevicePage.Room(site.id, room.id)) }
+            InventoryRow(stock.roomLabel(room), CompoundIcons.Room()) { nav.open(DevicePage.Room(site.id, room.id)) }
         } else {
-            Text(room.name)
+            Text(stock.roomLabel(room))
         }
     }
     if (editable) item {
@@ -72,9 +72,9 @@ internal fun RoomEditor(page: DevicePage.Room, stock: PersonalInventory, nav: In
     val room = stock.room(page.id)?.takeIf { it.siteId == site.id }
     if (page.id != null && room == null) return InventoryNote(R.string.screen_inventory_missing)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        InventoryHeading(stock.display(site))
+        InventoryHeading(stock.siteLabel(site))
         NameEditor(
-            room?.name, stock.canEdit(site), room != null && stock.emptyRoom(room),
+            room?.name, room?.let { stock.roomLabel(it) }, stock.canEdit(site), room != null && stock.emptyRoom(room),
             onRemove = {
                 nav.back()
                 update(InventoryEdit.RemoveRoom(requireNotNull(room).id))
@@ -88,15 +88,23 @@ internal fun RoomEditor(page: DevicePage.Room, stock: PersonalInventory, nav: In
 }
 
 @Composable
-private fun NameEditor(original: String?, editable: Boolean, removable: Boolean, onRemove: () -> Unit, onSave: (String) -> Unit) {
+private fun NameEditor(
+    original: String?,
+    displayName: String?,
+    editable: Boolean,
+    removable: Boolean,
+    onRemove: () -> Unit,
+    onSave: (String) -> Unit,
+) {
     var name by remember(original) { mutableStateOf(original.orEmpty()) }
     var confirm by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!editable) {
-            Text(original.orEmpty())
+            Text(displayName.orEmpty())
             InventoryNote(R.string.screen_inventory_read)
             return@Column
         }
+        if (displayName != null && displayName != original) InventoryHeading(displayName)
         OutlinedTextField(
             value = name, onValueChange = { if (it.length <= 48) name = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.screen_inventory_name)) }, singleLine = true,
@@ -113,7 +121,7 @@ private fun NameEditor(original: String?, editable: Boolean, removable: Boolean,
                 TextButton(onClick = { confirm = true }) { Text(stringResource(R.string.screen_inventory_remove)) }
                 if (confirm) AlertDialog(
                     onDismissRequest = { confirm = false },
-                    text = { Text(stringResource(R.string.screen_inventory_remove_check, original)) },
+                    text = { Text(stringResource(R.string.screen_inventory_remove_check, displayName ?: original)) },
                     confirmButton = {
                         TextButton(onClick = {
                             confirm = false
@@ -131,8 +139,8 @@ private fun NameEditor(original: String?, editable: Boolean, removable: Boolean,
 internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav: InventoryNavigation) {
     val device = stock.devices.find { it.id == page.id } ?: return InventoryNote(R.string.screen_inventory_missing)
     val assigned = listOfNotNull(
-        stock.site(device.siteId)?.let(stock::display) ?: stringResource(R.string.screen_inventory_none),
-        stock.room(device.roomId)?.name ?: device.room,
+        stock.filterName(LocationFilter(device.siteId)),
+        stock.assignedRoom(device.roomId, device.room),
     ).joinToString(" · ")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stock.display(device), style = io.element.android.compound.theme.ElementTheme.typography.fontHeadingSmMedium)
@@ -168,7 +176,7 @@ internal fun DeviceAssignment(
     val rooms = stock.rooms.filter { it.siteId == site }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stock.display(device))
-        PlaceMenu(R.string.screen_inventory_location, stock.filterName(LocationFilter(site)), sites.map { it.id to stock.display(it) }) { id ->
+        PlaceMenu(R.string.screen_inventory_location, stock.filterName(LocationFilter(site)), sites.map { it.id to stock.siteLabel(it) }) { id ->
             if (site != id) {
                 room = null
                 legacy = null
@@ -176,8 +184,8 @@ internal fun DeviceAssignment(
             site = id
         }
         if (site != null) PlaceMenu(
-            R.string.screen_inventory_room, stock.room(room)?.name ?: legacy ?: stringResource(R.string.screen_inventory_no_room),
-            rooms.map { it.id to it.name }, room = true,
+            R.string.screen_inventory_room, stock.assignedRoom(room, legacy) ?: stringResource(R.string.screen_inventory_no_room),
+            rooms.map { it.id to stock.roomLabel(it) }, room = true,
         ) {
             legacy = null
             room = it

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
+import java.text.Normalizer
 
 internal const val LIST_INVENTORY = "device.inventory.list"
 internal const val UPDATE_INVENTORY = "device.inventory.update"
@@ -62,24 +63,53 @@ internal data class PersonalInventory(
 ) {
     private val bySite = sites.associateBy { it.id }
     private val byRoom = rooms.associateBy { it.id }
-    private val duplicateSites = sites.groupingBy { it.name.lowercase() }.eachCount().filterValues { it > 1 }.keys
-    private val duplicateDevices = (devices.asSequence() + offers.asSequence())
-        .groupingBy { it.name.lowercase() }.eachCount().filterValues { it > 1 }.keys
+    private val duplicateSites = sites.ambiguousNames(Site::name, Site::id)
+    private val duplicateRooms = rooms.groupBy(SiteRoom::siteId).mapValues { (_, rows) ->
+        rows.ambiguousNames(SiteRoom::name, SiteRoom::id)
+    }
+    private val duplicateDevices = (devices + offers).ambiguousNames(InventoryItem::name, InventoryItem::id)
 
-    fun display(site: Site) = if (site.name.lowercase() in duplicateSites) site.name + " · " + site.id else site.name
-    fun display(device: InventoryItem) = if (device.name.lowercase() in duplicateDevices) device.name + " · " + device.id else device.name
+    fun display(site: Site, vararg reserved: String): String {
+        val key = site.name.nameKey()
+        return site.name.label(site.id, key in duplicateSites || reserved.any { it.nameKey() == key })
+    }
+
+    fun display(room: SiteRoom, noRoom: String): String {
+        val key = room.name.nameKey()
+        return room.name.label(room.id, key in duplicateRooms[room.siteId].orEmpty() || key == noRoom.nameKey())
+    }
+
+    fun display(device: InventoryItem) = device.name.label(device.id, device.name.nameKey() in duplicateDevices)
+
     fun canEdit(site: Site) = canManage && site.editable
     fun canMove(device: PersonalDevice) = canManage && device.editable
     fun site(id: String?) = bySite[id]
     fun room(id: String?) = byRoom[id]
     fun emptySite(id: String) = rooms.none { it.siteId == id } && devices.none { it.siteId == id } && offers.none { it.siteId == id }
     fun emptyRoom(room: SiteRoom) = devices.none {
-        it.roomId == room.id || it.siteId == room.siteId && it.roomId == null && it.room == room.name
+        it.roomId == room.id || it.siteId == room.siteId && it.roomId == null && it.room?.nameKey() == room.name.nameKey()
     }
 }
 
+// Compare like the gateway, while keeping the original spelling in the editor and on the wire.
+internal fun String.nameKey(): String = Normalizer.normalize(this, Normalizer.Form.NFC).lowercase()
+
+// Include possible display labels so a literal "House · s1" cannot imitate a disambiguated choice.
+private fun <T> List<T>.ambiguousNames(name: (T) -> String, id: (T) -> String): Set<String> {
+    val labels = flatMap {
+        val key = name(it).nameKey()
+        listOf(key, "$key · ${id(it)}")
+    }
+    return labels.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+}
+
+private fun String.label(id: String, ambiguous: Boolean) = if (ambiguous) "$this · $id" else this
+
 private val unsafe = Regex("""[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]""")
-internal fun validInventoryName(value: String) = value.trim().length in 1..48 && !unsafe.containsMatchIn(value)
+private val invalidName = Regex("""[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]""")
+
+internal fun validInventoryName(value: String) =
+    value.trim().length in 1..48 && !invalidName.containsMatchIn(value) && "\${" !in value
 
 private fun JsonObject.text(key: String, limit: Int = 64): String {
     val value = getValue(key) as JsonPrimitive

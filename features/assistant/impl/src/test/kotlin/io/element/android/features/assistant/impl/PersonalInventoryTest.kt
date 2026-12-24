@@ -75,6 +75,47 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun equivalentUnicodeNamesKeepDistinctLabelsAndLegacyOccupancy() {
+        val home = "Küche"
+        val equivalent = "Ku\u0308che"
+        val view = stock.copy(
+            sites = listOf(Site("s1", home, true), Site("s2", equivalent, true)),
+            rooms = listOf(SiteRoom("a", "s1", home)),
+            devices = listOf(PersonalDevice("d", home, "speaker", "Echo", true, "s1", room = equivalent.uppercase())),
+            offers = listOf(DeviceOffer("o", equivalent, "speaker", "Echo")),
+        )
+        assertThat(view.display(view.sites.first())).isEqualTo("$home · s1")
+        assertThat(view.display(view.sites.last())).isEqualTo("$equivalent · s2")
+        assertThat(view.display(view.devices.single())).isEqualTo("$home · d")
+        assertThat(view.display(view.offers.single())).isEqualTo("$equivalent · o")
+        assertThat(view.emptyRoom(view.rooms.single())).isFalse()
+        assertThat(runCatching { view.parameters(InventoryEdit.RemoveRoom("a")) }.isFailure).isTrue()
+    }
+
+    @Test
+    fun roomLabelsUseTheSiteAndDoNotConfuseDecoratedNamesWithRealIds() {
+        val rooms = listOf(
+            SiteRoom("a", "s1", "Küche"),
+            SiteRoom("b", "s1", "KÜCHE"),
+            SiteRoom("c", "s1", "Küche · a"),
+            SiteRoom("e", "s1", "Haus · Garten"),
+            SiteRoom("d", "s2", "Küche"),
+        )
+        val view = stock.copy(rooms = rooms)
+        assertThat(rooms.map { view.display(it, "Ohne Raum") })
+            .containsExactly("Küche · a", "KÜCHE · b", "Küche · a · c", "Haus · Garten", "Küche").inOrder()
+    }
+
+    @Test
+    fun inventoryNamesRespectGatewayFormattingAndTemplateRestrictions() {
+        for (invalid in listOf("Büro\u200B", "A\u00ADB", "\${HOME}")) {
+            assertThat(validInventoryName(invalid)).isFalse()
+            assertThat(runCatching { stock.parameters(InventoryEdit.CreateSite(invalid)) }.isFailure).isTrue()
+        }
+        assertThat(validInventoryName("Büro 🚘")).isTrue()
+    }
+
+    @Test
     fun siteWithPendingOfferCannotBeRemovedBeforeAcceptance() = runTest {
         val assigned = offered.dropLast(1) + ""","siteId":"s"}"""
         val stock = Gateway(first, offersPage(assigned)).readInventory()

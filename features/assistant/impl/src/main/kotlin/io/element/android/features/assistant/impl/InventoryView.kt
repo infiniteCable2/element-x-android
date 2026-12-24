@@ -108,10 +108,10 @@ internal fun InventoryView(
                             if (groups.isEmpty()) item("empty") { InventoryNote(R.string.screen_inventory_empty) }
                             groups.forEach { group ->
                                 if (stock.sites.isNotEmpty()) item("site:" + (group.site?.id ?: "")) {
-                                    InventoryHeading(group.site?.let(stock::display) ?: stringResource(R.string.screen_inventory_none))
+                                    InventoryHeading(stock.filterName(LocationFilter(group.site?.id)))
                                 }
                                 items(group.devices, key = { "device:" + it.id }) { device ->
-                                    val room = stock.room(device.roomId)?.name ?: device.room
+                                    val room = stock.assignedRoom(device.roomId, device.room)
                                     val label = stringResource(device.label())
                                     InventoryRow(
                                         stock.display(device), device.icon(), listOfNotNull(room, label).joinToString(" · "),
@@ -138,7 +138,7 @@ internal fun InventoryView(
                             if (stock.sites.isEmpty()) item { InventoryNote(R.string.screen_inventory_empty_sites) }
                             items(stock.sites, key = { "place:" + it.id }) { site ->
                                 InventoryRow(
-                                    stock.display(site), CompoundIcons.Home(),
+                                    stock.siteLabel(site), CompoundIcons.Home(),
                                     if (stock.canEdit(site)) null else stringResource(R.string.screen_inventory_read),
                                 ) { nav.open(DevicePage.Location(site.id)) }
                             }

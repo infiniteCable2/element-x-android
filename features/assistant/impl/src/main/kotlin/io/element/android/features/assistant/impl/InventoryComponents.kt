@@ -25,10 +25,28 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 
 @Composable
+internal fun PersonalInventory.siteLabel(site: Site) =
+    display(site, stringResource(R.string.screen_inventory_all), stringResource(R.string.screen_inventory_none))
+
+@Composable
+internal fun PersonalInventory.roomLabel(room: SiteRoom) = display(room, stringResource(R.string.screen_inventory_no_room))
+
+@Composable
+internal fun PersonalInventory.assignedRoom(roomId: String?, legacy: String?): String? {
+    room(roomId)?.let { return roomLabel(it) }
+    if (legacy == null) return null
+    return if (legacy.nameKey() == stringResource(R.string.screen_inventory_no_room).nameKey()) {
+        stringResource(R.string.screen_inventory_room) + " · " + legacy
+    } else {
+        legacy
+    }
+}
+
+@Composable
 internal fun PersonalInventory.filterName(filter: LocationFilter?) = when {
     filter == null -> stringResource(R.string.screen_inventory_all)
     filter.id == null -> stringResource(R.string.screen_inventory_none)
-    else -> site(filter.id)?.let(::display) ?: stringResource(R.string.screen_inventory_all)
+    else -> site(filter.id)?.let { siteLabel(it) } ?: stringResource(R.string.screen_inventory_all)
 }
 
 @Composable

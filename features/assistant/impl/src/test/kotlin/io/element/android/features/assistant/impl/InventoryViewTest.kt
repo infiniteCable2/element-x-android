@@ -38,6 +38,80 @@ class InventoryViewTest : RobolectricTest() {
     )
 
     @Test
+    fun locationAndRoomNamedLikeEmptyOptionsStillSendTheirRealIds() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory().copy(
+            sites = listOf(Site("s1", "Ohne Standort", true)),
+            rooms = listOf(SiteRoom("a", "s1", "Ohne Raum")),
+            devices = listOf(sampleInventory().devices.last()),
+        )
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Move("d3")) }
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }) } }
+        onNodeWithText("Standort").performClick()
+        onNodeWithText("Ohne Standort · s1").performClick()
+        onNodeWithText("Ohne Standort · s1").assertIsDisplayed()
+        onNodeWithText("Raum").performClick()
+        onNodeWithText("Ohne Raum · a").performClick()
+        onNodeWithText("Ohne Raum · a").assertIsDisplayed()
+        onNodeWithText("Speichern").performClick()
+        runOnIdle { assertThat(edits).containsExactly(InventoryEdit.Move("d3", "s1", "a")) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w412dp-h880dp")
+    fun locationFilterSeparatesRealLocationsFromLocalisedChoices() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory().copy(
+            sites = listOf(Site("s1", "All locations", true), Site("s2", "No location", true)),
+            rooms = listOf(SiteRoom("a", "s1", "No room")),
+            devices = listOf(sampleInventory().devices.first()),
+        )
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Filter) }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("All locations").assertIsDisplayed()
+        onNodeWithText("No location").assertIsDisplayed()
+        onNodeWithText("No location · s2").assertIsDisplayed()
+        onNodeWithText("All locations · s1").performClick()
+        runOnIdle { assertThat(nav.filter).isEqualTo(LocationFilter("s1")) }
+        onNodeWithText("Lautsprecher").performClick()
+        onNodeWithText("All locations · s1 · No room · a").assertIsDisplayed()
+    }
+
+    @Test
+    fun legacyNameDoesNotLookLikeRemovalUntilTheUserChoosesIt() = runAndroidComposeUiTest<ComponentActivity> {
+        val device = PersonalDevice("d", "TV", "television", "test", true, "s1", room = "Ohne Raum")
+        val stock = sampleInventory().copy(devices = listOf(device))
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Move("d")) }
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }) } }
+        onNodeWithText("Raum · Ohne Raum").assertIsDisplayed()
+        onNodeWithText("Speichern").assertIsNotEnabled()
+        onNodeWithText("Raum").performClick()
+        onNodeWithText("Ohne Raum").performClick()
+        onNodeWithText("Ohne Raum").assertIsDisplayed()
+        runOnIdle { assertThat(edits).isEmpty() }
+        onNodeWithText("Speichern").performClick()
+        runOnIdle { assertThat(edits).containsExactly(InventoryEdit.Move("d", "s1", null)) }
+    }
+
+    @Test
+    fun locationDeletionConfirmsTheChosenIdWithoutChangingTheStoredName() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory().copy(
+            sites = listOf(Site("s1", "Haus", true), Site("s2", "Haus", true)),
+            rooms = emptyList(),
+            devices = emptyList(),
+        )
+        val nav = InventoryNavigation(true)
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }) } }
+        onNodeWithText("Haus · s2").performClick()
+        onNodeWithText("Haus").assertIsDisplayed()
+        onNodeWithText("Speichern").assertIsNotEnabled()
+        onNodeWithText("Entfernen").performClick()
+        onNodeWithText("„Haus · s2“ entfernen?", substring = true).assertIsDisplayed()
+        runOnIdle { assertThat(edits).isEmpty() }
+    }
+
+    @Test
     fun removalDenialKeepsLocationsVisibleAndDistinctFromUnconfirmedChanges() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(true)
         val notice = androidx.compose.runtime.mutableStateOf(InventoryNotice.SiteRemovalDenied)
