@@ -71,6 +71,7 @@ class MatrixOperatorConnectionTest {
         var replyId = "upgrade"
         var additionalScope: String? = null
         var requestError: String? = null
+        var requestDetail: String? = null
         override suspend fun awaitReady() = Unit
 
         override suspend fun send(eventType: String, contentJson: String): Result<Unit> {
@@ -106,6 +107,7 @@ class MatrixOperatorConnectionTest {
                             put("error", buildJsonObject {
                                 put("code", failure)
                                 put("message", "untrusted diagnostic")
+                                requestDetail?.let { detail -> put("details", buildJsonObject { put("code", detail) }) }
                             })
                         } else if (!approve) {
                             put("error", buildJsonObject {
@@ -268,16 +270,28 @@ class MatrixOperatorConnectionTest {
     }
 
     @Test
-    fun onlyAnExplicitForbiddenWriteIsAnInventoryDenial() = runTest {
+    fun onlyConfirmedWriteRejectionsAreInventoryDenials() = runTest {
         val credentials = Credentials()
         connect(Link(), credentials).use("recovery-code", recoverPairing = true) {}
-        for (code in listOf("FORBIDDEN", "INVALID_REQUEST", "UNAVAILABLE")) {
+        val changed = "DEVICE_INVENTORY_CHANGED"
+        val cases = listOf(
+            Triple("FORBIDDEN", null, true),
+            Triple("INVALID_REQUEST", null, false),
+            Triple("INVALID_REQUEST", "OTHER", false),
+            Triple("INVALID_REQUEST", changed, true),
+            Triple("UNAVAILABLE", changed, false),
+            Triple("UNAVAILABLE", null, false),
+        )
+        for ((code, detail, denied) in cases) {
             for (method in listOf(UPDATE_INVENTORY, LIST_INVENTORY, "node.list")) {
-                val link = Link().apply { requestError = code }
+                val link = Link().apply {
+                    requestError = code
+                    requestDetail = detail
+                }
                 connect(link, credentials).use(null) { session ->
                     val failure = runCatching { session.request(method, buildJsonObject {}) }.exceptionOrNull()
                     assertThat(failure).isNotNull()
-                    assertThat(failure is InventoryUpdateDenied).isEqualTo(code == "FORBIDDEN" && method == UPDATE_INVENTORY)
+                    assertThat(failure is InventoryUpdateDenied).isEqualTo(denied && method == UPDATE_INVENTORY)
                     assertThat(failure?.message).doesNotContain("untrusted diagnostic")
                 }
             }

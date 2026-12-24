@@ -235,7 +235,14 @@ class MatrixOperatorConnection(
                     if ((error?.get("details") as? JsonObject)?.string("code") == "AUTH_BOOTSTRAP_TOKEN_INVALID") throw OperatorBootstrapInvalid()
                     if (error?.string("code") == "NOT_PAIRED") throw OperatorConfirmationRequired()
                 }
-                if (method == UPDATE_INVENTORY && error?.string("code") == "FORBIDDEN") throw InventoryUpdateDenied()
+                if (method == UPDATE_INVENTORY && error != null) {
+                    val code = error.string("code")
+                    val detail = (error["details"] as? JsonObject)?.string("code")
+                    // Other invalid requests do not prove that the write was rejected before commit.
+                    if (code == "FORBIDDEN" || (code == "INVALID_REQUEST" && detail == "DEVICE_INVENTORY_CHANGED")) {
+                        throw InventoryUpdateDenied()
+                    }
+                }
             }
             check(response["ok"] == JsonPrimitive(true)) { "Gateway declined operator request" }
             return response.getValue("payload")
