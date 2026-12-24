@@ -2,6 +2,7 @@
 package io.element.android.features.assistant.impl
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -15,11 +16,15 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.assistant.api.AssistantOperatorAccess
+import io.element.android.features.assistant.api.AssistantOperatorSession
 import io.element.android.features.assistant.api.OperatorTarget
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -1101,6 +1106,114 @@ class InventoryViewTest : RobolectricTest() {
         runOnIdle {
             assertThat(edits).containsExactly(InventoryEdit.CreateSite("Labor"))
             assertThat(exits).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun categoryRefreshFindsNewSharesAfterLocalSearchWithoutChoosingByNameOrSuggestedSite() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { select(LocationFilter("s2")) }
+        val stock = androidx.compose.runtime.mutableStateOf(offered.copy(offers = emptyList()))
+        var refreshes = 0
+        val refresh = {
+            refreshes++
+            stock.value = offered.copy(revision = "fresh")
+        }
+        setContent { ElementTheme { InventoryView(stock.value, nav, true, null, {}, refresh, { error("Unexpected update") }) } }
+        onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
+        onNodeWithText("TV und Medien").performScrollTo().performClick()
+        onNodeWithText("Google TV").performClick()
+        onNodeWithText("Aktualisieren").assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        runOnIdle { assertThat(refreshes).isEqualTo(0) }
+        onNodeWithText("Aktualisieren").performClick()
+        onNodeWithText("TV · one").assertIsDisplayed()
+        onNodeWithText("TV · two").assertIsDisplayed()
+        onNodeWithText("Bürolampe").assertDoesNotExist()
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertDoesNotExist()
+        runOnIdle {
+            assertThat(refreshes).isEqualTo(1)
+            assertThat(nav.proposal).isEqualTo(LocationFilter("s2"))
+        }
+        onNodeWithText("TV · one").performClick()
+        onNodeWithText("Atelier · Anbieter google-tv").assertIsDisplayed()
+        onNodeWithText("Aktualisieren").assertDoesNotExist()
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertExists()
+        runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.Accept("one", "fresh", DeviceGroup.Media)) }
+    }
+
+    @Test
+    fun offerRefreshStaysInTheCurrentListAndHonoursRevokedManagement() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
+        val stock = androidx.compose.runtime.mutableStateOf(offered.copy(offers = emptyList()))
+        var reads = 0
+        val refresh = {
+            reads++
+            stock.value = offered.copy(revision = "rev$reads", canManage = reads == 1)
+        }
+        setContent { ElementTheme { InventoryView(stock.value, nav, false, null, {}, refresh, { error("Unexpected update") }) } }
+        onNodeWithText("Aktualisieren").performClick()
+        onNodeWithText("Für dich freigegeben").performClick()
+        onNodeWithText("TV · one").assertExists()
+        onNodeWithText("Aktualisieren").performClick()
+        onNodeWithText("TV · one").assertDoesNotExist()
+        onNodeWithText("Aktualisieren").assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Für dich freigegeben").assertDoesNotExist()
+        runOnIdle {
+            assertThat(reads).isEqualTo(2)
+            assertThat(nav.page).isEqualTo(DevicePage.Add)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w412dp-h880dp", sdk = [35])
+    fun tvSearchExplainsPhysicalConfirmationSeparatelyFromProfileRefresh() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Guide(DeviceGroup.Media)) }
+        val stock = offered.copy(offers = emptyList())
+        setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, { error("Unexpected refresh") }, { error("Unexpected update") }) } }
+        onNodeWithText("No devices in this category", substring = true).assertExists()
+        onNodeWithText("Google TV").performClick()
+        onNodeWithText("code shown on the TV", substring = true).assertIsDisplayed()
+        onNodeWithText("Refresh").assertDoesNotExist()
+        onNodeWithText("Add to my devices").assertDoesNotExist()
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun categoryRefreshSurvivesLoadingOnlyForTheSameOperator() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
+        fun page(key: String, offers: String = "") = """
+            {"revision":"${key.repeat(64)}","canManage":true,"sites":[],"rooms":[],"devices":[],"offers":[$offers]}
+        """.trimIndent()
+        val share = """{"id":"tv","name":"Demo TV","kind":"television","provider":"test"}"""
+        val gateway = PersonalInventoryTest.Gateway(page("a"), page("b", share), page("c", share))
+        val access = object : AssistantOperatorAccess {
+            override suspend fun currentTarget(account: UserId) = target
+            override suspend fun isPaired(target: OperatorTarget) = true
+            override suspend fun publicIdentity(target: OperatorTarget) = error("Unexpected identity request")
+            override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("Unexpected pairing")
+            override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T = action(gateway)
+        }
+        val screen = ConsolePage.Inventory(false)
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, screen, scope)
+        model.show()
+        scope.runCurrent()
+        setContent { ElementTheme { AssistantConsoleScreen(screen, model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
+        onNodeWithText("TV und Medien").performScrollTo().performClick()
+        onNodeWithText("Aktualisieren").performClick()
+        onNodeWithText("Google TV").assertDoesNotExist()
+        runOnIdle { scope.runCurrent() }
+        onNodeWithText("Google TV").assertIsDisplayed()
+        onNodeWithText("Demo TV").assertIsDisplayed()
+        runOnIdle { gateway.operatorId = "replacement" }
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle { scope.runCurrent() }
+        onNodeWithText("Meine Geräte").assertIsDisplayed()
+        onNodeWithText("Demo TV").assertDoesNotExist()
+        runOnIdle {
+            assertThat(gateway.calls).containsExactlyElementsIn(List(3) { LIST_INVENTORY to buildJsonObject {} })
         }
     }
 }

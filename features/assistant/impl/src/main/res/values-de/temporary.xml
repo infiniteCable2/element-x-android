@@ -239,7 +239,8 @@
     <string name="screen_inventory_accept">Zu meinen Geräten hinzufügen</string>
     <string name="screen_inventory_google_tv">Google TV</string>
     <string name="screen_inventory_tv_local">Nur lokale Suche</string>
-    <string name="screen_inventory_tv_hint">Zeigt Namen, die Google TV oder Android TV in diesem WLAN melden. Die Namen sind ungeprüft. Es erfolgt keine Kopplung oder Übertragung an den Gateway.</string>
+    <string name="screen_inventory_tv_hint">Die gemeldeten Namen sind ungeprüft und bleiben auf diesem Telefon. Gib den Code vom Fernseher zur Kopplung am Rechner mit dem TV-Dienst ein. Sobald der Fernseher für dich freigegeben ist, gehe zurück zu „TV und Medien“ und tippe auf „Aktualisieren“.</string>
+    <string name="screen_inventory_category_empty">In dieser Kategorie gibt es keine weiteren Geräte zum Übernehmen.</string>
     <string name="screen_inventory_tv_search">Im WLAN suchen</string>
     <string name="screen_inventory_tv_stop">Suche beenden</string>
     <string name="screen_inventory_tv_searching">Suche im WLAN läuft bis zu 20 Sekunden…</string>

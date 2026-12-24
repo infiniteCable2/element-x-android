@@ -58,7 +58,8 @@ internal fun InventoryView(
         Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = up) { Text(stringResource(R.string.screen_inventory_back)) }
-                if (page == DevicePage.List || page == DevicePage.Places) {
+                val browsingOffers = page == DevicePage.Add || page == DevicePage.Offers || page is DevicePage.Guide
+                if (page == DevicePage.List || page == DevicePage.Places || (stock.canManage && browsingOffers)) {
                     TextButton(onClick = retry?.refresh ?: refresh) { Text(stringResource(R.string.screen_assistant_refresh)) }
                 }
             }

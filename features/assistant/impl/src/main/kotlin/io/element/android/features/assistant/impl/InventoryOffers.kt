@@ -28,7 +28,10 @@ internal val PersonalInventory.visibleOffers: List<DeviceOffer>
 internal fun LazyListScope.offeredDevices(stock: PersonalInventory, nav: InventoryNavigation, group: DeviceGroup? = null) {
     val matching = stock.visibleOffers.filter { group == null || it.group() == group }
     if (matching.isEmpty()) {
-        if (group == null || group.requiresOffer) item { InventoryNote(R.string.screen_inventory_offer_gone) }
+        when {
+            group == null || group.requiresOffer -> item { InventoryNote(R.string.screen_inventory_offer_gone) }
+            stock.canManage && group != DeviceGroup.Network -> item { InventoryNote(R.string.screen_inventory_category_empty) }
+        }
         return
     }
     matching.groupBy { if (group == null) it.label() else R.string.screen_inventory_offers }.forEach { (category, offers) ->
