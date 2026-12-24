@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -32,6 +33,8 @@ import io.element.android.libraries.designsystem.theme.components.Button
 
 internal class InventoryRecheck(val pairingConfirmed: Boolean, val refresh: () -> Unit)
 
+// A setup match belongs to one read. Equal inventory values can still invalidate it.
+@NonSkippableComposable
 @Composable
 internal fun InventoryView(
     stock: PersonalInventory,
@@ -85,7 +88,10 @@ internal fun InventoryView(
                     when (page) {
                         DevicePage.List -> {
                             if (nav.chooseAfterSetup) item("proposal") {
-                                if (linked != null) {
+                                if (match != null && linked != null) {
+                                    InventoryNote(
+                                        if (match.connected) R.string.screen_inventory_link_connected else R.string.screen_inventory_link_offline
+                                    )
                                     SetupMatchRow(linked, stock, nav)
                                 } else {
                                     val hint = when {

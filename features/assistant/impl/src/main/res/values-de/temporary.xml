@@ -151,6 +151,7 @@
     <string name="screen_node_voice">Sprache freigegeben</string>
     <string name="screen_node_yes">Ja</string>
     <string name="screen_node_no">Nein</string>
+    <string name="screen_node_assigned_unpaired">Das Gerät ist deinem Profil zugeordnet. Das Gateway bestätigt derzeit keine Kopplung.</string>
     <string name="screen_node_no_pair">Das Gateway bestätigt noch keine Kopplung. Prüfe das Gerät und aktualisiere den Status vor einem neuen Versuch.</string>
     <string name="screen_node_no_connection">Prüfe WLAN und Gateway-Zugang am Gerät. Ein Netzwechsel erfordert keine neue Kopplung.</string>
     <string name="screen_node_no_profile">Die Verbindung allein gibt keine Funktionen frei. Lass die Profilzuordnung am Gateway prüfen.</string>
@@ -196,7 +197,7 @@
     <string name="screen_inventory_add">Gerät hinzufügen</string>
     <string name="screen_inventory_proposal">Vorschlag für die Zuordnung</string>
     <string name="screen_inventory_pending">Wähle das Gerät nach der Einrichtung im Bestand aus und bestätige den Standort. Eventuell muss es zuerst deinem Profil zugeordnet werden.</string>
-    <string name="screen_inventory_pick">Wähle das Gerät in der Liste oder prüfe die Angebote unter „Gerät hinzufügen“.</string>
+    <string name="screen_inventory_pick">Zuordnung nicht eindeutig bestätigt. Prüfe das Gerät vor der Übernahme. Der Name allein reicht nicht aus.</string>
     <string name="screen_inventory_share_count">Für dich freigegeben · %1$d</string>
     <string name="screen_inventory_other_devices">Weitere Geräte</string>
     <string name="screen_inventory_charger_setup">Eine gekoppelte Node allein gibt keine Wallbox frei. Die Wallbox muss deinem Profil und dem freigegebenen WLAN des Lesers zugeordnet sein.</string>
@@ -261,6 +262,8 @@
     <string name="screen_inventory_setup_details">Gerätedetails öffnen</string>
     <string name="screen_inventory_dismiss_hint">Hinweis schließen</string>
     <string name="screen_inventory_setup_offer">Geräteangebot prüfen</string>
+    <string name="screen_inventory_link_connected">Bei der Prüfung war das Gerät mit dem Gateway verbunden.</string>
+    <string name="screen_inventory_link_offline">Bei der Prüfung war das Gerät gekoppelt und offline.</string>
     <string name="screen_inventory_link_pending">Das Gerät ist gekoppelt. Tippe auf „Aktualisieren“, um die Zuordnung erneut zu prüfen.</string>
     <string name="screen_inventory_link_unavailable">Kopplung noch nicht bestätigt. Tippe auf „Aktualisieren“, um den Status ohne erneute Kopplung zu prüfen.</string>
 </resources>

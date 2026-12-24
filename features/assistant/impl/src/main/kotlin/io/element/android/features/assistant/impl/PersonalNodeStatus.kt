@@ -55,7 +55,11 @@ internal sealed interface InventoryLink {
 }
 
 // A match expires with this exact inventory read, even if a later read has the same revision.
-internal class InventoryMatch(private val source: PersonalInventory, private val item: InventoryItem) : InventoryLink {
+internal class InventoryMatch(
+    private val source: PersonalInventory,
+    private val item: InventoryItem,
+    val connected: Boolean,
+) : InventoryLink {
     fun forStock(stock: PersonalInventory): InventoryItem? = item.takeIf { stock === source }
 }
 
@@ -103,7 +107,7 @@ internal suspend fun AssistantOperatorSession.readInventoryLink(
     val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
     val item = (stock.devices.asSequence() + stock.offers.asSequence()).singleOrNull { it.id == id } ?: return null
     if (item is DeviceOffer && (!stock.canManage || UPDATE_INVENTORY !in methods)) return null
-    return InventoryMatch(stock, item)
+    return InventoryMatch(stock, item, connected = state.connected)
 }
 
 // Read back only the same operator, target and public key fingerprint. Never retry setup here.

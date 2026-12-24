@@ -21,6 +21,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Test
@@ -141,13 +142,14 @@ class InventoryViewTest : RobolectricTest() {
         onNodeWithText("Das Gateway hat die Änderung abgelehnt.", substring = true).assertIsDisplayed()
     }
 
-    @Test
-    fun gatewayLinkOpensOnlyTheOfferedDisplayDespiteIdenticalNames() = runAndroidComposeUiTest<ComponentActivity> {
+    private suspend fun readSetupOffer(offline: Boolean = false): Pair<PersonalInventory, InventoryMatch> {
         val file = requireNotNull(InventoryViewTest::class.java.getResourceAsStream("/inventory-node-link-synthetic.json"))
         val data = Json.parseToJsonElement(file.bufferedReader().use { it.readText() }) as JsonObject
         val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
         val ref = NodeReference(target, "operator", "a".repeat(64))
-        val session = PersonalInventoryTest.Gateway(data.getValue("inventory").toString(), data.getValue("status").toString())
+        val status = data.getValue("status") as JsonObject
+        val reply = if (offline) JsonObject(status + ("connected" to JsonPrimitive(false))) else status
+        val session = PersonalInventoryTest.Gateway(data.getValue("inventory").toString(), reply.toString())
         session.methods += NODE_STATUS
         val stock = session.readInventory()
         val link = session.readInventoryLink(ref, stock) as InventoryMatch
@@ -157,9 +159,16 @@ class InventoryViewTest : RobolectricTest() {
             put("deviceId", ref.id)
             put("inventoryRevision", stock.revision)
         })
+        return stock to link
+    }
+
+    @Test
+    fun gatewayLinkOpensOnlyTheOfferedDisplayDespiteIdenticalNames() = runAndroidComposeUiTest<ComponentActivity> {
+        val (stock, link) = readSetupOffer()
         val nav = InventoryNavigation(false).apply { afterSetup() }
         val edits = mutableListOf<InventoryEdit>()
         setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }, link) } }
+        onNodeWithText("Bei der Prüfung war das Gerät mit dem Gateway verbunden.").assertIsDisplayed()
         onNodeWithText("Display · second").assertExists()
         onNodeWithText("Display · sample", substring = true).assertIsDisplayed()
         onNodeWithText("Geräteangebot prüfen").performClick()
@@ -170,6 +179,25 @@ class InventoryViewTest : RobolectricTest() {
             assertThat(nav.page).isEqualTo(DevicePage.Accept("sample", stock.revision))
             assertThat(edits).isEmpty()
         }
+    }
+
+    @Test
+    fun offlinePairingShowsOnlyTheLastVerifiedConnectionUntilTheInventoryChanges() = runAndroidComposeUiTest<ComponentActivity> {
+        val (stock, link) = readSetupOffer(offline = true)
+        val current = androidx.compose.runtime.mutableStateOf(stock, androidx.compose.runtime.referentialEqualityPolicy())
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        setContent {
+            ElementTheme {
+                InventoryView(current.value, nav, true, null, {}, { current.value = stock.copy() }, { error("Unexpected edit") }, link)
+            }
+        }
+        onNodeWithText("Bei der Prüfung war das Gerät gekoppelt und offline.").assertIsDisplayed()
+        onNodeWithText("Geräteangebot prüfen").assertIsDisplayed()
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle { assertThat(link.forStock(current.value)).isNull() }
+        onNodeWithText("Bei der Prüfung", substring = true).assertDoesNotExist()
+        onNodeWithText("Geräteangebot prüfen").assertDoesNotExist()
+        onNodeWithText("Zuordnung nicht eindeutig bestätigt.", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -226,7 +254,7 @@ class InventoryViewTest : RobolectricTest() {
             open(DevicePage.Add)
             afterSetup()
         }
-        val link = InventoryMatch(stock, stock.devices.last())
+        val link = InventoryMatch(stock, stock.devices.last(), connected = true)
         val edits = mutableListOf<InventoryEdit>()
         setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }, link) } }
 
@@ -274,13 +302,13 @@ class InventoryViewTest : RobolectricTest() {
             afterSetup()
             open(DevicePage.Move("d3"))
         }
-        val link = androidx.compose.runtime.mutableStateOf(InventoryMatch(stock, stock.devices.last()))
+        val link = androidx.compose.runtime.mutableStateOf(InventoryMatch(stock, stock.devices.last(), connected = true))
         setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link.value) } }
         onNodeWithText("Büro").assertIsDisplayed()
         onNodeWithText("Raum").performClick()
         onNodeWithText("Küche").performClick()
         onNodeWithText("Küche").assertIsDisplayed()
-        runOnIdle { link.value = InventoryMatch(stock.copy(), stock.devices.last()) }
+        runOnIdle { link.value = InventoryMatch(stock.copy(), stock.devices.last(), connected = true) }
         onNodeWithText("Ohne Standort").assertIsDisplayed()
         onNodeWithText("Küche").assertDoesNotExist()
         onNodeWithText("Speichern").assertIsNotEnabled()
@@ -294,7 +322,7 @@ class InventoryViewTest : RobolectricTest() {
             open(DevicePage.Add)
             afterSetup()
         }
-        val link = InventoryMatch(stock, stock.devices.first())
+        val link = InventoryMatch(stock, stock.devices.first(), connected = true)
         setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link) } }
         onNodeWithText("Gerätedetails öffnen").assertIsDisplayed().performClick()
         runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.Detail("d1")) }
@@ -307,7 +335,7 @@ class InventoryViewTest : RobolectricTest() {
     @Test
     fun setupOfferRequiresSeparateConfirmationAndBackReturnsToTheList() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { afterSetup() }
-        val link = InventoryMatch(offered, offered.offers[1])
+        val link = InventoryMatch(offered, offered.offers[1], connected = true)
         val edits = mutableListOf<InventoryEdit>()
         setContent { ElementTheme { InventoryView(offered, nav, true, null, {}, {}, { edits.add(it) }, link) } }
         onNodeWithText("Geräteangebot prüfen").performClick()
@@ -324,10 +352,11 @@ class InventoryViewTest : RobolectricTest() {
     fun previousSetupMatchCannotReplaceManualChoiceOnAnotherRevision() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { afterSetup() }
         val stock = offered.copy(revision = "later")
-        val link = InventoryMatch(offered, offered.offers.first())
+        val link = InventoryMatch(offered, offered.offers.first(), connected = true)
         setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link) } }
         onNodeWithText("Review device offer").assertDoesNotExist()
-        onNodeWithText("Choose the device", substring = true).assertIsDisplayed()
+        onNodeWithText("Device match unconfirmed.", substring = true).assertIsDisplayed()
+        onNodeWithText("at the last check", substring = true).assertDoesNotExist()
         onNodeWithText("Lautsprecher").performClick()
         runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.Detail("d1")) }
     }

@@ -64,6 +64,7 @@ internal fun StatusCard(state: NodeStatus, refresh: () -> Unit) {
                     Text(
                         stringResource(
                             when {
+                                !state.paired && state.assigned -> R.string.screen_node_assigned_unpaired
                                 !state.paired -> R.string.screen_node_no_pair
                                 !state.connected -> R.string.screen_node_no_connection
                                 !state.assigned -> R.string.screen_node_no_profile
@@ -98,6 +99,7 @@ internal class StatusPreviews : PreviewParameterProvider<NodeStatus> {
         NodeStatus.Checking, NodeStatus.Unknown, NodeStatus.Verified(false, false, false, false),
         NodeStatus.Verified(true, false, true, false), NodeStatus.Verified(true, true, false, false),
         NodeStatus.Verified(true, true, true, false), NodeStatus.Verified(true, true, true, true),
+        NodeStatus.Verified(false, false, true, false),
     )
 }
 

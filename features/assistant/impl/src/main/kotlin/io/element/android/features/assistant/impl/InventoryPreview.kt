@@ -50,14 +50,18 @@ internal fun EmptyInventoryPreview() = ElementPreview {
     InventoryView(empty, remember { InventoryNavigation(false) }, false, InventoryNotice.Unconfirmed, {}, {}, {})
 }
 
+internal class ConnectionPreviews : PreviewParameterProvider<Boolean> {
+    override val values = sequenceOf(true, false)
+}
+
 @PreviewsDayNight
 @Composable
-internal fun InventorySetupReturnPreview() = ElementPreview {
+internal fun InventorySetupReturnPreview(@PreviewParameter(ConnectionPreviews::class) connected: Boolean) = ElementPreview {
     val stock = remember {
         PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList(), listOf(DeviceOffer("demo", "Radio", "speaker", "Demo")))
     }
     val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
-    InventoryView(stock, nav, true, null, {}, {}, {}, InventoryMatch(stock, stock.offers.single()))
+    InventoryView(stock, nav, true, null, {}, {}, {}, InventoryMatch(stock, stock.offers.single(), connected))
 }
 
 @PreviewsDayNight

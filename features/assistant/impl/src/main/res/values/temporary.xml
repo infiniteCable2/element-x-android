@@ -151,6 +151,7 @@
     <string name="screen_node_voice">Voice access granted</string>
     <string name="screen_node_yes">Yes</string>
     <string name="screen_node_no">No</string>
+    <string name="screen_node_assigned_unpaired">The device is assigned to your profile. The gateway currently reports no active pairing.</string>
     <string name="screen_node_no_pair">The gateway has not confirmed pairing. Check the device and refresh here before trying again.</string>
     <string name="screen_node_no_connection">Check Wi-Fi and gateway access on the device. Changing networks does not require pairing again.</string>
     <string name="screen_node_no_profile">A connection alone does not grant access. Ask the administrator to check the profile assignment.</string>
@@ -196,7 +197,7 @@
     <string name="screen_inventory_add">Add device</string>
     <string name="screen_inventory_proposal">Suggested location</string>
     <string name="screen_inventory_pending">After setup, select the device in your inventory to confirm its location. It may need to be assigned to your profile first.</string>
-    <string name="screen_inventory_pick">Choose the device from your list or check shared devices under Add device.</string>
+    <string name="screen_inventory_pick">Device match unconfirmed. Verify the device before adding it. The name alone is not enough.</string>
     <string name="screen_inventory_share_count">Shared with you · %1$d</string>
     <string name="screen_inventory_other_devices">Other devices</string>
     <string name="screen_inventory_charger_setup">Pairing a node alone does not grant charger access. The charger must be assigned to your profile and approved on the reader’s Wi-Fi network.</string>
@@ -261,6 +262,8 @@
     <string name="screen_inventory_setup_details">View device details</string>
     <string name="screen_inventory_dismiss_hint">Dismiss suggestion</string>
     <string name="screen_inventory_setup_offer">Review device offer</string>
+    <string name="screen_inventory_link_connected">The device was connected to the gateway at the last check.</string>
+    <string name="screen_inventory_link_offline">The device was paired and offline at the last check.</string>
     <string name="screen_inventory_link_pending">The device is paired. Tap Refresh to check the assignment again.</string>
     <string name="screen_inventory_link_unavailable">Pairing not yet confirmed. Tap Refresh to check the status without pairing again.</string>
 </resources>
