@@ -34,6 +34,7 @@ class ApprovedWifiAccess(@ApplicationContext private val context: Context) {
     val activeBand = mutableActiveBand.asStateFlow()
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var observers = 0
+    private var associationId = 0L
 
     fun hasIdentityPermission() = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     fun isLocationEnabled() = location?.let(LocationManagerCompat::isLocationEnabled) == true
@@ -94,8 +95,15 @@ class ApprovedWifiAccess(@ApplicationContext private val context: Context) {
         onlyIfCurrent: Boolean = false,
     ) {
         if (observer !== callback || (onlyIfCurrent && mutableConnection.value?.network != network)) return
-        mutableConnection.value = value
-        mutableActiveBand.value = if (band != null && value?.accessPoint != null) BandObservation(value, band) else null
+        // A fast A to B to A switch can be conflated by StateFlow. Keep an association only while it is continuous.
+        val previous = mutableConnection.value
+        val current = when {
+            value == null -> null
+            previous != null && previous.network == value.network && previous.accessPoint == value.accessPoint -> previous
+            else -> value.copy(associationId = ++associationId)
+        }
+        mutableConnection.value = current
+        mutableActiveBand.value = if (band != null && current?.accessPoint != null) BandObservation(current, band) else null
     }
 
     fun current(): Connection? {
@@ -103,11 +111,15 @@ class ApprovedWifiAccess(@ApplicationContext private val context: Context) {
         val manager = connectivity ?: return null
         return snapshot.takeIf {
             hasIdentityPermission() && isLocationEnabled() && manager.activeNetwork == it.network &&
-                manager.getNetworkCapabilities(it.network)?.isWifi() == true
+                manager.getNetworkCapabilities(it.network)?.isWifi() == true && mutableConnection.value === snapshot
         }
     }
 
-    data class Connection internal constructor(val network: Network, val accessPoint: AccessPoint?) {
+    data class Connection internal constructor(
+        val network: Network,
+        val accessPoint: AccessPoint?,
+        internal val associationId: Long = 0L,
+    ) {
         internal companion object {
             @RequiresApi(31)
             fun from(network: Network, wifi: WifiInfo?): Connection {
