@@ -93,33 +93,28 @@ class GoEChargerNetwork(
         if (!authorized()) return goEFailure(Reason.NOT_AUTHORIZED)
         if (!isCurrent(link)) return availabilityFailure() ?: goEFailure(Reason.GO_E_WIFI_CHANGED)
         val key = GoEAddressCache.Key(accessPoint.key, link.serial)
-        val lookupStarted = TimeSource.Monotonic.markNow()
-        val cached = addresses.get(key)
-        if (cached != null) {
-            val result = readAt(link, cached, CACHED_HTTP_TIMEOUT_MS, authorized, telemetry)
-            if (result is AndroidToolResult.Success) return result
-            addresses.remove(key)
-        }
-        val httpBudget = (HTTP_TIMEOUT_MS - lookupStarted.elapsedNow().inWholeMilliseconds).coerceAtLeast(1)
-        if (!authorized()) return goEFailure(Reason.NOT_AUTHORIZED)
-        if (!isCurrent(link)) return availabilityFailure() ?: goEFailure(Reason.GO_E_WIFI_CHANGED)
-        val nsd = context.getSystemService(NsdManager::class.java) ?: return goEFailure(Reason.UNSUPPORTED)
-        val evidence = GoEDiscoveryEvidence()
-        val resolved = try {
-            withTimeoutOrNull(DISCOVERY_TIMEOUT_MS) { discover(nsd, link, evidence).firstOrNull() }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: SecurityException) {
-            return goEFailure(Reason.PERMISSION_REQUIRED)
-        } catch (_: IllegalArgumentException) {
-            return goEFailure(Reason.GO_E_DISCOVERY_FAILED)
-        } catch (_: IllegalStateException) {
-            return goEFailure(Reason.GO_E_DISCOVERY_FAILED)
-        }
-        val address = resolved ?: evidence.fallbackAddress() ?: return evidence.failure()
-        return addresses.rememberOnSuccess(key, address, stillAuthorized = { authorized() && isCurrent(link) }) {
-            readAt(link, address, httpBudget, authorized, telemetry)
-        }
+        return addresses.readWithHint(
+            key,
+            stillAuthorized = { authorized() && isCurrent(link) },
+            resolve = {
+                if (!authorized()) return goEFailure(Reason.NOT_AUTHORIZED)
+                if (!isCurrent(link)) return availabilityFailure() ?: goEFailure(Reason.GO_E_WIFI_CHANGED)
+                val nsd = context.getSystemService(NsdManager::class.java) ?: return goEFailure(Reason.UNSUPPORTED)
+                val evidence = GoEDiscoveryEvidence()
+                val resolved = try {
+                    withTimeoutOrNull(DISCOVERY_TIMEOUT_MS) { discover(nsd, link, evidence).firstOrNull() }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: SecurityException) {
+                    return goEFailure(Reason.PERMISSION_REQUIRED)
+                } catch (_: IllegalArgumentException) {
+                    return goEFailure(Reason.GO_E_DISCOVERY_FAILED)
+                } catch (_: IllegalStateException) {
+                    return goEFailure(Reason.GO_E_DISCOVERY_FAILED)
+                }
+                resolved ?: evidence.fallbackAddress() ?: return evidence.failure()
+            },
+        ) { address, timeout -> readAt(link, address, timeout, authorized, telemetry) }
     }
 
     private suspend fun readAt(
@@ -372,13 +367,28 @@ internal class GoEAddressCache {
         addresses.remove(key)
     }
 
-    suspend fun rememberOnSuccess(
+    inline fun readWithHint(
         key: Key,
-        address: InetAddress,
-        stillAuthorized: suspend () -> Boolean,
-        read: suspend () -> AndroidToolResult,
+        stillAuthorized: () -> Boolean,
+        resolve: () -> InetAddress,
+        read: (InetAddress, Long) -> AndroidToolResult,
     ): AndroidToolResult {
-        val result = read()
+        val lookupStarted = TimeSource.Monotonic.markNow()
+        val cached = get(key)
+        var rejectedAddress: InetAddress? = null
+        if (cached != null) {
+            val result = read(cached, CACHED_HTTP_TIMEOUT_MS)
+            if (result is AndroidToolResult.Success) return result
+            remove(key)
+            if (result is AndroidToolResult.Failure && result.reason == Reason.GO_E_IDENTITY_MISMATCH) {
+                rejectedAddress = cached
+            }
+        }
+        val httpBudget = (HTTP_TIMEOUT_MS - lookupStarted.elapsedNow().inWholeMilliseconds).coerceAtLeast(1)
+        val address = resolve()
+        // Stale DNS-SD can point back to the device that just failed the serial check.
+        if (address == rejectedAddress) return goEFailure(Reason.GO_E_IDENTITY_MISMATCH)
+        val result = read(address, httpBudget)
         if (result is AndroidToolResult.Success && stillAuthorized()) remember(key, address)
         return result
     }

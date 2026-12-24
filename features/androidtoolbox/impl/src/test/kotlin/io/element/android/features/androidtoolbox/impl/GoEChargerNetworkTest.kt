@@ -468,6 +468,60 @@ class GoEChargerNetworkTest {
     }
 
     @Test
+    fun `a conflicting identity rules out the same address only for this lookup`() {
+        val cache = GoEAddressCache()
+        val key = GoEAddressCache.Key("sample-ap", "000123")
+        val previous = InetAddress.getByName("192.0.2.10")
+        val next = InetAddress.getByName("192.0.2.11")
+        val reads = mutableListOf<InetAddress>()
+        var first = true
+        fun lookup(resolved: InetAddress): AndroidToolResult = cache.readWithHint(key, stillAuthorized = { true }, resolve = { resolved }) { address, _ ->
+            reads.add(address)
+            val serial = if (first) "000124" else key.serial
+            first = false
+            response(200, """{"sse":"$serial","car":2}""").use { readGoEHttpResponse(it, key.serial, checkNotNull(address.hostAddress)) }
+        }
+
+        cache.remember(key, previous)
+        assertThat(lookup(previous)).isEqualTo(goEFailure(Reason.GO_E_IDENTITY_MISMATCH))
+        assertThat(reads).containsExactly(previous)
+        assertThat(cache.get(key)).isNull()
+        assertThat(lookup(previous)).isInstanceOf(AndroidToolResult.Success::class.java)
+        reads.clear()
+        first = true
+        assertThat(lookup(next)).isInstanceOf(AndroidToolResult.Success::class.java)
+        assertThat(reads).containsExactly(previous, next).inOrder()
+        assertThat(cache.get(key)).isEqualTo(next)
+    }
+
+    @Test
+    fun `a cached timeout permits a fresh read but still requires a matching serial`() {
+        val cache = GoEAddressCache()
+        val key = GoEAddressCache.Key("sample-ap", "000123")
+        val address = InetAddress.getByName("192.0.2.10")
+        for (serial in listOf("000124", "000123")) {
+            cache.remember(key, address)
+            var requests = 0
+            val result = cache.readWithHint(key, stillAuthorized = { true }, resolve = { address }) { target, _ ->
+                assertThat(target).isEqualTo(address)
+                if (++requests == 1) {
+                    goEFailure(Reason.GO_E_HTTP_TIMEOUT)
+                } else {
+                    response(200, """{"sse":"$serial","car":2}""").use { readGoEHttpResponse(it, key.serial, checkNotNull(target.hostAddress)) }
+                }
+            }
+            assertThat(requests).isEqualTo(2)
+            if (serial == key.serial) {
+                assertThat(result).isInstanceOf(AndroidToolResult.Success::class.java)
+                assertThat(cache.get(key)).isEqualTo(address)
+            } else {
+                assertThat(result).isEqualTo(goEFailure(Reason.GO_E_IDENTITY_MISMATCH))
+                assertThat(cache.get(key)).isNull()
+            }
+        }
+    }
+
+    @Test
     fun `named fallback exposes and remembers a result only after HTTP confirms the approved serial`() = runTest {
         val wlan = mockk<Network>()
         val address = InetAddress.getByAddress(byteArrayOf(10, 0, 0, 1))
@@ -477,7 +531,7 @@ class GoEChargerNetworkTest {
         val target = checkNotNull(evidence.fallbackAddress())
         val cache = GoEAddressCache()
         val key = GoEAddressCache.Key("sample-ap", "000123")
-        suspend fun read(body: String) = cache.rememberOnSuccess(key, target, stillAuthorized = { true }) {
+        suspend fun read(body: String) = cache.readWithHint(key, stillAuthorized = { true }, resolve = { target }) { _, _ ->
             response(200, body).use { readGoEHttpResponse(it, "000123", checkNotNull(target.hostAddress)) }
         }
 
