@@ -35,6 +35,8 @@ internal sealed interface InventoryItem {
     val kind: String
     val provider: String
     val siteId: String?
+    val roomId: String?
+    val room: String?
 }
 
 internal data class DeviceOffer(
@@ -44,6 +46,8 @@ internal data class DeviceOffer(
     override val provider: String,
     override val siteId: String? = null,
     override val agentGrants: Set<AgentGrant>? = null,
+    override val roomId: String? = null,
+    override val room: String? = null,
 ) : InventoryItem
 
 internal data class PersonalDevice(
@@ -53,8 +57,8 @@ internal data class PersonalDevice(
     override val provider: String,
     val editable: Boolean,
     override val siteId: String? = null,
-    val roomId: String? = null,
-    val room: String? = null,
+    override val roomId: String? = null,
+    override val room: String? = null,
     val placementPending: Boolean = false,
     override val agentGrants: Set<AgentGrant>? = null,
     val statusPath: StatusPath? = null,
@@ -93,9 +97,12 @@ internal data class PersonalInventory(
     fun site(id: String?) = bySite[id]
     fun room(id: String?) = byRoom[id]
     fun emptySite(id: String) = rooms.none { it.siteId == id } && devices.none { it.siteId == id } && offers.none { it.siteId == id }
-    fun emptyRoom(room: SiteRoom) = devices.none {
-        it.roomId == room.id || it.siteId == room.siteId && it.roomId == null && it.room?.nameKey() == room.name.nameKey()
-    }
+    private fun InventoryItem.uses(target: SiteRoom) = roomId == target.id ||
+        roomId == null && siteId == target.siteId && room?.nameKey() == target.name.nameKey()
+
+    fun hasOffer(target: SiteRoom) = offers.any { it.uses(target) }
+    fun hasLegacyDevice(target: SiteRoom) = devices.any { it.roomId == null && it.uses(target) }
+    fun emptyRoom(target: SiteRoom) = !hasOffer(target) && devices.none { it.uses(target) }
 }
 
 // Compare like the gateway, while keeping the original spelling in the editor and on the wire.
@@ -204,8 +211,15 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
                 val offer = DeviceOffer(
                     row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.optional("siteId"),
                     agentGrants = row.agentGrants(),
+                    roomId = row.optional("roomId"),
+                    room = if ("room" in row) row.text("room", 48) else null,
                 )
                 require(offer.siteId == null || offer.siteId in sites)
+                if (offer.roomId != null) {
+                    require(offer.room == null && offer.siteId != null && rooms[offer.roomId]?.siteId == offer.siteId)
+                } else if (offer.room != null) {
+                    require(rooms.values.any { it.siteId == offer.siteId && it.name == offer.room })
+                }
                 require(offer.id !in devices && offers.put(offer.id, offer) == null)
             }
         }
@@ -272,7 +286,8 @@ internal fun PersonalInventory.parameters(edit: InventoryEdit) = buildJsonObject
             name(edit.name)
         }
         is InventoryEdit.RenameRoom -> {
-            checkRoom(edit.id)
+            val target = checkRoom(edit.id)
+            require(!hasOffer(target) && !hasLegacyDevice(target))
             put("action", "room.rename")
             put("roomId", edit.id)
             name(edit.name)

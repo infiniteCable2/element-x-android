@@ -17,7 +17,9 @@ import io.element.android.libraries.designsystem.theme.components.Button
 
 @Composable
 private fun DeviceOffer.subtitle(stock: PersonalInventory) = stringResource(
-    R.string.screen_inventory_offer_source, stock.filterName(LocationFilter(siteId)), provider,
+    R.string.screen_inventory_offer_source,
+    listOfNotNull(stock.filterName(LocationFilter(siteId)), stock.assignedRoom(roomId, room)).joinToString(" · "),
+    provider,
 )
 
 internal val PersonalInventory.visibleOffers: List<DeviceOffer>

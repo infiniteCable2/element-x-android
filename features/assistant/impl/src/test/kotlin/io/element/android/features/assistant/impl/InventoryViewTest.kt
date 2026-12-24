@@ -38,6 +38,21 @@ class InventoryViewTest : RobolectricTest() {
     )
 
     @Test
+    fun offerIdentifiesTheRoomBeforeAcceptanceAndPreventsEditingItsPlacement() = runAndroidComposeUiTest<ComponentActivity> {
+        val offer = DeviceOffer("tv", "TV", "television", "google-tv", "s2", roomId = "b")
+        val stock = sampleInventory().copy(offers = listOf(offer))
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Offers) }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected write") }) } }
+        onNodeWithText("Büro · Küche · Anbieter google-tv").assertIsDisplayed()
+        onNodeWithText("TV").performClick()
+        onNodeWithText("Büro · Küche · Anbieter google-tv").assertIsDisplayed()
+        runOnIdle { nav.open(DevicePage.Room("s2", "b")) }
+        onNodeWithText("Entfernen").assertDoesNotExist()
+        onNodeWithText("Speichern").assertDoesNotExist()
+        onNodeWithText("Geräteangebot", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun locationAndRoomNamedLikeEmptyOptionsStillSendTheirRealIds() = runAndroidComposeUiTest<ComponentActivity> {
         val stock = sampleInventory().copy(
             sites = listOf(Site("s1", "Ohne Standort", true)),

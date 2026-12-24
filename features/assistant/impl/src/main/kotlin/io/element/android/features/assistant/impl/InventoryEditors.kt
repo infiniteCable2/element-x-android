@@ -73,6 +73,18 @@ internal fun RoomEditor(page: DevicePage.Room, stock: PersonalInventory, nav: In
     if (page.id != null && room == null) return InventoryNote(R.string.screen_inventory_missing)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         InventoryHeading(stock.siteLabel(site))
+        if (room != null && stock.canEdit(site)) {
+            val reason = when {
+                stock.hasOffer(room) -> R.string.screen_inventory_room_offer
+                stock.hasLegacyDevice(room) -> R.string.screen_inventory_room_legacy
+                else -> null
+            }
+            if (reason != null) {
+                Text(stock.roomLabel(room))
+                InventoryNote(reason)
+                return@Column
+            }
+        }
         NameEditor(
             room?.name, room?.let { stock.roomLabel(it) }, stock.canEdit(site), room != null && stock.emptyRoom(room),
             onRemove = {

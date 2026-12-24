@@ -230,6 +230,8 @@
     <string name="screen_inventory_offers">Shared with you</string>
     <string name="screen_inventory_offers_hint">Choose a device that is already set up.</string>
     <string name="screen_inventory_physical">Set up a new device</string>
+    <string name="screen_inventory_room_offer">A device offered to you is assigned to this room. Review the offer before renaming or removing the room.</string>
+    <string name="screen_inventory_room_legacy">A device uses only the room name. Update its room assignment first.</string>
     <string name="screen_inventory_offer_source">%1$s · Provider %2$s</string>
     <string name="screen_inventory_offer_gone">This selection is no longer available. Refresh My devices.</string>
     <string name="screen_inventory_accept_hint">This adds the device to your list. Its location and permissions stay the same.</string>

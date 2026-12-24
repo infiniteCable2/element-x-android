@@ -326,6 +326,48 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun offeredRoomsStayOccupiedUntilAcceptanceAndDoNotBlockAnUnrelatedRoom() = runTest {
+        val places = first.replace("\"rooms\":[]", """"rooms":[{"id":"a","siteId":"s","name":"Raum"}]""")
+            .replace("\"nextOffset\":1", "\"nextOffset\":2")
+        for (reference in listOf(""""roomId":"a"""", """"room":"Raum"""")) {
+            val item = offered.dropLast(1) + ""","siteId":"s",$reference}"""
+            val view = Gateway(places, offersPage(item)).readInventory()
+            assertThat(view.emptyRoom(view.rooms.single())).isFalse()
+            for (edit in listOf(InventoryEdit.RemoveRoom("a"), InventoryEdit.RenameRoom("a", "Flur"))) {
+                assertThat(runCatching { view.parameters(edit) }.isFailure).isTrue()
+            }
+            assertThat(view.parameters(InventoryEdit.Accept("o")).keys).containsExactly("action", "revision", "deviceId")
+        }
+        val empty = Gateway(places, offersPage(offered)).readInventory()
+        assertThat(empty.emptyRoom(empty.rooms.single())).isTrue()
+        val legacy = stock.copy(offers = listOf(DeviceOffer("o", "TV", "television", "test", "s1", room = "KÜCHE")))
+        assertThat(legacy.emptyRoom(stock.rooms.last())).isTrue()
+        assertThat(legacy.parameters(InventoryEdit.RemoveRoom("b"))["roomId"]).isEqualTo(JsonPrimitive("b"))
+    }
+
+    @Test
+    fun aRoomReferencedOnlyByNameStaysProtectedUntilTheDeviceIsAssignedById() {
+        val lamp = stock.devices.first().copy(roomId = null, room = "KÜCHE")
+        val view = stock.copy(devices = listOf(lamp))
+        assertThat(runCatching { view.parameters(InventoryEdit.RenameRoom("a", "Flur")) }.isFailure).isTrue()
+        assertThat(view.parameters(InventoryEdit.Move(lamp.id, "s1", "a"))["roomId"]).isEqualTo(JsonPrimitive("a"))
+        assertThat(view.parameters(InventoryEdit.RenameRoom("b", "Flur"))["name"]).isEqualTo(JsonPrimitive("Flur"))
+    }
+
+    @Test
+    fun offeredRoomsRejectBrokenPlacementAndAmbiguousFields() = runTest {
+        val places = first.replace("\"rooms\":[]", """"rooms":[{"id":"a","siteId":"s","name":"Raum"}]""")
+            .replace("\"nextOffset\":1", "\"nextOffset\":2")
+        for (fields in listOf(
+            """"siteId":"s","roomId":"missing"""", """"roomId":"a"""", """"room":"Raum"""",
+            """"siteId":"s","room":"Other"""", """"siteId":"s","roomId":"a","room":"Raum"""",
+        )) {
+            val item = offered.dropLast(1) + ",$fields}"
+            assertThat(runCatching { Gateway(places, offersPage(item)).readInventory() }.isFailure).isTrue()
+        }
+    }
+
+    @Test
     fun exactMutationsUseOnlyRevisionAndScopedKeys() {
         val commands = mapOf(
             InventoryEdit.CreateSite(" A ") to """"action":"site.create","name":"A"""",
