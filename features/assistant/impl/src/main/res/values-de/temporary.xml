@@ -256,7 +256,7 @@
     <string name="screen_inventory_tv_changed">Das Netzwerk hat sich geändert. Starte die Suche im gewünschten WLAN erneut.</string>
     <string name="screen_inventory_tv_error">Android konnte die lokale Suche nicht ausführen. Versuche es später erneut.</string>
     <string name="screen_inventory_access_paused">Zugriff pausiert</string>
-    <string name="screen_inventory_placement_pending">Der Zugriff ruht. Nach dem Standortwechsel muss die Verbindung geprüft werden.</string>
+    <string name="screen_inventory_placement_pending">Der Zugriff ruht. Prüfe die Zuordnung und die Verbindung des Geräts.</string>
     <string name="screen_inventory_agent_grants">Freigaben für deinen Agenten</string>
     <string name="screen_inventory_grants_unknown">Keine verlässlichen Angaben.</string>
     <string name="screen_inventory_grants_none">Für dieses Gerät sind keine Freigaben eingerichtet.</string>
