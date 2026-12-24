@@ -61,6 +61,7 @@ internal fun PersonalInventory.grouped(filter: LocationFilter?): List<DeviceGrou
 /** Foreground only. Selection never crosses an operator, profile target or activity. */
 internal class InventoryNavigation(private val sitesOnly: Boolean) {
     private var locationFromList = false
+    private var movedDeviceId: String? = null
     private val first = if (sitesOnly) DevicePage.Places else DevicePage.List
     var page by mutableStateOf<DevicePage>(first)
         private set
@@ -74,12 +75,23 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
         private set
 
     fun select(next: LocationFilter?) {
+        movedDeviceId = null
         if (filter != next) list = LazyListState()
         filter = next
         page = DevicePage.List
     }
 
+    fun afterMove(deviceId: String) {
+        done()
+        select(null)
+        movedDeviceId = deviceId
+    }
+
     fun reconcile(stock: PersonalInventory) {
+        // A rejected move or a lost confirmation can leave the device at a different site.
+        movedDeviceId?.let { id ->
+            select(stock.devices.singleOrNull { it.id == id }?.let { LocationFilter(it.siteId) })
+        }
         if (filter?.id != null && stock.site(filter?.id) == null) {
             filter = null
             list = LazyListState()
@@ -88,6 +100,7 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
     }
 
     fun open(next: DevicePage) {
+        movedDeviceId = null
         if (next is DevicePage.Location) locationFromList = page == DevicePage.List
         if (next == DevicePage.Add) {
             proposal = filter

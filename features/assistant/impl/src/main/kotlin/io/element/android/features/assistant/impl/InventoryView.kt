@@ -51,7 +51,7 @@ internal fun InventoryView(
     val page = nav.page
     val linked = if (nav.chooseAfterSetup) match?.forStock(stock) else null
     val retry = recheck?.takeIf { nav.chooseAfterSetup && page == DevicePage.List }
-    LaunchedEffect(stock) { nav.reconcile(stock) }
+    LaunchedEffect(stock, notice) { nav.reconcile(stock) }
     val up = { if (!nav.back()) back() }
     BackHandler(onBack = up)
     Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {

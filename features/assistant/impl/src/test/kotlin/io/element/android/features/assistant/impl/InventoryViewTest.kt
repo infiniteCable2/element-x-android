@@ -712,6 +712,61 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun refusedMoveKeepsTheDeviceAtItsActualSite() = checkMoveReadback(InventoryNotice.ChangeDenied, "s1")
+
+    @Test
+    fun unconfirmedMoveFollowsTheUnassignedDeviceFromReadback() = checkMoveReadback(InventoryNotice.Unconfirmed, null)
+
+    @Test
+    fun confirmedMoveShowsThePausedDeviceAtItsNewSite() = checkMoveReadback(null, "s2")
+
+    @Test
+    fun missingDeviceAfterMoveDoesNotSelectANamesake() = checkMoveReadback(InventoryNotice.Unconfirmed, "s2", removed = true)
+
+    private fun checkMoveReadback(notice: InventoryNotice?, site: String?, removed: Boolean = false) = runAndroidComposeUiTest<ComponentActivity> {
+        val original = sampleInventory()
+        val device = original.devices.first()
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s1"))
+            open(DevicePage.Move(device.id))
+        }
+        val stock = androidx.compose.runtime.mutableStateOf(original)
+        val message = androidx.compose.runtime.mutableStateOf<InventoryNotice?>(null)
+        val edits = mutableListOf<InventoryEdit>()
+        setContent {
+            ElementTheme {
+                InventoryView(stock.value, nav, true, message.value, {}, {}, {
+                    edits.add(it)
+                    message.value = notice
+                    if (notice != InventoryNotice.ChangeDenied) {
+                        val actual = device.copy(siteId = site, roomId = null, placementPending = true)
+                        val returned = if (removed) actual.copy(id = "another") else actual
+                        stock.value = original.copy(revision = "revision-B", devices = listOf(returned))
+                    }
+                })
+            }
+        }
+        onNodeWithText("Standort").performClick()
+        onNodeWithText("Büro").performClick()
+        onNodeWithText("Speichern").performClick()
+        runOnIdle {
+            assertThat(edits).containsExactly(InventoryEdit.Move(device.id, "s2", null))
+            assertThat(nav.filter).isEqualTo(if (removed) null else LocationFilter(site))
+        }
+        onNodeWithText(device.name).assertIsDisplayed()
+        when (notice) {
+            InventoryNotice.ChangeDenied -> onNodeWithText("Das Gateway hat die Änderung abgelehnt.", substring = true).assertIsDisplayed()
+            InventoryNotice.Unconfirmed -> onNodeWithText("Änderung nicht bestätigt.", substring = true).assertIsDisplayed()
+            else -> onNodeWithText("Zugriff pausiert").assertIsDisplayed()
+        }
+        runOnIdle {
+            nav.select(LocationFilter("s1"))
+            stock.value = stock.value.copy(revision = "revision-C")
+        }
+        runOnIdle { assertThat(nav.filter).isEqualTo(LocationFilter("s1")) }
+    }
+
+    @Test
     fun removingTheLocationNeedsExplicitSave() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false)
         val edits = mutableListOf<InventoryEdit>()

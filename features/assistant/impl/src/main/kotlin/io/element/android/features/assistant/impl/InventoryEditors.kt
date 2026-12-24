@@ -223,8 +223,7 @@ internal fun DeviceAssignment(
         }
         Button(
             stringResource(R.string.screen_inventory_save), {
-                nav.done()
-                nav.select(LocationFilter(site))
+                nav.afterMove(device.id)
                 update(InventoryEdit.Move(device.id, site, room))
             }, Modifier.fillMaxWidth(),
             enabled = (site == null || sites.any { it.id == site }) &&
