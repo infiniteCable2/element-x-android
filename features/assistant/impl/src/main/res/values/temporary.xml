@@ -197,6 +197,9 @@
     <string name="screen_inventory_proposal">Suggested location</string>
     <string name="screen_inventory_pending">After setup, select the device in your inventory to confirm its location. It may need to be assigned to your profile first.</string>
     <string name="screen_inventory_pick">Choose the device from your list or check shared devices under Add device.</string>
+    <string name="screen_inventory_share_count">Shared with you · %1$d</string>
+    <string name="screen_inventory_other_devices">Other devices</string>
+    <string name="screen_inventory_charger_setup">Pairing a node alone does not grant charger access. The charger must be assigned to your profile and approved on the reader’s Wi-Fi network.</string>
     <string name="screen_inventory_more">Device type</string>
     <string name="screen_inventory_vehicle">Vehicle</string>
     <string name="screen_inventory_tv">TV and media</string>

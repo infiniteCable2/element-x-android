@@ -15,6 +15,8 @@ internal class InventoryPreviews : PreviewParameterProvider<DevicePage> {
         DevicePage.Offers, DevicePage.Accept("tv", "0".repeat(64)),
         DevicePage.Guide(DeviceGroup.Media), DevicePage.GoogleTv,
         DevicePage.Detail("e"), DevicePage.Accept("light", "0".repeat(64)),
+        DevicePage.Guide(DeviceGroup.Light), DevicePage.Guide(DeviceGroup.Charging),
+        DevicePage.Guide(DeviceGroup.Vehicle), DevicePage.Guide(DeviceGroup.Sound),
     )
 }
 

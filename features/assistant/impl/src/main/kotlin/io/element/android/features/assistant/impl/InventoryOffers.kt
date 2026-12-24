@@ -20,16 +20,20 @@ private fun DeviceOffer.subtitle(stock: PersonalInventory) = stringResource(
     R.string.screen_inventory_offer_source, stock.filterName(LocationFilter(siteId)), provider,
 )
 
-internal fun LazyListScope.offeredDevices(stock: PersonalInventory, nav: InventoryNavigation) {
-    if (!stock.canManage || stock.offers.isEmpty()) {
-        item { InventoryNote(R.string.screen_inventory_offer_gone) }
+internal val PersonalInventory.visibleOffers: List<DeviceOffer>
+    get() = if (canManage) offers else emptyList()
+
+internal fun LazyListScope.offeredDevices(stock: PersonalInventory, nav: InventoryNavigation, group: DeviceGroup? = null) {
+    val matching = stock.visibleOffers.filter { group == null || it.group() == group }
+    if (matching.isEmpty()) {
+        if (group == null || group.requiresOffer) item { InventoryNote(R.string.screen_inventory_offer_gone) }
         return
     }
-    stock.offers.groupBy { it.label() }.forEach { (category, offers) ->
+    matching.groupBy { if (group == null) it.label() else R.string.screen_inventory_offers }.forEach { (category, offers) ->
         item("category:$category") { InventoryHeading(stringResource(category)) }
         items(offers, key = { "offer:" + it.id }) { offer ->
             InventoryRow(stock.display(offer), offer.icon(), offer.subtitle(stock)) {
-                nav.open(DevicePage.Accept(offer.id, stock.revision))
+                nav.open(DevicePage.Accept(offer.id, stock.revision, group))
             }
         }
     }

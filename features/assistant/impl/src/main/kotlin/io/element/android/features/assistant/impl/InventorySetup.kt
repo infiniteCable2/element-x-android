@@ -13,41 +13,40 @@ import androidx.compose.ui.unit.dp
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.theme.components.Button
 
-private fun InventoryItem.group() = when (kind) {
+internal fun InventoryItem.group() = when (kind) {
     "vehicle", "dashcam" -> DeviceGroup.Vehicle
     "media_receiver", "television" -> DeviceGroup.Media
     "speaker" -> DeviceGroup.Sound
     "thermostat" -> DeviceGroup.Heating
     "ev_charger" -> DeviceGroup.Charging
-    else -> null
+    "computer" -> DeviceGroup.Computer
+    "switch" -> DeviceGroup.Switch
+    "light" -> DeviceGroup.Light
+    else -> DeviceGroup.Other
 }
 
 @StringRes
 internal fun InventoryItem.label() = when (kind) {
     "dashcam" -> R.string.screen_inventory_camera
-    "computer" -> R.string.screen_inventory_computer
-    "light" -> R.string.screen_inventory_light
-    "switch" -> R.string.screen_inventory_switch
-    else -> group()?.label ?: R.string.screen_inventory_generic
+    else -> group().let { if (it == DeviceGroup.Other) R.string.screen_inventory_generic else it.label }
 }
 
 @Composable
 internal fun InventoryItem.icon(): ImageVector = when (kind) {
     "dashcam" -> CompoundIcons.VideoCall()
-    "computer" -> CompoundIcons.Computer()
-    "switch" -> CompoundIcons.AdvancedSettings()
-    "light" -> CompoundIcons.Home()
-    else -> group()?.icon() ?: CompoundIcons.Devices()
+    else -> group().icon()
 }
 
 @Composable
 private fun DeviceGroup.icon() = when (this) {
     DeviceGroup.Vehicle -> CompoundIcons.LocationNavigator()
-    DeviceGroup.Media -> CompoundIcons.Computer()
+    DeviceGroup.Media, DeviceGroup.Computer -> CompoundIcons.Computer()
     DeviceGroup.Sound -> CompoundIcons.VolumeOn()
-    DeviceGroup.Heating -> CompoundIcons.Home()
+    DeviceGroup.Heating, DeviceGroup.Light -> CompoundIcons.Home()
     DeviceGroup.Charging -> CompoundIcons.Time()
     DeviceGroup.Network -> CompoundIcons.Link()
+    DeviceGroup.Switch -> CompoundIcons.AdvancedSettings()
+    DeviceGroup.Other -> CompoundIcons.Devices()
 }
 
 @Composable
@@ -81,8 +80,13 @@ internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPa
             InventoryNote(R.string.screen_inventory_setup_right)
         }
         InventoryHeading(stringResource(R.string.screen_inventory_more))
+        val counts = stock.visibleOffers.groupingBy { it.group() }.eachCount()
         DeviceGroup.entries.forEach { group ->
-            InventoryRow(stringResource(group.label), group.icon()) { nav.open(DevicePage.Guide(group)) }
+            val count = counts[group] ?: 0
+            if (count > 0 || !group.requiresOffer) {
+                val detail = if (count > 0) stringResource(R.string.screen_inventory_share_count, count) else null
+                InventoryRow(stringResource(group.label), group.icon(), detail) { nav.open(DevicePage.Guide(group)) }
+            }
         }
     }
 }
@@ -91,16 +95,23 @@ internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPa
 internal fun CategoryGuide(kind: DeviceGroup, nav: InventoryNavigation, canPair: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (kind) {
-            DeviceGroup.Vehicle -> InventoryNote(R.string.screen_node_car_hint)
+            DeviceGroup.Vehicle -> {
+                InventoryHeading(stringResource(R.string.screen_node_car))
+                InventoryNote(R.string.screen_node_car_hint)
+            }
             DeviceGroup.Sound -> {
+                InventoryHeading(stringResource(R.string.screen_node_show))
                 InventoryNote(R.string.screen_node_show_hint)
+                InventoryHeading(stringResource(R.string.screen_node_dot))
                 InventoryNote(R.string.screen_node_dot_hint)
             }
             DeviceGroup.Network -> InventoryNote(R.string.screen_node_board_hint)
             DeviceGroup.Media -> InventoryRow(
                 stringResource(R.string.screen_inventory_google_tv), kind.icon(), stringResource(R.string.screen_inventory_tv_local),
             ) { nav.open(DevicePage.GoogleTv) }
-            else -> InventoryNote(R.string.screen_inventory_no_setup)
+            DeviceGroup.Charging -> InventoryNote(R.string.screen_inventory_charger_setup)
+            DeviceGroup.Heating -> InventoryNote(R.string.screen_inventory_no_setup)
+            else -> Unit
         }
         if (kind == DeviceGroup.Vehicle || kind == DeviceGroup.Sound) {
             if (canPair) {

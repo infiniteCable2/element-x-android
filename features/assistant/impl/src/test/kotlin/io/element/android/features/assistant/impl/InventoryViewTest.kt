@@ -449,6 +449,121 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun onlySharedKindsExtendTheSetupMenuAndAnUnknownKindNeverEnablesPairing() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
+        val state = androidx.compose.runtime.mutableStateOf(offered.copy(offers = listOf(
+            DeviceOffer("new", "Sensor A", "weather_sensor", "example"),
+            DeviceOffer("new2", "Sensor B", "weather_sensor", "example"),
+            DeviceOffer("pc", "PC A", "computer", "windows-remote"),
+            DeviceOffer("sw", "Switch A", "switch", "fritz"),
+        )))
+        setContent { ElementTheme { InventoryView(state.value, nav, true, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Licht").assertDoesNotExist()
+        onNodeWithText("Schalter").performScrollTo().performClick()
+        onNodeWithText("Switch A").assertIsDisplayed()
+        onNodeWithText("Sensor A").assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Computer").performScrollTo().performClick()
+        onNodeWithText("PC A").assertIsDisplayed()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Für dich freigegeben · 2").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Weitere Geräte").performClick()
+        onNodeWithText("Sensor A").assertIsDisplayed()
+        onNodeWithText("Sensor B").assertIsDisplayed()
+        onNodeWithText("Gerät koppeln").assertDoesNotExist()
+        runOnIdle { state.value = state.value.copy(canManage = false) }
+        onNodeWithText("Sensor A").assertDoesNotExist()
+        onNodeWithText("Sensor B").assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Weitere Geräte").assertDoesNotExist()
+        onNodeWithText("Für dich freigegeben · 2").assertDoesNotExist()
+    }
+
+    @Test
+    fun categoryOffersUseOnlyMatchingDevicesAndKeepTheSelectedLocationSeparate() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s1"))
+            open(DevicePage.Add)
+        }
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(offered, nav, false, null, {}, {}, { edits.add(it) }) } }
+        onNodeWithText("Licht").performScrollTo().performClick()
+        onNodeWithText("Gerät koppeln").assertDoesNotExist()
+        onNodeWithText("TV · one").assertDoesNotExist()
+        onNodeWithText("Bürolampe").performClick()
+        onNodeWithText("Büro · Anbieter govee").assertIsDisplayed()
+        onNodeWithText("Abbrechen").performScrollTo().performClick()
+        onNodeWithText("Licht").assertIsDisplayed()
+        runOnIdle {
+            assertThat(nav.proposal).isEqualTo(LocationFilter("s1"))
+            assertThat(edits).isEmpty()
+        }
+        onNodeWithText("Bürolampe").performClick()
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().performClick()
+        runOnIdle {
+            assertThat(nav.filter).isNull()
+            assertThat(nav.proposal).isNull()
+            assertThat(edits).containsExactly(InventoryEdit.Accept("desk"))
+        }
+    }
+
+    @Test
+    fun mediaGuideSeparatesLocalSearchFromAlreadyConfiguredDevices() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
+        val state = androidx.compose.runtime.mutableStateOf(offered)
+        setContent { ElementTheme { InventoryView(state.value, nav, true, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("TV und Medien").performScrollTo().performClick()
+        onNodeWithText("Google TV").assertIsDisplayed()
+        onNodeWithText("Im WLAN suchen").assertDoesNotExist()
+        onNodeWithText("Bürolampe").assertDoesNotExist()
+        onNodeWithText("TV · one").performClick()
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertExists()
+        runOnIdle { state.value = offered.copy(revision = "B") }
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertDoesNotExist()
+        onNodeWithText("Zurück").performClick()
+        runOnIdle { assertThat(nav.page).isEqualTo(DevicePage.Guide(DeviceGroup.Media)) }
+        onNodeWithText("TV · two").assertExists()
+        runOnIdle { state.value = offered.copy(canManage = false) }
+        onNodeWithText("TV · two").assertDoesNotExist()
+        onNodeWithText("Für dich freigegeben").assertDoesNotExist()
+        onNodeWithText("Google TV").assertExists()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Licht").assertDoesNotExist()
+    }
+
+    @Test
+    fun chargerOfferDoesNotEnableNodeSetupOrImplicitAcceptance() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
+        val state = androidx.compose.runtime.mutableStateOf(offered.copy(offers = listOf(DeviceOffer("ev", "Garage", "ev_charger", "goe"))))
+        setContent { ElementTheme { InventoryView(state.value, nav, true, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Laden").performScrollTo().performClick()
+        onNodeWithText("Gerät koppeln").assertDoesNotExist()
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertDoesNotExist()
+        onNodeWithText("Garage").assertIsDisplayed()
+        runOnIdle { state.value = offered }
+        onNodeWithText("Garage").assertDoesNotExist()
+        onNodeWithText("Für dich freigegeben").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w412dp-h880dp")
+    fun vehicleOfferDoesNotBecomeACommaPairing() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Guide(DeviceGroup.Vehicle)) }
+        val stock = offered.copy(offers = listOf(
+            DeviceOffer("v", "Demo", "vehicle", "smartcar"),
+            DeviceOffer("c", "Demo", "dashcam", "comma-sensors"),
+        ))
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Comma 4").assertIsDisplayed()
+        onNodeWithText("Demo · v").performScrollTo().performClick()
+        onNodeWithText("No location · Provider smartcar").assertIsDisplayed()
+        onNodeWithText("Cancel").performScrollTo().performClick()
+        onNodeWithText("Demo · c").performScrollTo().performClick()
+        onNodeWithText("No location · Provider comma-sensors").assertIsDisplayed()
+        runOnIdle { assertThat(nav.page).isInstanceOf(DevicePage.Accept::class.java) }
+    }
+
+    @Test
     fun offersAreIndependentOfNodeSetupAndStaleConfirmationIsRemoved() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
         val state = androidx.compose.runtime.mutableStateOf(offered)

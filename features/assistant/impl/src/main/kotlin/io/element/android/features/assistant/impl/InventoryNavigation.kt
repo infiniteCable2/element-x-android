@@ -29,18 +29,22 @@ internal sealed interface DevicePage {
     data object Add : DevicePage
     data object Offers : DevicePage
     data object GoogleTv : DevicePage
-    data class Accept(val id: String, val revision: String) : DevicePage
+    data class Accept(val id: String, val revision: String, val fromGroup: DeviceGroup? = null) : DevicePage
     data class Guide(val kind: DeviceGroup) : DevicePage
     data object Setup : DevicePage
 }
 
-internal enum class DeviceGroup(val label: Int) {
+internal enum class DeviceGroup(val label: Int, val requiresOffer: Boolean = false) {
     Vehicle(R.string.screen_inventory_vehicle),
     Media(R.string.screen_inventory_tv),
     Sound(R.string.screen_inventory_sound),
     Heating(R.string.screen_inventory_heat),
     Charging(R.string.screen_inventory_charger),
     Network(R.string.screen_inventory_network),
+    Light(R.string.screen_inventory_light, requiresOffer = true),
+    Switch(R.string.screen_inventory_switch, requiresOffer = true),
+    Computer(R.string.screen_inventory_computer, requiresOffer = true),
+    Other(R.string.screen_inventory_other_devices, requiresOffer = true),
 }
 
 internal data class LocationFilter(val id: String?) // null id means explicitly unassigned. No filter means all.
@@ -113,7 +117,11 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
             is DevicePage.Room -> DevicePage.Location(current.siteId)
             is DevicePage.Move -> DevicePage.Detail(current.id)
             DevicePage.GoogleTv -> DevicePage.Guide(DeviceGroup.Media)
-            is DevicePage.Accept -> if (chooseAfterSetup) DevicePage.List else DevicePage.Offers
+            is DevicePage.Accept -> when {
+                chooseAfterSetup -> DevicePage.List
+                current.fromGroup != null -> DevicePage.Guide(current.fromGroup)
+                else -> DevicePage.Offers
+            }
             DevicePage.Offers, is DevicePage.Guide, DevicePage.Setup -> DevicePage.Add
         }
         return true

@@ -197,6 +197,9 @@
     <string name="screen_inventory_proposal">Vorschlag für die Zuordnung</string>
     <string name="screen_inventory_pending">Wähle das Gerät nach der Einrichtung im Bestand aus und bestätige den Standort. Eventuell muss es zuerst deinem Profil zugeordnet werden.</string>
     <string name="screen_inventory_pick">Wähle das Gerät in der Liste oder prüfe die Angebote unter „Gerät hinzufügen“.</string>
+    <string name="screen_inventory_share_count">Für dich freigegeben · %1$d</string>
+    <string name="screen_inventory_other_devices">Weitere Geräte</string>
+    <string name="screen_inventory_charger_setup">Eine gekoppelte Node allein gibt keine Wallbox frei. Die Wallbox muss deinem Profil und dem freigegebenen WLAN des Lesers zugeordnet sein.</string>
     <string name="screen_inventory_more">Gerätetyp</string>
     <string name="screen_inventory_vehicle">Fahrzeug</string>
     <string name="screen_inventory_tv">TV und Medien</string>
