@@ -67,7 +67,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                 back = back, refresh = { model.show() }, update = { model.updateInventory(content, it) }, match = content.match,
                 requestAccess = if (content.canUpgrade) ({ model.requestPairingAccess(content) }) else null,
                 recheck = (content.link as? InventoryLink.Pending)?.let {
-                    InventoryRecheck(it.pairingConfirmed) { model.recheckInventoryLink(content) }
+                    InventoryRecheck(it.state) { model.recheckInventoryLink(content) }
                 },
             )
         }

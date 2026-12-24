@@ -67,17 +67,26 @@ internal fun InventorySetupReturnPreview(@PreviewParameter(ConnectionPreviews::c
 @PreviewsDayNight
 @Composable
 internal fun InventoryPendingLinkPreview() = ElementPreview {
-    val stock = remember { PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList()) }
-    val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
-    InventoryView(stock, nav, true, null, {}, {}, {}, recheck = InventoryRecheck(pairingConfirmed = true) {})
+    PendingInventoryPreview(InventoryLink.Pending.State.Paired)
+}
+
+@PreviewsDayNight
+@Composable
+internal fun InventoryAssignedLinkPreview() = ElementPreview {
+    PendingInventoryPreview(InventoryLink.Pending.State.Assigned)
 }
 
 @PreviewsDayNight
 @Composable
 internal fun InventoryUnverifiedLinkPreview() = ElementPreview {
+    PendingInventoryPreview(InventoryLink.Pending.State.Unavailable)
+}
+
+@Composable
+private fun PendingInventoryPreview(state: InventoryLink.Pending.State) {
     val stock = remember { PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList()) }
     val nav = remember { InventoryNavigation(false).apply { afterSetup() } }
-    InventoryView(stock, nav, true, null, {}, {}, {}, recheck = InventoryRecheck(pairingConfirmed = false) {})
+    InventoryView(stock, nav, true, null, {}, {}, {}, recheck = InventoryRecheck(state) {})
 }
 
 @PreviewsDayNight

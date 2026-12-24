@@ -49,18 +49,19 @@ private fun JsonObject.verifiedStatus(ref: NodeReference): NodeStatus.Verified {
 
 internal sealed interface InventoryLink {
     class Pending(val reference: NodeReference, val state: State) : InventoryLink {
-        enum class State { AwaitingPairing, Paired, Unavailable }
-        val pairingConfirmed: Boolean get() = state == State.Paired
+        enum class State { AwaitingPairing, Paired, Assigned, Unavailable }
+        val pairingConfirmed: Boolean get() = state == State.Paired || state == State.Assigned
         val awaitingPairing: Boolean get() = state == State.AwaitingPairing
     }
 }
 
 // The setup panel can observe the first pairing before the inventory is opened.
 // A later negative answer then ends the shortcut, even across a temporary outage.
-internal fun NodeReference.pendingAfterStatus(paired: Boolean?, awaitingPairing: Boolean): InventoryLink.Pending? = when {
-    paired == true -> InventoryLink.Pending(this, InventoryLink.Pending.State.Paired)
+internal fun NodeReference.pendingAfterStatus(status: NodeStatus.Verified?, awaitingPairing: Boolean): InventoryLink.Pending? = when {
+    status?.paired == true && status.assigned -> InventoryLink.Pending(this, InventoryLink.Pending.State.Assigned)
+    status?.paired == true -> InventoryLink.Pending(this, InventoryLink.Pending.State.Paired)
     awaitingPairing -> InventoryLink.Pending(this, InventoryLink.Pending.State.AwaitingPairing)
-    paired == null -> InventoryLink.Pending(this, InventoryLink.Pending.State.Unavailable)
+    status == null -> InventoryLink.Pending(this, InventoryLink.Pending.State.Unavailable)
     else -> null
 }
 
@@ -102,7 +103,7 @@ internal suspend fun AssistantOperatorSession.readInventoryLink(
         return null
     }
     if ("inventoryDeviceId" !in reply) {
-        return ref.pendingAfterStatus(state.paired, awaitingPairing)
+        return ref.pendingAfterStatus(state, awaitingPairing)
     }
     if (!state.paired || !state.assigned) return null
     val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null

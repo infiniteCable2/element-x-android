@@ -478,7 +478,7 @@ internal class AssistantConsoleModel(
         val status = access.readNodeStatus(reference)
         if (!allowed()) return NodeStatus.Unknown
         if (shown is ConsoleContent.Stock && attempt != null && status is NodeStatus.Verified) {
-            attempt.pending = attempt.pending?.let { reference.pendingAfterStatus(status.paired, it.awaitingPairing) }
+            attempt.pending = attempt.pending?.let { reference.pendingAfterStatus(status, it.awaitingPairing) }
         }
         return status
     }

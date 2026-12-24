@@ -31,7 +31,7 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.theme.components.Button
 
-internal class InventoryRecheck(val pairingConfirmed: Boolean, val refresh: () -> Unit)
+internal class InventoryRecheck(val state: InventoryLink.Pending.State, val refresh: () -> Unit)
 
 // A setup match belongs to one read. Equal inventory values can still invalidate it.
 @NonSkippableComposable
@@ -96,10 +96,12 @@ internal fun InventoryView(
                                     )
                                     SetupMatchRow(linked, stock, nav)
                                 } else {
-                                    val hint = when {
-                                        retry == null -> R.string.screen_inventory_pick
-                                        retry.pairingConfirmed -> R.string.screen_inventory_link_pending
-                                        else -> R.string.screen_inventory_link_unavailable
+                                    val hint = when (retry?.state) {
+                                        null -> R.string.screen_inventory_pick
+                                        InventoryLink.Pending.State.Paired -> R.string.screen_inventory_link_pending
+                                        InventoryLink.Pending.State.Assigned -> R.string.screen_inventory_link_assigned
+                                        InventoryLink.Pending.State.AwaitingPairing,
+                                        InventoryLink.Pending.State.Unavailable -> R.string.screen_inventory_link_unavailable
                                     }
                                     InventoryNote(hint)
                                 }

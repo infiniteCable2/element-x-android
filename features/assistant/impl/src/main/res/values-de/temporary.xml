@@ -269,6 +269,7 @@
     <string name="screen_inventory_setup_offer">Geräteangebot prüfen</string>
     <string name="screen_inventory_link_connected">Bei der Prüfung war das Gerät mit dem Gateway verbunden.</string>
     <string name="screen_inventory_link_offline">Bei der Prüfung war das Gerät gekoppelt und offline.</string>
-    <string name="screen_inventory_link_pending">Das Gerät ist gekoppelt. Tippe auf „Aktualisieren“, um die Zuordnung erneut zu prüfen.</string>
+    <string name="screen_inventory_link_pending">Das Gerät ist gekoppelt. Die Zuordnung zu deinem Profil steht noch aus. Tippe danach auf „Aktualisieren“.</string>
+    <string name="screen_inventory_link_assigned">Das Gerät ist gekoppelt und deinem Profil zugeordnet. Tippe auf „Aktualisieren“, um den passenden Geräteeintrag erneut zu prüfen.</string>
     <string name="screen_inventory_link_unavailable">Kopplung noch nicht bestätigt. Tippe auf „Aktualisieren“, um den Status ohne erneute Kopplung zu prüfen.</string>
 </resources>

@@ -119,7 +119,7 @@ class InventoryViewTest : RobolectricTest() {
     @Test
     fun inventoryStartKeepsAnUnresolvedPairingSeparateFromOffers() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { afterSetup() }
-        val recheck = InventoryRecheck(true) { error("Unexpected status request") }
+        val recheck = InventoryRecheck(InventoryLink.Pending.State.Paired) { error("Unexpected status request") }
         setContent { ElementTheme { InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected update") }, recheck = recheck) } }
         onNodeWithText("Für dich freigegeben · 3").assertDoesNotExist()
         runOnIdle { nav.done() }
@@ -319,7 +319,7 @@ class InventoryViewTest : RobolectricTest() {
         var refreshes = 0
         setContent {
             ElementTheme {
-                val retry = InventoryRecheck(pairingConfirmed = true) { retries++ }
+                val retry = InventoryRecheck(InventoryLink.Pending.State.Paired) { retries++ }
                 InventoryView(offered, nav, true, null, {}, { refreshes++ }, { error("Unexpected update") }, recheck = retry)
             }
         }
@@ -336,12 +336,34 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun profileAssignmentDoesNotSelectAnOfferOrSurviveAnUnverifiedReadback() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        val state = androidx.compose.runtime.mutableStateOf(InventoryLink.Pending.State.Paired)
+        setContent {
+            ElementTheme {
+                val retry = InventoryRecheck(state.value) { state.value = InventoryLink.Pending.State.Unavailable }
+                InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected edit") }, recheck = retry)
+            }
+        }
+        val pending = "Die Zuordnung zu deinem Profil steht noch aus."
+        val assigned = "Das Gerät ist gekoppelt und deinem Profil zugeordnet."
+        onNodeWithText(pending, substring = true).assertIsDisplayed()
+        runOnIdle { state.value = InventoryLink.Pending.State.Assigned }
+        onNodeWithText(pending, substring = true).assertDoesNotExist()
+        onNodeWithText(assigned, substring = true).assertIsDisplayed()
+        onNodeWithText("Geräteangebot prüfen").assertDoesNotExist()
+        onNodeWithText("Aktualisieren").performClick()
+        onNodeWithText(assigned, substring = true).assertDoesNotExist()
+        onNodeWithText("Kopplung noch nicht bestätigt.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun unavailableStatusOffersReadbackWithoutClaimingPairingOrPickingByName() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { afterSetup() }
         var retries = 0
         setContent {
             ElementTheme {
-                val retry = InventoryRecheck(pairingConfirmed = false) { retries++ }
+                val retry = InventoryRecheck(InventoryLink.Pending.State.Unavailable) { retries++ }
                 InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected edit") }, recheck = retry)
             }
         }
@@ -395,7 +417,7 @@ class InventoryViewTest : RobolectricTest() {
             open(DevicePage.Move("d3"))
         }
         val edits = mutableListOf<InventoryEdit>()
-        val pending = InventoryRecheck(false) { error("Unexpected status check") }
+        val pending = InventoryRecheck(InventoryLink.Pending.State.Unavailable) { error("Unexpected status check") }
         setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }, recheck = pending) } }
         onNodeWithText("Ohne Standort").assertIsDisplayed()
         onNodeWithText("Speichern").assertIsNotEnabled()

@@ -338,7 +338,9 @@ class InventoryNodeLinkTest {
         model.afterSetup(initial, ref)
         runCurrent()
         val pending = model.stock()
-        assertThat((pending.link as InventoryLink.Pending).reference).isEqualTo(ref)
+        val link = pending.link as InventoryLink.Pending
+        assertThat(link.reference).isEqualTo(ref)
+        assertThat(link.state).isEqualTo(InventoryLink.Pending.State.Paired)
         assertThat(pending.match).isNull()
         advanceTimeBy(60_000)
         assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(1)
@@ -348,7 +350,8 @@ class InventoryNodeLinkTest {
         repeat(2) { model.recheckInventoryLink(pending) }
         runCurrent()
         val assigned = model.stock()
-        assertThat(assigned.link).isInstanceOf(InventoryLink.Pending::class.java)
+        assertThat((assigned.link as InventoryLink.Pending).state).isEqualTo(InventoryLink.Pending.State.Assigned)
+        assertThat(assigned.match).isNull()
         access.inventory = JsonObject(page + ("revision" to JsonPrimitive("c".repeat(64))))
         access.reply = { status("o") }
         model.recheckInventoryLink(pending)

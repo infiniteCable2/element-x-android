@@ -269,6 +269,7 @@
     <string name="screen_inventory_setup_offer">Review device offer</string>
     <string name="screen_inventory_link_connected">The device was connected to the gateway at the last check.</string>
     <string name="screen_inventory_link_offline">The device was paired and offline at the last check.</string>
-    <string name="screen_inventory_link_pending">The device is paired. Tap Refresh to check the assignment again.</string>
+    <string name="screen_inventory_link_pending">The device is paired. It still needs to be assigned to your profile. Then tap Refresh.</string>
+    <string name="screen_inventory_link_assigned">The device is paired and assigned to your profile. Tap Refresh to check again for a matching device entry.</string>
     <string name="screen_inventory_link_unavailable">Pairing not yet confirmed. Tap Refresh to check the status without pairing again.</string>
 </resources>
