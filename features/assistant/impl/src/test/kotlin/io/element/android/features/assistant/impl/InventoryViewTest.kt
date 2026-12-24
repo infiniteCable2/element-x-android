@@ -1067,6 +1067,92 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun setupReturnFromVehicle() = checkSetupReturn("Fahrzeug", DeviceGroup.Vehicle)
+
+    @Test
+    fun setupReturnFromSpeaker() = checkSetupReturn("Lautsprecher", DeviceGroup.Sound)
+
+    @Test
+    fun setupReturnDirect() = checkSetupReturn(null, null)
+
+    private fun checkSetupReturn(label: String?, group: DeviceGroup?) = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s1"))
+            open(DevicePage.Add)
+            proposal = LocationFilter("s2")
+        }
+        val stock = sampleInventory()
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }) } }
+        if (label != null) onNodeWithText(label).performScrollTo().performClick()
+        onNodeWithText("Gerät koppeln").performScrollTo().performClick()
+        runOnIdle {
+            // The console calls back() when the user closes setup before a node reference is issued.
+            assertThat(nav.back()).isTrue()
+            assertThat(nav.page).isEqualTo(if (group == null) DevicePage.Add else DevicePage.Guide(group))
+            assertThat(nav.proposal).isEqualTo(LocationFilter("s2"))
+            assertThat(nav.chooseAfterSetup).isFalse()
+        }
+        if (group != null) onNodeWithText("Zurück").performClick()
+        onNodeWithText("Büro").assertIsDisplayed()
+        onNodeWithText("Zurück").performClick()
+        runOnIdle {
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+            assertThat(nav.filter).isEqualTo(LocationFilter("s1"))
+        }
+    }
+
+    @Test
+    fun setupReturnAfterIssuance() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s1"))
+            open(DevicePage.Add)
+        }
+        val stock = sampleInventory()
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Fahrzeug").performScrollTo().performClick()
+        onNodeWithText("Gerät koppeln").performClick()
+        runOnIdle { nav.afterSetup() }
+        onNodeWithText("Hinweis schließen").assertIsDisplayed().performClick()
+        runOnIdle {
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+            assertThat(nav.proposal).isNull()
+            assertThat(nav.filter).isNull()
+            assertThat(nav.back()).isFalse()
+        }
+    }
+
+    @Test
+    fun setupReturnShowsOfferRoom() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = offered.copy(offers = listOf(
+            offered.offers[0].copy(roomId = "a"),
+            offered.offers[1].copy(siteId = "s2", room = "Küche"),
+        ))
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s1"))
+            open(DevicePage.Add)
+            afterSetup()
+        }
+        val link = InventoryMatch(stock, stock.offers.last(), connected = true)
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link) } }
+        onNodeWithText("TV · two · Büro · Küche · google-tv").assertIsDisplayed()
+        onNodeWithText("Geräteangebot prüfen").performClick()
+        onNodeWithText("Büro · Küche · Anbieter google-tv").assertIsDisplayed()
+        onNodeWithText("Abbrechen").performScrollTo().performClick()
+        onNodeWithText("TV · two · Büro · Küche · google-tv").assertIsDisplayed()
+    }
+
+    @Test
+    fun setupReturnShowsLinkedRoom() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory()
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        val link = InventoryMatch(stock, stock.devices.first(), connected = false)
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link) } }
+        onNodeWithText("Lautsprecher · Atelier · Küche · Echo").assertIsDisplayed()
+        onNodeWithText("Gerätedetails öffnen").performClick()
+        onNodeWithText("Atelier · Küche").assertIsDisplayed()
+    }
+
+    @Test
     fun addDeviceOnlyProposesLocationAndRequiresDeliberateSetup() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { select(LocationFilter("s1")) }
         setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, { error("Unexpected assignment") }) } }
@@ -1079,7 +1165,7 @@ class InventoryViewTest : RobolectricTest() {
         onNodeWithText("Zurück").performClick()
         onNodeWithText("Gerät koppeln").performScrollTo().performClick()
         runOnIdle {
-            assertThat(nav.page).isEqualTo(DevicePage.Setup)
+            assertThat(nav.page).isEqualTo(DevicePage.Setup())
             assertThat(nav.proposal).isEqualTo(LocationFilter("s2"))
         }
     }

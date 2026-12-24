@@ -91,7 +91,7 @@ internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPa
             InventoryNote(R.string.screen_inventory_pending)
         }
         if (canPair) {
-            Button(stringResource(R.string.screen_node_title), { nav.open(DevicePage.Setup) }, Modifier.fillMaxWidth())
+            Button(stringResource(R.string.screen_node_title), { nav.open(DevicePage.Setup()) }, Modifier.fillMaxWidth())
         } else if (stock.canManage) {
             InventoryNote(R.string.screen_inventory_setup_right)
         }
@@ -131,7 +131,7 @@ internal fun CategoryGuide(kind: DeviceGroup, nav: InventoryNavigation, canPair:
         }
         if (kind == DeviceGroup.Vehicle || kind == DeviceGroup.Sound) {
             if (canPair) {
-                Button(stringResource(R.string.screen_node_title), { nav.open(DevicePage.Setup) }, Modifier.fillMaxWidth())
+                Button(stringResource(R.string.screen_node_title), { nav.open(DevicePage.Setup(kind)) }, Modifier.fillMaxWidth())
             } else {
                 InventoryNote(R.string.screen_inventory_setup_right)
             }

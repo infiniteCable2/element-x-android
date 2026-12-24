@@ -39,7 +39,7 @@ internal sealed interface DevicePage {
     data object GoogleTv : DevicePage
     data class Accept(val id: String, val revision: String, val fromGroup: DeviceGroup? = null) : DevicePage
     data class Guide(val kind: DeviceGroup) : DevicePage
-    data object Setup : DevicePage
+    data class Setup(val fromGroup: DeviceGroup? = null) : DevicePage
 }
 
 internal enum class DeviceGroup(val label: Int, val requiresOffer: Boolean = false) {
@@ -152,7 +152,8 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
                 else -> DevicePage.Offers
             }
             DevicePage.Offers -> if (offersFromList) DevicePage.List else DevicePage.Add
-            is DevicePage.Guide, DevicePage.Setup -> DevicePage.Add
+            is DevicePage.Guide -> DevicePage.Add
+            is DevicePage.Setup -> current.fromGroup?.let { DevicePage.Guide(it) } ?: DevicePage.Add
         }
         return true
     }

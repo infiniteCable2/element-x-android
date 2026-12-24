@@ -52,7 +52,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
     val history = remember(model, page) { InventorySessions() }
     if (content is ConsoleContent.Stock && page is ConsolePage.Inventory) {
         val nav = remember(content) { history.navigation(content.owner, page.sites) }
-        if (nav.page == DevicePage.Setup && NODE_SETUP in content.methods) {
+        if (nav.page is DevicePage.Setup && NODE_SETUP in content.methods) {
             NodeSetupScreen(model, content.owner, content.methods) { issued ->
                 if (issued != null) {
                     nav.afterSetup()

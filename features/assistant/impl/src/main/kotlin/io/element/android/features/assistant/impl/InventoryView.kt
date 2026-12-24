@@ -191,7 +191,7 @@ internal fun InventoryView(
                             if (!page.kind.requiresOffer) item { CategoryGuide(page.kind, nav, canPair) }
                             offeredDevices(stock, nav, page.kind)
                         }
-                        DevicePage.Setup -> item { InventoryNote(R.string.screen_inventory_setup_right) }
+                        is DevicePage.Setup -> item { InventoryNote(R.string.screen_inventory_setup_right) }
                     }
                 }
             }
@@ -205,7 +205,7 @@ internal fun SetupMatchRow(item: InventoryItem, stock: PersonalInventory, nav: I
         is PersonalDevice -> R.string.screen_inventory_setup_details
         is DeviceOffer -> R.string.screen_inventory_setup_offer
     }
-    val location = stock.filterName(LocationFilter(item.siteId))
+    val location = stock.placementLabel(item)
     InventoryRow(
         stringResource(action), item.icon(), listOf(stock.display(item), location, item.provider).joinToString(" · "),
         accent = true,
@@ -237,7 +237,7 @@ private fun DevicePage.heading() = when (this) {
     is DevicePage.Room -> if (id == null) R.string.screen_inventory_create_room else R.string.screen_inventory_edit_room
     is DevicePage.Detail -> R.string.screen_inventory_generic
     is DevicePage.Move -> R.string.screen_inventory_move
-    DevicePage.Add, DevicePage.Setup -> R.string.screen_inventory_add
+    DevicePage.Add, is DevicePage.Setup -> R.string.screen_inventory_add
     DevicePage.Offers, is DevicePage.Accept -> R.string.screen_inventory_offers
     DevicePage.GoogleTv -> R.string.screen_inventory_google_tv
     is DevicePage.Guide -> kind.label

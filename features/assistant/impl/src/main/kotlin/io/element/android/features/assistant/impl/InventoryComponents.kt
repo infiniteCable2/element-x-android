@@ -43,6 +43,12 @@ internal fun PersonalInventory.assignedRoom(roomId: String?, legacy: String?): S
 }
 
 @Composable
+internal fun PersonalInventory.placementLabel(item: InventoryItem) = listOfNotNull(
+    filterName(LocationFilter(item.siteId)),
+    assignedRoom(item.roomId, item.room),
+).joinToString(" · ")
+
+@Composable
 internal fun PersonalInventory.filterName(filter: LocationFilter?) = when {
     filter == null -> stringResource(R.string.screen_inventory_all)
     filter.id == null -> stringResource(R.string.screen_inventory_none)

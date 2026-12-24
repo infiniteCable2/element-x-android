@@ -150,10 +150,7 @@ private fun NameEditor(
 @Composable
 internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav: InventoryNavigation) {
     val device = page.selection.resolve(stock) ?: return InventoryNote(R.string.screen_inventory_missing)
-    val assigned = listOfNotNull(
-        stock.filterName(LocationFilter(device.siteId)),
-        stock.assignedRoom(device.roomId, device.room),
-    ).joinToString(" · ")
+    val assigned = stock.placementLabel(device)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stock.display(device), style = io.element.android.compound.theme.ElementTheme.typography.fontHeadingSmMedium)
         Text(stringResource(device.label()) + " · " + device.provider)
