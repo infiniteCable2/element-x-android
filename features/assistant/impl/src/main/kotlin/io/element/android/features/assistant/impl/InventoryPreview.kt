@@ -9,12 +9,14 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 
 internal class InventoryPreviews : PreviewParameterProvider<DevicePage> {
+    private val radio = InventorySelection("d", "speaker", "Demo")
+    private val tv = InventorySelection("e", "television", "Demo")
     override val values = sequenceOf(
         DevicePage.List, DevicePage.Filter, DevicePage.Places, DevicePage.Location(null), DevicePage.Location("a"),
-        DevicePage.Room("a", "r"), DevicePage.Detail("d"), DevicePage.Move("d"), DevicePage.Add, DevicePage.Guide(DeviceGroup.Network),
+        DevicePage.Room("a", "r"), DevicePage.Detail(radio), DevicePage.Move(radio), DevicePage.Add, DevicePage.Guide(DeviceGroup.Network),
         DevicePage.Offers, DevicePage.Accept("tv", "0".repeat(64)),
         DevicePage.Guide(DeviceGroup.Media), DevicePage.GoogleTv,
-        DevicePage.Detail("e"), DevicePage.Accept("light", "0".repeat(64)),
+        DevicePage.Detail(tv), DevicePage.Detail(tv.copy(provider = "Previous")), DevicePage.Accept("light", "0".repeat(64)),
         DevicePage.Guide(DeviceGroup.Light), DevicePage.Guide(DeviceGroup.Charging),
         DevicePage.Guide(DeviceGroup.Vehicle), DevicePage.Guide(DeviceGroup.Sound),
     )

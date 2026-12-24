@@ -136,7 +136,7 @@ internal fun InventoryView(
                                         stock.display(device), device.icon(), listOfNotNull(room, label).joinToString(" · "),
                                         notice = if (device.placementPending) R.string.screen_inventory_access_paused else null,
                                     ) {
-                                        nav.open(DevicePage.Detail(device.id))
+                                        nav.open(DevicePage.Detail(device.selection))
                                     }
                                 }
                             }
@@ -213,7 +213,7 @@ internal fun SetupMatchRow(item: InventoryItem, stock: PersonalInventory, nav: I
     ) {
         nav.open(
             when (item) {
-                is PersonalDevice -> DevicePage.Detail(item.id)
+                is PersonalDevice -> DevicePage.Detail(item.selection)
                 is DeviceOffer -> DevicePage.Accept(item.id, stock.revision)
             },
         )

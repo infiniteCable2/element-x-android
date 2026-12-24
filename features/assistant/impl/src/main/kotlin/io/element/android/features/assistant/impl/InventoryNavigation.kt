@@ -18,14 +18,22 @@ internal class InventorySessions {
     }
 }
 
+// Follow a device across edits and status changes, but never a replacement of another kind or provider.
+internal data class InventorySelection(val id: String, val kind: String, val provider: String) {
+    fun resolve(stock: PersonalInventory): PersonalDevice? =
+        stock.devices.singleOrNull { it.id == id }?.takeIf { it.kind == kind && it.provider == provider }
+}
+
+internal val InventoryItem.selection get() = InventorySelection(id, kind, provider)
+
 internal sealed interface DevicePage {
     data object List : DevicePage
     data object Filter : DevicePage
     data object Places : DevicePage
     data class Location(val id: String?) : DevicePage
     data class Room(val siteId: String, val id: String?) : DevicePage
-    data class Detail(val id: String) : DevicePage
-    data class Move(val id: String) : DevicePage
+    data class Detail(val selection: InventorySelection) : DevicePage
+    data class Move(val selection: InventorySelection) : DevicePage
     data object Add : DevicePage
     data object Offers : DevicePage
     data object GoogleTv : DevicePage
@@ -92,11 +100,11 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
         // Follow one readback, never the proposed site or a device with a matching name.
         pending?.let { item ->
             pending = null
-            val device = stock.devices.singleOrNull { it.id == item.id }
+            val device = item.selection.resolve(stock)
             val denied = item is DeviceOffer && notice == InventoryNotice.ChangeDenied
-            if (!denied && device != null && device.kind == item.kind && device.provider == item.provider) {
+            if (!denied && device != null) {
                 if (stock.sites.isNotEmpty()) select(LocationFilter(device.siteId))
-                if (item is DeviceOffer) open(DevicePage.Detail(device.id))
+                if (item is DeviceOffer) open(DevicePage.Detail(device.selection))
             }
         }
         if (filter?.id != null && stock.site(filter?.id) == null) {
@@ -136,7 +144,7 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
             DevicePage.Filter, DevicePage.Add, is DevicePage.Detail -> DevicePage.List
             is DevicePage.Location -> if (locationFromList) DevicePage.List else DevicePage.Places
             is DevicePage.Room -> DevicePage.Location(current.siteId)
-            is DevicePage.Move -> DevicePage.Detail(current.id)
+            is DevicePage.Move -> DevicePage.Detail(current.selection)
             DevicePage.GoogleTv -> DevicePage.Guide(DeviceGroup.Media)
             is DevicePage.Accept -> when {
                 chooseAfterSetup -> DevicePage.List

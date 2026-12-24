@@ -149,7 +149,7 @@ private fun NameEditor(
 
 @Composable
 internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav: InventoryNavigation) {
-    val device = stock.devices.find { it.id == page.id } ?: return InventoryNote(R.string.screen_inventory_missing)
+    val device = page.selection.resolve(stock) ?: return InventoryNote(R.string.screen_inventory_missing)
     val assigned = listOfNotNull(
         stock.filterName(LocationFilter(device.siteId)),
         stock.assignedRoom(device.roomId, device.room),
@@ -160,7 +160,7 @@ internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav
         if (device.placementPending) PlacementNotice(R.string.screen_inventory_placement_pending)
         if (stock.canMove(device)) {
             InventoryRow(stringResource(R.string.screen_inventory_move), CompoundIcons.LocationPin(), assigned, accent = true) {
-                nav.open(DevicePage.Move(device.id))
+                nav.open(DevicePage.Move(page.selection))
             }
         } else {
             Text(assigned)
@@ -191,7 +191,7 @@ internal fun DeviceAssignment(
     linked: InventoryItem?,
     update: (InventoryEdit) -> Unit,
 ) {
-    val device = stock.devices.find { it.id == page.id && stock.canMove(it) } ?: return InventoryNote(R.string.screen_inventory_missing)
+    val device = page.selection.resolve(stock)?.takeIf(stock::canMove) ?: return InventoryNote(R.string.screen_inventory_missing)
     val suggested = if (linked === device && device.siteId == null) stock.site(nav.proposal?.id)?.takeIf(stock::canEdit) else null
     var site by remember(device) { mutableStateOf(suggested?.id ?: device.siteId) }
     var room by remember(device) { mutableStateOf(device.roomId) }
