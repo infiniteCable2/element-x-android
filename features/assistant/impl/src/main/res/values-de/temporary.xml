@@ -238,8 +238,12 @@
     <string name="screen_inventory_accept_hint">Das Gerät erscheint in deiner Liste. Standort und Berechtigungen bleiben unverändert.</string>
     <string name="screen_inventory_accept">Zu meinen Geräten hinzufügen</string>
     <string name="screen_inventory_google_tv">Google TV</string>
-    <string name="screen_inventory_tv_local">Nur lokale Suche</string>
-    <string name="screen_inventory_tv_hint">Die gemeldeten Namen sind ungeprüft und bleiben auf diesem Telefon. Gib den Code vom Fernseher zur Kopplung am Rechner mit dem TV-Dienst ein. Sobald der Fernseher für dich freigegeben ist, gehe zurück zu „TV und Medien“ und tippe auf „Aktualisieren“.</string>
+    <string name="screen_inventory_tv_local">Einrichtung am TV und WLAN-Suche</string>
+    <string name="screen_inventory_tv_station">Am Fernseher koppeln</string>
+    <string name="screen_inventory_tv_hint">Suche am Rechner mit dem TV-Dienst nach dem Fernseher und gib dort den Code vom TV ein. Beide müssen im selben Netz sein, auch wenn dieses Telefon den Hotspot bereitstellt.</string>
+    <string name="screen_inventory_tv_check_offers">Freigaben prüfen</string>
+    <string name="screen_inventory_tv_phone">Optionale Suche auf dem Telefon</string>
+    <string name="screen_inventory_tv_private">Verbinde das Telefon mit dem WLAN des Fernsehers. Die gemeldeten Namen sind ungeprüft und bleiben auf diesem Telefon.</string>
     <string name="screen_inventory_category_empty">In dieser Kategorie gibt es keine weiteren Geräte zum Übernehmen.</string>
     <string name="screen_inventory_tv_search">Im WLAN suchen</string>
     <string name="screen_inventory_tv_stop">Suche beenden</string>

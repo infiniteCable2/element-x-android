@@ -238,8 +238,12 @@
     <string name="screen_inventory_accept_hint">This adds the device to your list. Its location and permissions stay the same.</string>
     <string name="screen_inventory_accept">Add to my devices</string>
     <string name="screen_inventory_google_tv">Google TV</string>
-    <string name="screen_inventory_tv_local">Local discovery only</string>
-    <string name="screen_inventory_tv_hint">Names from this Wi-Fi network are unverified and stay on this phone. Pairing is separate. On the computer running the TV service, enter the code shown on the TV. Once the device is shared with you, return to “TV and media” and tap “Refresh”.</string>
+    <string name="screen_inventory_tv_local">Set up at the TV or search Wi-Fi</string>
+    <string name="screen_inventory_tv_station">Pair at the TV</string>
+    <string name="screen_inventory_tv_hint">On the computer running the TV service, find the TV and enter the code shown on the TV. Both must be on the same network, even when this phone provides the hotspot.</string>
+    <string name="screen_inventory_tv_check_offers">Check shared devices</string>
+    <string name="screen_inventory_tv_phone">Optional phone search</string>
+    <string name="screen_inventory_tv_private">Connect this phone to the same Wi-Fi as the TV. Names are unverified and stay on this phone.</string>
     <string name="screen_inventory_category_empty">No devices in this category are waiting to be added.</string>
     <string name="screen_inventory_tv_search">Search Wi-Fi</string>
     <string name="screen_inventory_tv_stop">Stop search</string>

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +38,10 @@ import io.element.android.libraries.designsystem.theme.components.Button
 import kotlinx.coroutines.flow.Flow
 
 @Composable
-internal fun GoogleTvSearch(discover: (Context) -> Flow<List<String>> = ::localGoogleTv) {
+internal fun GoogleTvSearch(
+    onCheckOffers: (() -> Unit)? = null,
+    discover: (Context) -> Flow<List<String>> = ::localGoogleTv,
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val initial = TvState(if (Build.VERSION.SDK_INT >= 33) TvStage.Idle else TvStage.Unsupported)
@@ -81,7 +85,12 @@ internal fun GoogleTvSearch(discover: (Context) -> Flow<List<String>> = ::localG
             }
         }
     }
-    GoogleTvContent(state) {
+    GoogleTvContent(state, onCheckOffers = onCheckOffers?.let { check ->
+        {
+            stop()
+            check()
+        }
+    }) {
         when {
             attempt != null -> stop()
             awaitingPermission || Build.VERSION.SDK_INT < 33 -> Unit
@@ -96,10 +105,20 @@ internal fun GoogleTvSearch(discover: (Context) -> Flow<List<String>> = ::localG
 }
 
 @Composable
-private fun GoogleTvContent(state: TvState, action: () -> Unit) {
+private fun GoogleTvContent(state: TvState, onCheckOffers: (() -> Unit)?, action: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        InventoryHeading(stringResource(R.string.screen_inventory_tv_station))
         InventoryNote(R.string.screen_inventory_tv_hint)
+        if (onCheckOffers != null) {
+            TextButton(onClick = onCheckOffers, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.screen_inventory_tv_check_offers))
+            }
+        } else {
+            InventoryNote(R.string.screen_inventory_read_only_hint)
+        }
+        InventoryHeading(stringResource(R.string.screen_inventory_tv_phone))
         if (state.stage != TvStage.Unsupported) {
+            InventoryNote(R.string.screen_inventory_tv_private)
             val label = if (state.stage == TvStage.Searching) R.string.screen_inventory_tv_stop else R.string.screen_inventory_tv_search
             Button(stringResource(label), action, Modifier.fillMaxWidth())
         }
@@ -131,5 +150,11 @@ internal class TvPreviews : PreviewParameterProvider<TvState> {
 @PreviewsDayNight
 @Composable
 internal fun GoogleTvPreview(@PreviewParameter(TvPreviews::class) state: TvState) = ElementPreview {
-    GoogleTvContent(state) {}
+    GoogleTvContent(state, onCheckOffers = {}) {}
+}
+
+@PreviewsDayNight
+@Composable
+internal fun GoogleTvReadOnlyPreview() = ElementPreview {
+    GoogleTvContent(TvState(TvStage.WifiRequired), onCheckOffers = null) {}
 }

@@ -173,7 +173,17 @@ internal fun InventoryView(
                         }
                         DevicePage.Add -> item { AddDevice(stock, nav, canPair, requestAccess) }
                         DevicePage.Offers -> offeredDevices(stock, nav)
-                        DevicePage.GoogleTv -> item { key(nav) { GoogleTvSearch() } }
+                        DevicePage.GoogleTv -> item {
+                            key(nav) {
+                                val checkOffers: () -> Unit = {
+                                    if (nav.page == DevicePage.GoogleTv) {
+                                        nav.back()
+                                        refresh()
+                                    }
+                                }
+                                GoogleTvSearch(onCheckOffers = checkOffers.takeIf { stock.canManage })
+                            }
+                        }
                         is DevicePage.Accept -> item { ConfirmOffer(page, stock, nav, linked, update) }
                         is DevicePage.Guide -> {
                             if (!page.kind.requiresOffer) item { CategoryGuide(page.kind, nav, canPair) }
