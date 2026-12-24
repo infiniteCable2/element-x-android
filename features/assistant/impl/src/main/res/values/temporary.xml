@@ -253,5 +253,5 @@
     <string name="screen_inventory_dismiss_hint">Dismiss suggestion</string>
     <string name="screen_inventory_setup_offer">Review device offer</string>
     <string name="screen_inventory_link_pending">The device is paired. Tap Refresh to check the assignment again.</string>
-    <string name="screen_inventory_link_unavailable">Pairing status unknown. Tap Refresh to check the assignment again without pairing a second time.</string>
+    <string name="screen_inventory_link_unavailable">Pairing not yet confirmed. Tap Refresh to check the status without pairing again.</string>
 </resources>

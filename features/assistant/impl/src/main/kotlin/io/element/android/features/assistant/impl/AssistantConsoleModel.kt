@@ -362,31 +362,34 @@ internal class AssistantConsoleModel(
         val current = target?.takeIf { it == shown.owner.target } ?: return
         val ref = issued.takeIf { it == lastAttempt && it.target == current && it.operator == shown.owner.operator && NODE_SETUP in shown.methods }
         lastAttempt = null
-        run { inventory(current, returned = ref) }
+        val pending = ref?.let { InventoryLink.Pending(it, InventoryLink.Pending.State.AwaitingPairing) }
+        run { inventory(current, returned = pending) }
     }
 
     // Only the foreground setup hint can request another read. Never issue a new setup grant.
     fun recheckInventoryLink(shown: ConsoleContent.Stock) {
         if (mutableContent.value !== shown || mutablePage.value != ConsolePage.Inventory(false) || lastAttempt != null) return
-        val ref = (shown.link as? InventoryLink.Pending)?.reference ?: return
+        val pending = shown.link as? InventoryLink.Pending ?: return
+        val ref = pending.reference
         if (target != ref.target || shown.owner.target != ref.target || shown.owner.operator != ref.operator) return
-        run { inventory(ref.target, expected = ref.operator, returned = ref) }
+        run { inventory(ref.target, expected = ref.operator, returned = pending) }
     }
 
     private suspend fun inventory(
         current: OperatorTarget,
         expected: String? = null,
         notice: InventoryNotice? = null,
-        returned: NodeReference? = null,
+        returned: InventoryLink.Pending? = null,
     ): ConsoleContent {
         return try {
             check(access.currentTarget(account) == current && access.isPaired(current))
             val stock = access.withSession(current) { session ->
                 val operator = requireNotNull(session.operatorId).also { check(it.isNotBlank() && (expected == null || expected == it)) }
                 val inventory = session.readInventory()
-                val link = if (returned != null && returned.target == current && returned.operator == operator && NODE_SETUP in session.methods) {
+                val ref = returned?.reference
+                val link = if (ref != null && ref.target == current && ref.operator == operator && NODE_SETUP in session.methods) {
                     check(access.currentTarget(account) == current && access.isPaired(current))
-                    session.readInventoryLink(returned, inventory)
+                    session.readInventoryLink(ref, inventory, awaitingPairing = returned.state == InventoryLink.Pending.State.AwaitingPairing)
                 } else {
                     null
                 }

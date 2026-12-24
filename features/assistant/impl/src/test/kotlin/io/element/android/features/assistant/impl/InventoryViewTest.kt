@@ -115,7 +115,7 @@ class InventoryViewTest : RobolectricTest() {
                 InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected edit") }, recheck = retry)
             }
         }
-        onNodeWithText("Kopplungsstatus unbekannt.", substring = true).assertIsDisplayed()
+        onNodeWithText("Kopplung noch nicht bestätigt.", substring = true).assertIsDisplayed()
         onNodeWithText("Das Gerät ist gekoppelt.", substring = true).assertDoesNotExist()
         onNodeWithText("Geräteangebot prüfen").assertDoesNotExist()
         onNodeWithText("Aktualisieren").performClick()

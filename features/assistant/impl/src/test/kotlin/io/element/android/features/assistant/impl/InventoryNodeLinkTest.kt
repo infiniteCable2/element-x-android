@@ -297,6 +297,90 @@ class InventoryNodeLinkTest {
     }
 
     @Test
+    fun earlyReadKeepsOnlyTheOriginalSetupReferenceUntilFirstPairing() = runTest {
+        for (assigned in listOf(false, true)) {
+            val access = Access()
+            val model = access.model(this)
+            model.show()
+            runCurrent()
+            val initial = model.stock()
+            model.issueSetup(initial.owner, node)
+            val early = JsonObject(status(null) + mapOf("paired" to JsonPrimitive(false), "assigned" to JsonPrimitive(assigned)))
+            access.reply = { early }
+            model.inventoryAfterSetup(initial, ref)
+            runCurrent()
+            val first = model.stock()
+            assertThat(first.match).isNull()
+            val pending = first.link as InventoryLink.Pending
+            assertThat(pending.reference).isEqualTo(ref)
+            assertThat(pending.pairingConfirmed).isFalse()
+            advanceTimeBy(30_000)
+            assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(1)
+
+            access.reply = { error("Offline") }
+            model.recheckInventoryLink(first)
+            runCurrent()
+            val offline = model.stock()
+            access.reply = { early }
+            repeat(2) { model.recheckInventoryLink(offline) }
+            runCurrent()
+            val waiting = model.stock()
+            assertThat((waiting.link as InventoryLink.Pending).pairingConfirmed).isFalse()
+            assertThat(waiting.match).isNull()
+            access.reply = { status("o") }
+            model.recheckInventoryLink(first)
+            runCurrent()
+            assertThat(model.stock()).isSameInstanceAs(waiting)
+            model.recheckInventoryLink(waiting)
+            runCurrent()
+            val resolved = model.stock()
+            assertThat(resolved.match?.forStock(resolved.inventory)).isSameInstanceAs(resolved.inventory.offers.single())
+            assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(4)
+            assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+            assertThat(access.calls.none { it.first == UPDATE_INVENTORY }).isTrue()
+        }
+    }
+
+    @Test
+    fun unpairedAfterConfirmationEndsRecheckEvenAcrossAnOutage() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        access.reply = { status(null) }
+        model.inventoryAfterSetup(initial, ref)
+        runCurrent()
+        assertThat((model.stock().link as InventoryLink.Pending).pairingConfirmed).isTrue()
+        access.reply = { error("Offline") }
+        model.recheckInventoryLink(model.stock())
+        runCurrent()
+        assertThat((model.stock().link as InventoryLink.Pending).pairingConfirmed).isFalse()
+        access.reply = { JsonObject(status(null) + ("paired" to JsonPrimitive(false))) }
+        model.recheckInventoryLink(model.stock())
+        runCurrent()
+        assertThat(model.stock().link).isNull()
+        model.recheckInventoryLink(model.stock())
+        runCurrent()
+        assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(3)
+    }
+
+    @Test
+    fun earlyReadRejectsAnUnpairedMatchOrAContradictoryReply() = runTest {
+        val access = Access()
+        val stock = access.readInventory()
+        for (reply in listOf(
+            JsonObject(status("o") + ("paired" to JsonPrimitive(false))),
+            JsonObject(status(null) + mapOf("paired" to JsonPrimitive(false), "connected" to JsonPrimitive(true))),
+            JsonObject(status(null) + mapOf("paired" to JsonPrimitive(false), "deviceId" to JsonPrimitive("b".repeat(64)))),
+        )) {
+            access.reply = { reply }
+            assertThat(access.readInventoryLink(ref, stock, awaitingPairing = true)).isNull()
+        }
+    }
+
+    @Test
     fun lostReceiptAllowsOnlyAnExplicitReadAfterAssignment() = runTest {
         val access = Access()
         val model = access.model(this)

@@ -48,7 +48,10 @@ private fun JsonObject.verifiedStatus(ref: NodeReference): NodeStatus.Verified {
 }
 
 internal sealed interface InventoryLink {
-    class Pending(val reference: NodeReference, val pairingConfirmed: Boolean) : InventoryLink
+    class Pending(val reference: NodeReference, val state: State) : InventoryLink {
+        enum class State { AwaitingPairing, Paired, Unavailable }
+        val pairingConfirmed: Boolean get() = state == State.Paired
+    }
 }
 
 // A match expires with this exact inventory read, even if a later read has the same revision.
@@ -56,7 +59,11 @@ internal class InventoryMatch(private val source: PersonalInventory, private val
     fun forStock(stock: PersonalInventory): InventoryItem? = item.takeIf { stock === source }
 }
 
-internal suspend fun AssistantOperatorSession.readInventoryLink(ref: NodeReference, stock: PersonalInventory): InventoryLink? {
+internal suspend fun AssistantOperatorSession.readInventoryLink(
+    ref: NodeReference,
+    stock: PersonalInventory,
+    awaitingPairing: Boolean = false,
+): InventoryLink? {
     fun available() = NODE_STATUS in methods && LIST_INVENTORY in methods && operatorId == ref.operator
     if (!available() || !nodeIdPattern.matches(ref.id) || ref.operator.isBlank() || ref.id == ref.operator) return null
     val response = try {
@@ -73,16 +80,26 @@ internal suspend fun AssistantOperatorSession.readInventoryLink(ref: NodeReferen
     if (!available()) return null
     // A restart can invalidate the temporary receipt before the profile link is ready.
     // Keep only the address for an explicit recheck, never an old match or pairing claim.
-    if (response == null) return InventoryLink.Pending(ref, pairingConfirmed = false)
+    if (response == null) {
+        val state = if (awaitingPairing) InventoryLink.Pending.State.AwaitingPairing else InventoryLink.Pending.State.Unavailable
+        return InventoryLink.Pending(ref, state)
+    }
     val reply = response as? JsonObject ?: return null
     val state = try {
         JsonObject(reply - "inventoryDeviceId").verifiedStatus(ref)
     } catch (_: IllegalStateException) {
         return null
     }
-    if (!state.paired) return null
-    if ("inventoryDeviceId" !in reply) return InventoryLink.Pending(ref, pairingConfirmed = true)
-    if (!state.assigned) return null
+    if ("inventoryDeviceId" !in reply) {
+        // The device can acknowledge delivery before its own Gateway connection starts.
+        // Once paired, a later negative reply ends the check, even after a timeout.
+        return when {
+            state.paired -> InventoryLink.Pending(ref, InventoryLink.Pending.State.Paired)
+            awaitingPairing -> InventoryLink.Pending(ref, InventoryLink.Pending.State.AwaitingPairing)
+            else -> null
+        }
+    }
+    if (!state.paired || !state.assigned) return null
     val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
     val item = (stock.devices.asSequence() + stock.offers.asSequence()).singleOrNull { it.id == id } ?: return null
     if (item is DeviceOffer && (!stock.canManage || UPDATE_INVENTORY !in methods)) return null
