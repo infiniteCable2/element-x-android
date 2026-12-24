@@ -2,6 +2,7 @@
 package io.element.android.features.assistant.impl
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -14,6 +15,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
@@ -60,17 +63,19 @@ internal class SetupCandidates {
 }
 
 internal sealed interface SearchState {
-    data class Searching(val addresses: List<String> = emptyList()) : SearchState
+    data class Searching(val addresses: List<String> = emptyList(), private val network: Network? = null) : SearchState {
+        fun networkFor(address: String): Network? = network?.takeIf { address in addresses }
+    }
     data object Finished : SearchState
     data object Unavailable : SearchState
 }
 
 internal suspend fun searchNearby(
-    results: Flow<List<String>>,
+    results: Flow<SearchState.Searching>,
     show: (SearchState) -> Unit,
 ) {
     try {
-        withTimeoutOrNull(LOCAL_SEARCH_MS) { results.collect { show(SearchState.Searching(it)) } }
+        withTimeoutOrNull(LOCAL_SEARCH_MS) { results.collect { show(it) } }
         show(SearchState.Finished)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -79,25 +84,47 @@ internal suspend fun searchNearby(
     }
 }
 
-internal fun nearbyAddresses(context: Context): Flow<List<String>> = callbackFlow {
-    val manager = checkNotNull(context.applicationContext.getSystemService(NsdManager::class.java))
-    val search = NsdSearch(manager, { trySend(it) }, { close(IllegalStateException("Discovery unavailable")) })
-    try {
-        search.start()
-        awaitClose()
-    } finally {
-        search.stop()
-    }
-}.conflate().map { addresses ->
-    addresses.filter { address ->
+internal fun nearbyAddresses(context: Context): Flow<SearchState.Searching> = flow {
+    val app = context.applicationContext
+    val cm = checkNotNull(app.getSystemService(ConnectivityManager::class.java))
+    val nsd = checkNotNull(app.getSystemService(NsdManager::class.java))
+    emitAll(nearbyAddresses(cm, nsd))
+}.map { result ->
+    val neighbors = result.addresses.filter { address ->
         val endpoint = SetupEndpoint.parse(address, false)
         runCatching { requireWifiNeighbor(endpoint.ipv4()) }.isSuccess
     }
+    result.copy(addresses = neighbors)
 }.flowOn(Dispatchers.IO)
+
+internal fun nearbyAddresses(cm: ConnectivityManager, nsd: NsdManager): Flow<SearchState.Searching> = callbackFlow {
+    val search = NsdSearch(nsd, { trySend(it) }, { close(IllegalStateException("Discovery unavailable")) })
+    val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+    val watch = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = search.start(network)
+        override fun onLost(network: Network) = search.lost(network)
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+            if (blocked) search.lost(network)
+        }
+    }
+    cm.registerNetworkCallback(wifi, watch)
+    awaitClose {
+        search.stop()
+        releaseCallback { cm.unregisterNetworkCallback(watch) }
+    }
+}.conflate()
+
+private inline fun releaseCallback(unregister: () -> Unit) {
+    try {
+        unregister()
+    } catch (_: RuntimeException) {
+        // Android may already have removed this listener. Release the remaining registrations.
+    }
+}
 
 internal class NsdSearch(
     private val nsd: NsdManager,
-    private val publish: (List<String>) -> Unit,
+    private val publish: (SearchState.Searching) -> Unit,
     private val fail: () -> Unit,
 ) : NsdManager.DiscoveryListener {
     private val candidates = SetupCandidates()
@@ -107,13 +134,35 @@ internal class NsdSearch(
     private var closed = false
     private val executor = Executor { it.run() }
 
-    fun start() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
-            nsd.discoverServices(PAIR_SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, executor, this)
-        } else {
-            nsd.discoverServices(PAIR_SERVICE, NsdManager.PROTOCOL_DNS_SD, this)
+    // Keep an attempt on its first Wi-Fi, even when a replacement uses the same addresses.
+    private var selected: Network? = null
+
+    @Synchronized
+    fun start(wifi: Network) {
+        if (closed || selected == wifi) return
+        if (selected != null) return unavailable()
+        selected = wifi
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                nsd.discoverServices(PAIR_SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, executor, this)
+            } else {
+                nsd.discoverServices(PAIR_SERVICE, NsdManager.PROTOCOL_DNS_SD, this)
+            }
+        } catch (_: RuntimeException) {
+            unavailable()
         }
+    }
+
+    @Synchronized
+    fun lost(network: Network) {
+        if (network == selected) unavailable()
+    }
+
+    @Synchronized
+    private fun unavailable() {
+        if (closed) return
+        stop()
+        fail()
     }
 
     @Synchronized
@@ -121,22 +170,20 @@ internal class NsdSearch(
         if (closed) return
         closed = true
         queued.clear()
-        callbacks.values.toList().forEach { runCatching { it() }.getOrNull() }
+        callbacks.values.toList().forEach { releaseCallback(it) }
         callbacks.clear()
-        runCatching { nsd.stopServiceDiscovery(this) }.getOrNull()
+        if (selected != null) releaseCallback { nsd.stopServiceDiscovery(this) }
     }
 
     override fun onDiscoveryStarted(type: String) = Unit
-    @Synchronized
-    override fun onDiscoveryStopped(type: String) {
-        if (!closed) fail()
-    }
-    override fun onStartDiscoveryFailed(type: String, code: Int) = fail()
+    override fun onDiscoveryStopped(type: String) = unavailable()
+    override fun onStartDiscoveryFailed(type: String, code: Int) = unavailable()
     override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
 
     @Synchronized
     override fun onServiceFound(info: NsdServiceInfo) {
-        if (closed) return
+        if (closed || selected == null) return
+        if (Build.VERSION.SDK_INT >= 33 && info.network != selected) return
         val token = candidates.found(info.serviceName ?: return, info.serviceType ?: return, info.sourceNetwork) ?: return
         if (Build.VERSION.SDK_INT >= 34) {
             watch(token, info)
@@ -151,15 +198,15 @@ internal class NsdSearch(
         if (closed || !isPairService(info.serviceType)) return
         val token = candidates.lost(info.serviceName ?: return, info.sourceNetwork) ?: return
         queued.remove(token)
-        callbacks.remove(token)?.let { runCatching { it() }.getOrNull() }
-        publish(candidates.addresses())
+        callbacks.remove(token)?.let { releaseCallback(it) }
+        publish(SearchState.Searching(candidates.addresses(), selected))
     }
 
     @Synchronized
     private fun update(token: Any, addresses: List<Inet4Address>, port: Int) {
         if (closed || !candidates.active(token)) return
         candidates.update(token, addresses, port)
-        publish(candidates.addresses())
+        publish(SearchState.Searching(candidates.addresses(), selected))
     }
 
     private fun matches(info: NsdServiceInfo, answer: NsdServiceInfo): Boolean =
@@ -179,7 +226,7 @@ internal class NsdSearch(
             override fun onServiceInfoCallbackUnregistered() = Unit
         }
         callbacks[token] = { nsd.unregisterServiceInfoCallback(callback) }
-        runCatching { nsd.registerServiceInfoCallback(info, executor, callback) }.onFailure { fail() }
+        runCatching { nsd.registerServiceInfoCallback(info, executor, callback) }.onFailure { unavailable() }
     }
 
     // Older NSD stacks only allow one outstanding resolve. Late callbacks never reinsert a lost endpoint.
@@ -203,6 +250,6 @@ internal class NsdSearch(
                 next()
             }
         }
-        runCatching { nsd.resolveService(info, listener) }.onFailure { fail() }
+        runCatching { nsd.resolveService(info, listener) }.onFailure { unavailable() }
     }
 }

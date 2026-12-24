@@ -58,7 +58,7 @@ class SetupDiscoveryTest {
         val fake = flow {
             registered++
             try {
-                emit(listOf("10.0.0.8:8443"))
+                emit(SearchState.Searching(listOf("10.0.0.8:8443")))
                 awaitCancellation()
             } finally {
                 released++

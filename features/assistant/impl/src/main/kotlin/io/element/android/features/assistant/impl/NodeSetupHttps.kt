@@ -25,6 +25,7 @@ import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.security.interfaces.ECPublicKey
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resumeWithException
@@ -78,7 +79,7 @@ internal fun requireWifiNeighbor(target: Inet4Address) {
     })
 }
 
-internal class NodeSetupHttps(private val endpoint: SetupEndpoint) : SetupLink {
+internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val sockets: SocketFactory? = null) : SetupLink {
     private val trust = SetupTrust(endpoint)
     override val pin get() = trust.pin
     private val secret = randomBytes().toHexString()
@@ -86,6 +87,7 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint) : SetupLink {
     private val client by lazy {
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         OkHttpClient.Builder()
+            .apply { sockets?.let { socketFactory(it) } }
             .sslSocketFactory(tls.socketFactory, trust)
             .proxy(Proxy.NO_PROXY)
             .dns { hostname -> require(hostname == endpoint.host); listOf(target) }

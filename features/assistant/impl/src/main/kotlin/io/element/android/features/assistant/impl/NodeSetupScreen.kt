@@ -96,17 +96,18 @@ internal fun NodeSetupScreen(model: AssistantConsoleModel, offer: SetupOffer, me
     }
 
     fun connect(input: String) {
-        if (stage == SetupStage.Nearby) {
-            val addresses = (search as? SearchState.Searching)?.addresses ?: return
-            if (input !in addresses) return
-        } else if (stage != SetupStage.Scan && stage != SetupStage.Address) return
+        val network = when (stage) {
+            SetupStage.Nearby -> (search as? SearchState.Searching)?.networkFor(input) ?: return
+            SetupStage.Scan, SetupStage.Address -> null
+            else -> return
+        }
         val qr = stage == SetupStage.Scan
         stage = SetupStage.Connecting
         attempt = scope.launch {
             var setup: NodeSetup? = null
             try {
                 val endpoint = SetupEndpoint.parse(input, qr)
-                setup = NodeSetup(endpoint, NodeSetupHttps(endpoint), SystemClock::elapsedRealtime)
+                setup = NodeSetup(endpoint, NodeSetupHttps(endpoint, network?.socketFactory), SystemClock::elapsedRealtime)
                 setup.run(approve = {
                     challenge = it
                     stage = if (qr) SetupStage.Compare else SetupStage.EnterCode
