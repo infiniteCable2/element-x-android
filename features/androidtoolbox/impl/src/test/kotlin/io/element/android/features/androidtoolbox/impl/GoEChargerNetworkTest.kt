@@ -408,25 +408,135 @@ class GoEChargerNetworkTest {
         val named = chargerAnnouncement(wlan, serial = null, addresses = listOf(address), withIdentity = false)
         val exact = GoEDiscoveryEvidence()
         assertThat(exact.chargerAddress(named, wlan, "000123") { it == address }).isNull()
-        assertThat(exact.fallbackAddress()).isEqualTo(address)
+        assertThat(exact.resolvedAddress()).isEqualTo(address)
         assertThat(exact.failure().reason).isEqualTo(Reason.GO_E_DISCOVERY_SERIAL_MISSING)
         val unreachable = GoEDiscoveryEvidence()
         assertThat(unreachable.chargerAddress(named, wlan, "000123") { false }).isNull()
-        assertThat(unreachable.fallbackAddress()).isNull()
+        assertThat(unreachable.resolvedAddress()).isNull()
         val wrongNetwork = GoEDiscoveryEvidence()
         assertThat(wrongNetwork.chargerAddress(named, mockk(), "000123") { error("Must reject before routing") }).isNull()
-        assertThat(wrongNetwork.fallbackAddress()).isNull()
+        assertThat(wrongNetwork.resolvedAddress()).isNull()
 
         for (name in listOf("go-eCharger_000124", "go-eCharger_000123-copy", "unknown")) {
             val other = chargerAnnouncement(wlan, serial = null, addresses = listOf(address), name = name)
             val evidence = GoEDiscoveryEvidence()
             assertThat(evidence.chargerAddress(other, wlan, "000123") { error("Must reject before routing") }).isNull()
-            assertThat(evidence.fallbackAddress()).isNull()
+            assertThat(evidence.resolvedAddress()).isNull()
         }
         val otherPort = chargerAnnouncement(wlan, serial = null, httpPort = 81, addresses = listOf(address))
         val wrongPort = GoEDiscoveryEvidence()
         assertThat(wrongPort.chargerAddress(otherPort, wlan, "000123") { error("Must reject before routing") }).isNull()
-        assertThat(wrongPort.fallbackAddress()).isNull()
+        assertThat(wrongPort.resolvedAddress()).isNull()
+    }
+
+    @Test
+    fun `ambiguous addresses never start HTTP or populate the cache and a fresh lookup can recover`() {
+        val wlan = mockk<Network>()
+        val first = InetAddress.getByName("10.0.0.1")
+        val second = InetAddress.getByName("10.0.0.2")
+        val cache = GoEAddressCache()
+        val key = GoEAddressCache.Key("sample-ap", "000123")
+        val reads = mutableListOf<InetAddress>()
+        fun lookup(service: NsdServiceInfo): AndroidToolResult {
+            return cache.readWithHint(key, stillAuthorized = { true }, resolve = {
+                val evidence = GoEDiscoveryEvidence()
+                val confirmed = evidence.chargerAddress(service, wlan, key.serial) { true }
+                evidence.resolvedAddress(confirmed) ?: return evidence.failure()
+            }) { address, _ ->
+                reads.add(address)
+                response(200, """{"sse":"000123","car":2}""").use { readGoEHttpResponse(it, key.serial, checkNotNull(address.hostAddress)) }
+            }
+        }
+
+        for (serial in listOf(key.serial, null)) {
+            for (pair in listOf(listOf(first, second), listOf(second, first))) {
+                val result = lookup(chargerAnnouncement(wlan, serial = serial, addresses = pair))
+                assertThat(reads).isEmpty()
+                assertThat(cache.get(key)).isNull()
+                assertThat((result as AndroidToolResult.Failure).reason).isEqualTo(Reason.GO_E_SERVICE_MISMATCH)
+                assertThat(result.message).doesNotContain("10.0.0.")
+            }
+        }
+        assertThat(lookup(chargerAnnouncement(wlan, addresses = listOf(second)))).isInstanceOf(AndroidToolResult.Success::class.java)
+        assertThat(reads).containsExactly(second)
+        assertThat(cache.get(key)).isEqualTo(second)
+    }
+
+    @Test
+    fun `ambiguous addresses across updates exclude both a named fallback and later TXT confirmation`() {
+        val wlan = mockk<Network>()
+        val first = InetAddress.getByName("10.0.0.1")
+        val second = InetAddress.getByName("10.0.0.2")
+        val named = chargerAnnouncement(wlan, serial = null, addresses = listOf(first))
+        for (serial in listOf("000123", null)) {
+            val evidence = GoEDiscoveryEvidence()
+            val update = chargerAnnouncement(wlan, serial = serial, addresses = listOf(second))
+            assertThat(evidence.chargerAddress(named, wlan, "000123") { true }).isNull()
+            assertThat(evidence.chargerAddress(update, wlan, "000123") { true }).isNull()
+            assertThat(evidence.resolvedAddress()).isNull()
+            val retry = chargerAnnouncement(wlan, addresses = listOf(first))
+            assertThat(evidence.chargerAddress(retry, wlan, "000123") { true }).isNull()
+            assertThat(evidence.failure().reason).isEqualTo(Reason.GO_E_SERVICE_MISMATCH)
+            evidence.discoveryFailed(permissionDenied = true)
+            assertThat(evidence.failure().reason).isEqualTo(Reason.PERMISSION_REQUIRED)
+        }
+    }
+
+    @Test
+    fun `a queued confirmation is discarded if a conflicting update arrived before selection`() {
+        val wlan = mockk<Network>()
+        val first = InetAddress.getByName("10.0.0.1")
+        val second = InetAddress.getByName("10.0.0.2")
+        val evidence = GoEDiscoveryEvidence()
+        val confirmed = evidence.chargerAddress(chargerAnnouncement(wlan, addresses = listOf(first)), wlan, "000123") { true }
+        assertThat(evidence.resolvedAddress(confirmed)).isEqualTo(first)
+        val other = chargerAnnouncement(wlan, addresses = listOf(second), name = "Another service")
+        assertThat(evidence.chargerAddress(other, wlan, "000123") { true }).isNull()
+        assertThat(evidence.resolvedAddress(confirmed)).isNull()
+    }
+
+    @Test
+    fun `a queued confirmation is invalid once the same service is lost or contradicts its serial`() {
+        val wlan = mockk<Network>()
+        val target = InetAddress.getByName("10.0.0.1")
+        for (name in listOf("go-eCharger_000123", "Custom name")) {
+            val evidence = GoEDiscoveryEvidence()
+            val service = chargerAnnouncement(wlan, addresses = listOf(target), name = name)
+            val confirmed = evidence.chargerAddress(service, wlan, "000123") { true }
+            assertThat(evidence.resolvedAddress(confirmed)).isEqualTo(target)
+            evidence.serviceLost(service)
+            assertThat(evidence.resolvedAddress(confirmed)).isNull()
+            assertThat(evidence.chargerAddress(service, wlan, "000123") { true }).isEqualTo(target)
+            val conflict = chargerAnnouncement(wlan, serial = "000124", addresses = listOf(target), name = name)
+            assertThat(evidence.chargerAddress(conflict, wlan, "000123") { true }).isNull()
+            assertThat(evidence.resolvedAddress(confirmed)).isNull()
+        }
+    }
+
+    @Test
+    fun `a withdrawn name-only candidate no longer competes with a new address`() {
+        val wlan = mockk<Network>()
+        val first = InetAddress.getByName("10.0.0.1")
+        val second = InetAddress.getByName("10.0.0.2")
+        val evidence = GoEDiscoveryEvidence()
+        val named = chargerAnnouncement(wlan, serial = null, addresses = listOf(first))
+        assertThat(evidence.chargerAddress(named, wlan, "000123") { true }).isNull()
+        evidence.serviceLost(named)
+        val update = chargerAnnouncement(wlan, addresses = listOf(second))
+        assertThat(evidence.chargerAddress(update, wlan, "000123") { true }).isEqualTo(second)
+    }
+
+    @Test
+    fun `only distinct eligible addresses count for discovery`() {
+        val wlan = mockk<Network>()
+        val target = InetAddress.getByName("10.0.0.1")
+        val addresses = listOf(InetAddress.getByName("::1"), target, InetAddress.getByName("192.0.2.1"), InetAddress.getByName("10.0.0.1"))
+        val evidence = GoEDiscoveryEvidence()
+        val named = chargerAnnouncement(wlan, serial = null, addresses = addresses)
+        assertThat(evidence.chargerAddress(named, wlan, "000123") { it == target }).isNull()
+        assertThat(evidence.resolvedAddress()).isEqualTo(target)
+        val confirmed = chargerAnnouncement(wlan, addresses = addresses)
+        assertThat(evidence.chargerAddress(confirmed, wlan, "000123") { it == target }).isEqualTo(target)
     }
 
     @Test
@@ -440,17 +550,17 @@ class GoEChargerNetworkTest {
         assertThat(evidence.chargerAddress(noTxt, wlan, "000123") { true }).isNull()
         assertThat(evidence.chargerAddress(conflict, wlan, "000123") { true }).isNull()
         assertThat(evidence.chargerAddress(noTxt, wlan, "000123") { true }).isNull()
-        assertThat(evidence.fallbackAddress()).isNull()
+        assertThat(evidence.resolvedAddress()).isNull()
         assertThat(evidence.failure().reason).isEqualTo(Reason.GO_E_DISCOVERY_SERIAL_MISMATCH)
         assertThat(evidence.chargerAddress(update, wlan, "000123") { true }).isEqualTo(address)
 
         val lost = GoEDiscoveryEvidence()
         assertThat(lost.chargerAddress(noTxt, wlan, "000123") { true }).isNull()
-        lost.serviceLost(noTxt, "000123")
-        assertThat(lost.fallbackAddress()).isNull()
+        lost.serviceLost(noTxt)
+        assertThat(lost.resolvedAddress()).isNull()
         assertThat(lost.chargerAddress(noTxt, wlan, "000123") { true }).isNull()
         lost.discoveryFailed(permissionDenied = true)
-        assertThat(lost.fallbackAddress()).isNull()
+        assertThat(lost.resolvedAddress()).isNull()
     }
 
     @Test
@@ -528,7 +638,7 @@ class GoEChargerNetworkTest {
         val service = chargerAnnouncement(wlan, serial = null, addresses = listOf(address))
         val evidence = GoEDiscoveryEvidence()
         assertThat(evidence.chargerAddress(service, wlan, "000123") { it == address }).isNull()
-        val target = checkNotNull(evidence.fallbackAddress())
+        val target = checkNotNull(evidence.resolvedAddress())
         val cache = GoEAddressCache()
         val key = GoEAddressCache.Key("sample-ap", "000123")
         suspend fun read(body: String) = cache.readWithHint(key, stillAuthorized = { true }, resolve = { target }) { _, _ ->

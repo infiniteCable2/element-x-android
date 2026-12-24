@@ -111,7 +111,7 @@ class GoEChargerNetwork(
                 } catch (_: IllegalStateException) {
                     return goEFailure(Reason.GO_E_DISCOVERY_FAILED)
                 }
-                resolved ?: evidence.fallbackAddress() ?: return evidence.failure()
+                evidence.resolvedAddress(resolved) ?: return evidence.failure()
             },
         ) { address, timeout -> readAt(link, address, timeout, authorized, telemetry) }
     }
@@ -224,7 +224,7 @@ class GoEChargerNetwork(
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
             override fun onServiceLost(service: NsdServiceInfo) {
-                evidence.serviceLost(service, link.serial)
+                evidence.serviceLost(service)
                 unregister(service.serviceName)
             }
 
@@ -233,12 +233,13 @@ class GoEChargerNetwork(
                 if (service.serviceName in callbacks || !evidence.canResolve(service, link.network, link.serial, atCapacity)) return
                 val callback = object : NsdManager.ServiceInfoCallback {
                     override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                        if (callbacks[service.serviceName] !== this) return
                         callbacks.remove(service.serviceName)
                         evidence.discoveryFailed(errorCode == NsdManager.FAILURE_PERMISSION_DENIED)
                     }
                     override fun onServiceInfoCallbackUnregistered() = Unit
                     override fun onServiceLost() {
-                        if (callbacks[service.serviceName] === this) evidence.serviceLost(service, link.serial)
+                        if (callbacks[service.serviceName] === this) evidence.serviceLost(service)
                     }
                     override fun onServiceUpdated(info: NsdServiceInfo) {
                         if (callbacks[service.serviceName] !== this) return
@@ -388,14 +389,20 @@ internal class GoEDiscoveryEvidence {
     @Volatile private var denied = false
     @Volatile private var failed = false
     @Volatile private var issue: Issue? = null
-    @Volatile private var pendingAddress: InetAddress? = null
+    @Volatile private var candidate: Candidate? = null
     private var sawNamedSerialConflict = false
 
-    // Consume a name-only candidate only after the resolution window allowed further TXT updates.
-    fun fallbackAddress(): InetAddress? = pendingAddress.takeUnless { denied }
+    private data class Candidate(val serviceName: String, val address: InetAddress, val confirmed: Boolean)
 
-    fun serviceLost(info: NsdServiceInfo, serial: String) {
-        if (GoEChargerProfile.instanceKey(info.serviceName) == serial) pendingAddress = null
+    // A queued TXT result may already have been superseded. Only use a name alone after the discovery window.
+    fun resolvedAddress(confirmed: InetAddress? = null): InetAddress? {
+        val current = candidate ?: return null
+        if (denied || (confirmed != null && (!current.confirmed || confirmed != current.address))) return null
+        return current.address
+    }
+
+    fun serviceLost(info: NsdServiceInfo) {
+        if (candidate?.serviceName == info.serviceName) candidate = null
     }
 
     fun canResolve(service: NsdServiceInfo, network: Network, serial: String, atCapacity: Boolean): Boolean {
@@ -415,7 +422,8 @@ internal class GoEDiscoveryEvidence {
     fun chargerAddress(info: NsdServiceInfo, network: Network, serial: String, isLocalAddress: (InetAddress) -> Boolean): InetAddress? {
         val txt = DnsSdTxt.capture(info.attributes)
         val observation = GoEChargerProfile.inspect(info.serviceName, info.port, txt, serial)
-        if (observation.namedTarget()) pendingAddress = null
+        val previous = candidate
+        if (previous?.serviceName == info.serviceName) candidate = null
         if (info.network != network) {
             if (observation.claimsTarget()) record(Issue.NETWORK)
             return null
@@ -434,11 +442,26 @@ internal class GoEDiscoveryEvidence {
             GoEChargerProfile.Match.NAME_FALLBACK -> true
             GoEChargerProfile.Match.IDENTIFIED -> false
         }
-        val address = info.hostAddresses.firstOrNull(isLocalAddress)
-        if (address == null) record(Issue.ADDRESS)
+        if (issue == Issue.AMBIGUOUS || (useName && sawNamedSerialConflict)) return null
+        // All eligible addresses seen in this lookup must agree, including earlier name-only announcements.
+        var address: InetAddress? = null
+        for (host in info.hostAddresses) {
+            if (!isLocalAddress(host)) continue
+            val expected = address ?: previous?.address
+            if (expected != null && expected != host) {
+                candidate = null
+                record(Issue.AMBIGUOUS)
+                return null
+            }
+            address = host
+        }
+        if (address == null) {
+            record(Issue.ADDRESS)
+            return null
+        }
+        candidate = Candidate(info.serviceName, address, confirmed = !useName)
         if (!useName) return address
-        if (!sawNamedSerialConflict) pendingAddress = address
-        if (address != null) record(Issue.SERIAL_MISSING)
+        record(Issue.SERIAL_MISSING)
         return null
     }
 
@@ -470,6 +493,7 @@ internal class GoEDiscoveryEvidence {
         SERIAL_MISMATCH(Reason.GO_E_DISCOVERY_SERIAL_MISMATCH, "The expected go-e service supplied an invalid, repeated or conflicting TXT serial number."),
         SERVICE(Reason.GO_E_SERVICE_MISMATCH, "The approved charger announced an unexpected HTTP port or TXT device information."),
         ADDRESS(Reason.GO_E_SERVICE_MISMATCH, "The approved charger did not announce a directly reachable private IPv4 address."),
+        AMBIGUOUS(Reason.GO_E_SERVICE_MISMATCH, "The approved charger announced more than one eligible local IPv4 address."),
     }
 }
 
