@@ -358,6 +358,28 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun statusPathFollowsRefreshAndDisappearsWhenPausedOrUnconfirmed() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Detail("d1")) }
+        val device = sampleInventory().devices.first().copy(agentGrants = setOf(AgentGrant.Read), statusPath = StatusPath.Stationary)
+        val current = androidx.compose.runtime.mutableStateOf(device)
+        setContent {
+            ElementTheme {
+                InventoryView(sampleInventory().copy(devices = listOf(current.value)), nav, false, null, {}, {}, { error("Unexpected update") })
+            }
+        }
+        onNodeWithText("Stationäre Node verbunden. Das Gerät selbst wurde nicht abgefragt.").performScrollTo().assertIsDisplayed()
+        runOnIdle { current.value = device.copy(statusPath = StatusPath.Mobile) }
+        onNodeWithText("Mobile Node verbunden.", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Stationäre Node verbunden.", substring = true).assertDoesNotExist()
+        runOnIdle { current.value = device.copy(statusPath = StatusPath.Unavailable) }
+        onNodeWithText("Keine passende Node verfügbar.", substring = true).performScrollTo().assertIsDisplayed()
+        for (hidden in listOf(device.copy(statusPath = null), device.copy(placementPending = true), device.copy(agentGrants = emptySet()))) {
+            runOnIdle { current.value = hidden }
+            onNodeWithText("Statuszugang beim letzten Abruf").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun refreshingFromReadToUnknownToNoneDoesNotRetainOldAgentPermissions() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Detail("d1")) }
         val device = sampleInventory().devices.first()

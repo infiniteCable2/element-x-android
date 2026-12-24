@@ -215,6 +215,10 @@
     <string name="screen_inventory_camera">Dashcam</string>
     <string name="screen_inventory_generic">Gerät</string>
     <string name="screen_inventory_access">Deine Geräteverwaltung</string>
+    <string name="screen_inventory_status_path">Statuszugang beim letzten Abruf</string>
+    <string name="screen_inventory_stationary">Stationäre Node verbunden. Das Gerät selbst wurde nicht abgefragt.</string>
+    <string name="screen_inventory_mobile">Mobile Node verbunden. Das Gerät selbst wurde nicht abgefragt.</string>
+    <string name="screen_inventory_no_node">Keine passende Node verfügbar. Prüfe Verbindung und Freigabe.</string>
     <string name="screen_inventory_access_note">Für dieses Profil eingerichtet. Ob der Agent das Gerät gerade erreichen und nutzen kann, wird separat geprüft.</string>
     <string name="screen_inventory_enabled">Zuordnung änderbar</string>
     <string name="screen_inventory_missing">Dieser Eintrag ist nicht mehr verfügbar.</string>

@@ -75,6 +75,20 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun inventoryReadsOnlyRecognisedPathHintsWithoutChangingTheRevision() = runTest {
+        val paths = listOf("\"stationary\"", "\"mobile\"", "\"unavailable\"", "\"unknown\"", "true", "{}", "null")
+        val gateway = Gateway(*paths.map { path ->
+            val device = """{"id":"d","name":"TV","kind":"television","provider":"test","editable":false,"agentGrants":["read"],"statusPath":$path}"""
+            offersPage(offered).replace("\"devices\":[]", "\"devices\":[$device]")
+        }.toTypedArray())
+        val inventories = paths.map { gateway.readInventory() }
+        assertThat(inventories.map { it.revision }.distinct()).containsExactly(revision)
+        assertThat(inventories.map { it.devices.single().statusPath })
+            .containsExactly(StatusPath.Stationary, StatusPath.Mobile, StatusPath.Unavailable, null, null, null, null).inOrder()
+        assertThat(gateway.calls.map { it.first }.distinct()).containsExactly(LIST_INVENTORY)
+    }
+
+    @Test
     fun equivalentUnicodeNamesKeepDistinctLabelsAndLegacyOccupancy() {
         val home = "Küche"
         val equivalent = "Ku\u0308che"

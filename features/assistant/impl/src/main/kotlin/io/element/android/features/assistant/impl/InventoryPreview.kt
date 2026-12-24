@@ -29,7 +29,7 @@ internal fun InventoryPreview(@PreviewParameter(InventoryPreviews::class) page: 
                     "d", "Radio", "speaker", "Demo", true, "a", "r", placementPending = true,
                     agentGrants = setOf(AgentGrant.Read, AgentGrant.Control),
                 ),
-                PersonalDevice("e", "TV", "television", "Demo", false),
+                PersonalDevice("e", "TV", "television", "Demo", false, agentGrants = setOf(AgentGrant.Read), statusPath = StatusPath.Stationary),
             ),
             listOf(
                 DeviceOffer("tv", "TV", "television", "Demo", "a", AgentGrant.entries.toSet()),

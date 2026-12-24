@@ -156,6 +156,18 @@ internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav
         InventoryHeading(stringResource(R.string.screen_inventory_access))
         InventoryNote(if (stock.canMove(device)) R.string.screen_inventory_enabled else R.string.screen_inventory_read)
         AgentPermissions(device)
+        if (!device.placementPending && AgentGrant.Read in device.agentGrants.orEmpty()) {
+            device.statusPath?.let { path ->
+                InventoryHeading(stringResource(R.string.screen_inventory_status_path))
+                InventoryNote(
+                    when (path) {
+                        StatusPath.Stationary -> R.string.screen_inventory_stationary
+                        StatusPath.Mobile -> R.string.screen_inventory_mobile
+                        StatusPath.Unavailable -> R.string.screen_inventory_no_node
+                    }
+                )
+            }
+        }
     }
 }
 

@@ -22,6 +22,12 @@ internal enum class AgentGrant(val wireName: String) {
     Guide("guide"),
 }
 
+internal enum class StatusPath(val wireName: String) {
+    Stationary("stationary"),
+    Mobile("mobile"),
+    Unavailable("unavailable"),
+}
+
 internal sealed interface InventoryItem {
     val agentGrants: Set<AgentGrant>?
     val id: String
@@ -51,6 +57,7 @@ internal data class PersonalDevice(
     val room: String? = null,
     val placementPending: Boolean = false,
     override val agentGrants: Set<AgentGrant>? = null,
+    val statusPath: StatusPath? = null,
 ) : InventoryItem
 
 internal data class PersonalInventory(
@@ -126,6 +133,11 @@ private fun JsonObject.flag(key: String) = when (this[key]) {
 private fun JsonObject.optional(key: String) = if (key in this) text(key) else null
 
 // Only a complete, recognised list describes the configured grants. An empty list explicitly means none.
+private fun JsonObject.statusPath(): StatusPath? {
+    val value = this["statusPath"] as? JsonPrimitive ?: return null
+    return StatusPath.entries.firstOrNull { value.isString && it.wireName == value.content }
+}
+
 private fun JsonObject.agentGrants(): Set<AgentGrant>? {
     val raw = this["agentGrants"] as? JsonArray ?: return null
     if (raw.size > AgentGrant.entries.size) return null
@@ -179,6 +191,7 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
                 row.optional("siteId"), row.optional("roomId"), if ("room" in row) row.text("room", 256) else null,
                 placementPending = "placementPending" in row && row.flag("placementPending"),
                 agentGrants = row.agentGrants(),
+                statusPath = row.statusPath(),
             )
             require(device.siteId == null || device.siteId in sites)
             require(device.roomId == null || device.siteId != null && rooms[device.roomId]?.siteId == device.siteId)
