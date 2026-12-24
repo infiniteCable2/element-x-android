@@ -8,7 +8,9 @@ import io.element.android.features.assistant.api.OperatorTarget
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.UserId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -619,5 +621,86 @@ class InventoryNodeLinkTest {
         assertThat(access.calls.map { it.first }).containsExactly(
             LIST_INVENTORY, NODE_SETUP, LIST_INVENTORY, NODE_STATUS, LIST_INVENTORY, NODE_STATUS, LIST_INVENTORY, NODE_STATUS,
         ).inOrder()
+    }
+
+    private fun unpaired() = JsonObject(status(null) + ("paired" to JsonPrimitive(false)))
+
+    @Test
+    fun setupPanelConfirmationSurvivesOnlyAsARecheckBoundary() = runTest {
+        for (outage in listOf(false, true)) {
+            val access = Access()
+            val model = access.model(this)
+            model.show()
+            runCurrent()
+            val initial = model.stock()
+            model.issueSetup(initial.owner, node)
+            access.reply = { status(null) }
+            assertThat((model.status(ref) as NodeStatus.Verified).paired).isTrue()
+            access.reply = { if (outage) error("Offline") else unpaired() }
+            model.afterSetup(initial, ref)
+            runCurrent()
+            if (outage) {
+                val pending = model.stock().link as InventoryLink.Pending
+                assertThat(pending.pairingConfirmed).isFalse()
+                access.reply = { unpaired() }
+                model.recheckInventoryLink(model.stock())
+                runCurrent()
+            }
+            assertThat(model.stock().link).isNull()
+            assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+            assertThat(access.calls.none { it.first == UPDATE_INVENTORY }).isTrue()
+        }
+    }
+
+    @Test
+    fun setupPanelWithdrawalEndsTheHintEvenWhenTheListReadIsInterrupted() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        access.reply = { status(null) }
+        assertThat((model.status(ref) as NodeStatus.Verified).paired).isTrue()
+        access.reply = { unpaired() }
+        assertThat((model.status(ref) as NodeStatus.Verified).paired).isFalse()
+        access.offline = true
+        model.afterSetup(initial, ref)
+        runCurrent()
+        access.offline = false
+        access.reply = { status("o") }
+        model.show()
+        runCurrent()
+        assertThat(model.stock().link).isNull()
+        assertThat(access.calls.count { it.first == NODE_STATUS }).isEqualTo(2)
+    }
+
+    @Test
+    fun oldStatusCannotConfirmANewAttemptWithTheSameFingerprint() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        model.issueSetup(model.stock().owner, node)
+        val delayed = CompletableDeferred<JsonObject>()
+        access.reply = { delayed.await() }
+        val old = async { model.status(ref) }
+        runCurrent()
+        model.show()
+        runCurrent()
+        val fresh = model.stock()
+        model.issueSetup(fresh.owner, node)
+        delayed.complete(status(null))
+        assertThat(old.await()).isEqualTo(NodeStatus.Unknown)
+        access.reply = { unpaired() }
+        assertThat((model.status(ref) as NodeStatus.Verified).paired).isFalse()
+        model.afterSetup(fresh, ref)
+        runCurrent()
+        assertThat((model.stock().link as InventoryLink.Pending).state).isEqualTo(InventoryLink.Pending.State.AwaitingPairing)
+        access.reply = { status("o") }
+        model.recheckInventoryLink(model.stock())
+        runCurrent()
+        assertThat(model.stock().match?.forStock(model.stock().inventory)?.id).isEqualTo("o")
+        assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(2)
     }
 }

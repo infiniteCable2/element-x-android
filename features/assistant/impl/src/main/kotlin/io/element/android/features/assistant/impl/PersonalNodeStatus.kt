@@ -51,7 +51,17 @@ internal sealed interface InventoryLink {
     class Pending(val reference: NodeReference, val state: State) : InventoryLink {
         enum class State { AwaitingPairing, Paired, Unavailable }
         val pairingConfirmed: Boolean get() = state == State.Paired
+        val awaitingPairing: Boolean get() = state == State.AwaitingPairing
     }
+}
+
+// The setup panel can observe the first pairing before the inventory is opened.
+// A later negative answer then ends the shortcut, even across a temporary outage.
+internal fun NodeReference.pendingAfterStatus(paired: Boolean?, awaitingPairing: Boolean): InventoryLink.Pending? = when {
+    paired == true -> InventoryLink.Pending(this, InventoryLink.Pending.State.Paired)
+    awaitingPairing -> InventoryLink.Pending(this, InventoryLink.Pending.State.AwaitingPairing)
+    paired == null -> InventoryLink.Pending(this, InventoryLink.Pending.State.Unavailable)
+    else -> null
 }
 
 // A match expires with this exact inventory read, even if a later read has the same revision.
@@ -84,10 +94,7 @@ internal suspend fun AssistantOperatorSession.readInventoryLink(
     if (!available()) return null
     // A restart can invalidate the temporary receipt before the profile link is ready.
     // Keep only the address for an explicit recheck, never an old match or pairing claim.
-    if (response == null) {
-        val state = if (awaitingPairing) InventoryLink.Pending.State.AwaitingPairing else InventoryLink.Pending.State.Unavailable
-        return InventoryLink.Pending(ref, state)
-    }
+    if (response == null) return ref.pendingAfterStatus(null, awaitingPairing)
     val reply = response as? JsonObject ?: return null
     val state = try {
         JsonObject(reply - "inventoryDeviceId").verifiedStatus(ref)
@@ -95,13 +102,7 @@ internal suspend fun AssistantOperatorSession.readInventoryLink(
         return null
     }
     if ("inventoryDeviceId" !in reply) {
-        // The device can acknowledge delivery before its own Gateway connection starts.
-        // Once paired, a later negative reply ends the check, even after a timeout.
-        return when {
-            state.paired -> InventoryLink.Pending(ref, InventoryLink.Pending.State.Paired)
-            awaitingPairing -> InventoryLink.Pending(ref, InventoryLink.Pending.State.AwaitingPairing)
-            else -> null
-        }
+        return ref.pendingAfterStatus(state.paired, awaitingPairing)
     }
     if (!state.paired || !state.assigned) return null
     val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null

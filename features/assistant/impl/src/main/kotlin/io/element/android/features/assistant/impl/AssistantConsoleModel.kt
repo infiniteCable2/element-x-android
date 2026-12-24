@@ -118,7 +118,11 @@ internal class AssistantConsoleModel(
     private val navigation = ArrayDeque<ConsolePage>()
     private var target = initialTarget
     // Public fingerprint only, bound to this foreground console. Never retain the setup code.
-    private var lastAttempt: NodeReference? = null
+    private class SetupAttempt(val reference: NodeReference) {
+        var pending: InventoryLink.Pending? = InventoryLink.Pending(reference, InventoryLink.Pending.State.AwaitingPairing)
+    }
+
+    private var lastAttempt: SetupAttempt? = null
     private var job: Job? = null
 
     private var bootstrap: CharArray? = null
@@ -369,14 +373,13 @@ internal class AssistantConsoleModel(
         if (content.value !== shown) return
         val owner = setupOffer(shown) ?: return
         val current = target?.takeIf { it == owner.target } ?: return
-        val ref = issued.takeIf { it == lastAttempt && it.target == current && it.operator == owner.operator }
+        val attempt = lastAttempt?.takeIf { it.reference == issued && issued.target == current && issued.operator == owner.operator }
         if (shown is ConsoleContent.Devices) {
-            lastAttempt = ref
+            lastAttempt = attempt
             run { devices(current, expected = owner.operator) }
         } else {
             lastAttempt = null
-            val pending = ref?.let { InventoryLink.Pending(it, InventoryLink.Pending.State.AwaitingPairing) }
-            run { inventory(current, expected = owner.operator, returned = pending) }
+            run { inventory(current, expected = owner.operator, returned = attempt?.pending) }
         }
     }
 
@@ -407,7 +410,7 @@ internal class AssistantConsoleModel(
                 val ref = returned?.reference
                 val link = if (ref != null && ref.target == current && ref.operator == operator && NODE_SETUP in session.methods) {
                     if (!stillPaired() || session.operatorId != operator) return@withSession ConsoleContent.InventoryUnavailable
-                    session.readInventoryLink(ref, inventory, awaitingPairing = returned.state == InventoryLink.Pending.State.AwaitingPairing)
+                    session.readInventoryLink(ref, inventory, awaitingPairing = returned.awaitingPairing)
                 } else {
                     null
                 }
@@ -421,7 +424,8 @@ internal class AssistantConsoleModel(
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
             if (expected != null && (returned != null || notice != null)) {
-                ConsoleContent.InventoryInterrupted(SetupOffer(current, expected), notice, returned)
+                val retry = returned?.let { it.reference.pendingAfterStatus(null, it.awaitingPairing) }
+                ConsoleContent.InventoryInterrupted(SetupOffer(current, expected), notice, retry)
             } else {
                 ConsoleContent.InventoryUnavailable
             }
@@ -456,21 +460,27 @@ internal class AssistantConsoleModel(
 
     suspend fun issueSetup(offer: SetupOffer, peer: SetupPeer): SetupGrant {
         check(setupOffer(content.value) === offer && target == offer.target)
-        lastAttempt = NodeReference(offer.target, offer.operator, peer.id)
+        lastAttempt = SetupAttempt(NodeReference(offer.target, offer.operator, peer.id))
         return access.issueSetup(offer.target, offer.operator, peer)
     }
 
     suspend fun status(reference: NodeReference): NodeStatus {
-        fun allowed() = target == reference.target && when (val shown = content.value) {
-            is ConsoleContent.Devices -> reference == lastAttempt && NODE_STATUS in shown.methods &&
+        val shown = content.value
+        val attempt = lastAttempt
+        fun allowed() = content.value === shown && attempt === lastAttempt && target == reference.target && when (shown) {
+            is ConsoleContent.Devices -> reference == attempt?.reference && NODE_STATUS in shown.methods &&
                 (shown.recent == reference || shown.offer?.operator == reference.operator)
-            is ConsoleContent.Stock -> reference == lastAttempt && shown.owner.operator == reference.operator && NODE_STATUS in shown.methods
+            is ConsoleContent.Stock -> reference == attempt?.reference && shown.owner.operator == reference.operator && NODE_STATUS in shown.methods
             is ConsoleContent.Device -> shown.reference == reference
             else -> false
         }
         if (!allowed()) return NodeStatus.Unknown
         val status = access.readNodeStatus(reference)
-        return if (allowed()) status else NodeStatus.Unknown
+        if (!allowed()) return NodeStatus.Unknown
+        if (shown is ConsoleContent.Stock && attempt != null && status is NodeStatus.Verified) {
+            attempt.pending = attempt.pending?.let { reference.pendingAfterStatus(status.paired, it.awaitingPairing) }
+        }
+        return status
     }
 
     private suspend fun devices(current: OperatorTarget, expected: String? = null): ConsoleContent.Devices {
@@ -487,7 +497,7 @@ internal class AssistantConsoleModel(
                 session.controlUiUrl,
                 owner,
                 owner != null && session.canRequestPairingAccess,
-                lastAttempt?.takeIf { NODE_STATUS in session.methods && it.target == current && it.operator == operator },
+                lastAttempt?.reference?.takeIf { NODE_STATUS in session.methods && it.target == current && it.operator == operator },
             )
         }
         check(access.currentTarget(account) == current && access.isPaired(current))
