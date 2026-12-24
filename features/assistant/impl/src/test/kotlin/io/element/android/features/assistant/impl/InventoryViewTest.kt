@@ -40,6 +40,90 @@ class InventoryViewTest : RobolectricTest() {
     )
 
     @Test
+    fun inventoryStartOffersReturnToTheFilteredListAfterCancelling() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { select(LocationFilter("s1")) }
+        val stock = offered.copy(devices = List(120) { PersonalDevice("d$it", "Demo $it", "light", "govee", false, "s1") })
+        setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Für dich freigegeben · 3").assertIsDisplayed().performClick()
+        onNodeWithText("Bürolampe").performScrollTo().performClick()
+        onNodeWithText("Abbrechen").performScrollTo().performClick()
+        onNodeWithText("Zurück").performClick()
+        runOnIdle {
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+            assertThat(nav.filter).isEqualTo(LocationFilter("s1"))
+        }
+        onNodeWithText("Demo 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun inventoryStartAsksOnlyOnTapAndOpensAnOfferWithoutPairing() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false)
+        val state = androidx.compose.runtime.mutableStateOf(offered.copy(canManage = false, devices = emptyList()))
+        val edits = mutableListOf<InventoryEdit>()
+        var requests = 0
+        setContent {
+            ElementTheme {
+                InventoryView(state.value, nav, false, null, {}, {}, { edits.add(it) }, requestAccess = { requests++ })
+            }
+        }
+        onNodeWithText("Für dich freigegeben", substring = true).assertDoesNotExist()
+        onNodeWithText("Bürolampe").assertDoesNotExist()
+        runOnIdle { assertThat(requests).isEqualTo(0) }
+        onNodeWithText("Recht zur Geräteverwaltung anfragen").assertIsDisplayed().performClick()
+        runOnIdle {
+            assertThat(requests).isEqualTo(1)
+            state.value = offered.copy(devices = emptyList())
+        }
+        onNodeWithText("Recht zur Geräteverwaltung anfragen").assertDoesNotExist()
+        onNodeWithText("Für dich freigegeben · 3").performClick()
+        onNodeWithText("TV · two").performClick()
+        runOnIdle { assertThat(edits).isEmpty() }
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().performClick()
+        runOnIdle {
+            assertThat(edits).containsExactly(InventoryEdit.Accept("two"))
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp")
+    fun inventoryStartHidesExpiredOffersAndKeepsTheOriginalAddRoute() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false)
+        val stock = androidx.compose.runtime.mutableStateOf(offered.copy(devices = emptyList()))
+        setContent { ElementTheme { InventoryView(stock.value, nav, false, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Shared with you · 3").assertIsDisplayed().performClick()
+        onNodeWithText("TV · one").performScrollTo().performClick()
+        runOnIdle { stock.value = stock.value.copy(revision = "changed", canManage = false) }
+        onNodeWithText("TV · one").assertDoesNotExist()
+        runOnIdle {
+            nav.back()
+            nav.back()
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+        }
+        onNodeWithText("Shared with you", substring = true).assertDoesNotExist()
+        onNodeWithText("You can view the device list.", substring = true).assertIsDisplayed()
+        runOnIdle { stock.value = offered.copy(devices = emptyList()) }
+        onNodeWithText("Add device").performScrollTo().performClick()
+        onNodeWithText("Shared with you").performClick()
+        runOnIdle {
+            nav.back()
+            assertThat(nav.page).isEqualTo(DevicePage.Add)
+        }
+    }
+
+    @Test
+    fun inventoryStartKeepsAnUnresolvedPairingSeparateFromOffers() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        val recheck = InventoryRecheck(true) { error("Unexpected status request") }
+        setContent { ElementTheme { InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected update") }, recheck = recheck) } }
+        onNodeWithText("Für dich freigegeben · 3").assertDoesNotExist()
+        runOnIdle { nav.done() }
+        onNodeWithText("Für dich freigegeben · 3").assertIsDisplayed()
+        runOnIdle { nav.open(DevicePage.Places) }
+        onNodeWithText("Für dich freigegeben · 3").assertDoesNotExist()
+    }
+
+    @Test
     fun distinctDeviceSymbolsStayConsistentAcrossOffersAndInventory() = runAndroidComposeUiTest<ComponentActivity> {
         val kinds = listOf(
             "vehicle", "dashcam", "media_receiver", "television", "speaker", "thermostat",

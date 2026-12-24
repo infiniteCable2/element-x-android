@@ -103,6 +103,13 @@ internal fun InventoryView(
                                 }
                                 TextButton(onClick = nav::done) { Text(stringResource(R.string.screen_inventory_dismiss_hint)) }
                             }
+                            // Offers apply across locations. Keep the specific setup result first until dismissed.
+                            val showEntry = !nav.chooseAfterSetup && (stock.visibleOffers.isNotEmpty() || !stock.canManage && stock.devices.isEmpty())
+                            if (showEntry) item("offers") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    InventoryOfferEntry(stock, nav, requestAccess, fromList = true)
+                                }
+                            }
                             if (stock.sites.isNotEmpty()) item("filter") {
                                 InventoryRow(stock.filterName(nav.filter), CompoundIcons.LocationPin(), accent = true) { nav.open(DevicePage.Filter) }
                             } else item("start") {
@@ -111,7 +118,9 @@ internal fun InventoryView(
                                     nav.open(DevicePage.Location(null))
                                 }
                             }
-                            if (groups.isEmpty()) item("empty") { InventoryNote(R.string.screen_inventory_empty) }
+                            if (groups.isEmpty() && (!showEntry || stock.devices.isNotEmpty())) {
+                                item("empty") { InventoryNote(R.string.screen_inventory_empty) }
+                            }
                             groups.forEach { group ->
                                 if (stock.sites.isNotEmpty()) item("site:" + (group.site?.id ?: "")) {
                                     InventoryHeading(stock.filterName(LocationFilter(group.site?.id)))

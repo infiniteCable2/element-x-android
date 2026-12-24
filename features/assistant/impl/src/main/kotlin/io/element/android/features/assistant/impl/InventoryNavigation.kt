@@ -60,6 +60,7 @@ internal fun PersonalInventory.grouped(filter: LocationFilter?): List<DeviceGrou
 
 /** Foreground only. Selection never crosses an operator, profile target or activity. */
 internal class InventoryNavigation(private val sitesOnly: Boolean) {
+    private var offersFromList = false
     private var locationFromList = false
     private var movedDeviceId: String? = null
     private val first = if (sitesOnly) DevicePage.Places else DevicePage.List
@@ -101,6 +102,7 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
 
     fun open(next: DevicePage) {
         movedDeviceId = null
+        if (next == DevicePage.Offers) offersFromList = page == DevicePage.List
         if (next is DevicePage.Location) locationFromList = page == DevicePage.List
         if (next == DevicePage.Add) {
             proposal = filter
@@ -135,7 +137,8 @@ internal class InventoryNavigation(private val sitesOnly: Boolean) {
                 current.fromGroup != null -> DevicePage.Guide(current.fromGroup)
                 else -> DevicePage.Offers
             }
-            DevicePage.Offers, is DevicePage.Guide, DevicePage.Setup -> DevicePage.Add
+            DevicePage.Offers -> if (offersFromList) DevicePage.List else DevicePage.Add
+            is DevicePage.Guide, DevicePage.Setup -> DevicePage.Add
         }
         return true
     }

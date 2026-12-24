@@ -54,22 +54,34 @@ private fun DeviceGroup.icon() = when (this) {
 }
 
 @Composable
-internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPair: Boolean, requestAccess: (() -> Unit)?) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (stock.canManage && stock.offers.isNotEmpty()) {
-            InventoryRow(
-                stringResource(R.string.screen_inventory_offers), CompoundIcons.Devices(),
-                stringResource(R.string.screen_inventory_offers_hint), accent = true,
-            ) { nav.open(DevicePage.Offers) }
-            InventoryHeading(stringResource(R.string.screen_inventory_physical))
-        } else if (stock.canManage) {
-            InventoryNote(R.string.screen_inventory_no_offers)
-        } else if (requestAccess != null) {
+internal fun InventoryOfferEntry(
+    stock: PersonalInventory,
+    nav: InventoryNavigation,
+    requestAccess: (() -> Unit)?,
+    fromList: Boolean,
+) {
+    val count = stock.visibleOffers.size
+    when {
+        count > 0 -> {
+            val label = if (fromList) stringResource(R.string.screen_inventory_share_count, count) else stringResource(R.string.screen_inventory_offers)
+            InventoryRow(label, CompoundIcons.Devices(), stringResource(R.string.screen_inventory_offers_hint), accent = true) {
+                nav.open(DevicePage.Offers)
+            }
+        }
+        stock.canManage -> InventoryNote(R.string.screen_inventory_no_offers)
+        requestAccess != null -> {
             InventoryNote(R.string.screen_inventory_request_hint)
             Button(stringResource(R.string.screen_assistant_upgrade), requestAccess, Modifier.fillMaxWidth())
-        } else {
-            InventoryNote(R.string.screen_inventory_read_only_hint)
         }
+        else -> InventoryNote(R.string.screen_inventory_read_only_hint)
+    }
+}
+
+@Composable
+internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPair: Boolean, requestAccess: (() -> Unit)?) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        InventoryOfferEntry(stock, nav, requestAccess, fromList = false)
+        if (stock.visibleOffers.isNotEmpty()) InventoryHeading(stringResource(R.string.screen_inventory_physical))
         if (stock.canManage && stock.sites.isNotEmpty()) {
             val sites = stock.sites.filter { stock.canEdit(it) }
             val pick = nav.proposal?.takeIf { stock.site(it.id)?.editable == true } ?: LocationFilter(null)

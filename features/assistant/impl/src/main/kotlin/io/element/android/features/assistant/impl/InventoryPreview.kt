@@ -102,3 +102,10 @@ internal fun InventoryChangeDeniedPreview() = ElementPreview {
     val stock = PersonalInventory("0".repeat(64), true, emptyList(), emptyList(), emptyList())
     InventoryView(stock, remember { InventoryNavigation(false) }, false, InventoryNotice.ChangeDenied, {}, {}, {})
 }
+
+@PreviewsDayNight
+@Composable
+internal fun InventoryStartAccessPreview() = ElementPreview {
+    val stock = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
+    InventoryView(stock, remember { InventoryNavigation(false) }, false, null, {}, {}, {}, requestAccess = {})
+}
