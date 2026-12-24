@@ -152,9 +152,15 @@ internal fun DeviceDetail(page: DevicePage.Detail, stock: PersonalInventory, nav
 }
 
 @Composable
-internal fun DeviceAssignment(page: DevicePage.Move, stock: PersonalInventory, nav: InventoryNavigation, update: (InventoryEdit) -> Unit) {
+internal fun DeviceAssignment(
+    page: DevicePage.Move,
+    stock: PersonalInventory,
+    nav: InventoryNavigation,
+    linked: InventoryItem?,
+    update: (InventoryEdit) -> Unit,
+) {
     val device = stock.devices.find { it.id == page.id && stock.canMove(it) } ?: return InventoryNote(R.string.screen_inventory_missing)
-    val suggested = nav.proposal?.takeIf { nav.chooseAfterSetup && device.siteId == null }
+    val suggested = if (linked === device && device.siteId == null) stock.site(nav.proposal?.id)?.takeIf(stock::canEdit) else null
     var site by remember(device) { mutableStateOf(suggested?.id ?: device.siteId) }
     var room by remember(device) { mutableStateOf(device.roomId) }
     var legacy by remember(device) { mutableStateOf(device.room.takeIf { device.roomId == null }) }

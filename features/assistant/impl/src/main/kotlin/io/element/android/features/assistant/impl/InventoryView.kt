@@ -46,6 +46,7 @@ internal fun InventoryView(
     requestAccess: (() -> Unit)? = null,
 ) {
     val page = nav.page
+    val linked = if (nav.chooseAfterSetup) match?.forStock(stock) else null
     val retry = recheck?.takeIf { nav.chooseAfterSetup && page == DevicePage.List }
     LaunchedEffect(stock) { nav.reconcile(stock) }
     val up = { if (!nav.back()) back() }
@@ -84,7 +85,6 @@ internal fun InventoryView(
                     when (page) {
                         DevicePage.List -> {
                             if (nav.chooseAfterSetup) item("proposal") {
-                                val linked = match?.forStock(stock)
                                 if (linked != null) {
                                     SetupMatchRow(linked, stock, nav)
                                 } else {
@@ -151,7 +151,9 @@ internal fun InventoryView(
                         is DevicePage.Location -> locationEditor(page, stock, nav, update)
                         is DevicePage.Room -> item { RoomEditor(page, stock, nav, update) }
                         is DevicePage.Detail -> item { DeviceDetail(page, stock, nav) }
-                        is DevicePage.Move -> item { DeviceAssignment(page, stock, nav, update) }
+                        is DevicePage.Move -> item {
+                            key(stock.revision, linked) { DeviceAssignment(page, stock, nav, linked, update) }
+                        }
                         DevicePage.Add -> item { AddDevice(stock, nav, canPair, requestAccess) }
                         DevicePage.Offers -> offeredDevices(stock, nav)
                         DevicePage.GoogleTv -> item { key(nav) { GoogleTvSearch() } }

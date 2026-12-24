@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -123,6 +124,77 @@ class InventoryViewTest : RobolectricTest() {
         onNodeWithText("Hinweis schließen").performClick()
         onNodeWithText("Aktualisieren").performClick()
         runOnIdle { assertThat(retries).isEqualTo(1) }
+    }
+
+    @Test
+    fun setupProposesLocationOnlyForTheLinkedDeviceEvenWithIdenticalNames() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory().copy(devices = listOf(
+            PersonalDevice("one", "Display", "speaker", "Echo", true),
+            PersonalDevice("two", "Display", "speaker", "Echo", true),
+        ))
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s2"))
+            open(DevicePage.Add)
+            afterSetup()
+        }
+        val link = InventoryMatch(stock, stock.devices.last())
+        val edits = mutableListOf<InventoryEdit>()
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }, link) } }
+
+        onNodeWithText("Display · one").performClick()
+        onNodeWithText("Standort und Raum").performClick()
+        onNodeWithText("Ohne Standort").assertIsDisplayed()
+        onNodeWithText("Speichern").assertIsNotEnabled()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Zurück").performClick()
+        onNodeWithText("Gerätedetails öffnen").performClick()
+        onNodeWithText("Standort und Raum").performClick()
+        onNodeWithText("Büro").assertIsDisplayed()
+        onNodeWithText("Nach dem Speichern", substring = true).assertIsDisplayed()
+        runOnIdle { assertThat(edits).isEmpty() }
+        onNodeWithText("Speichern").performClick()
+        runOnIdle { assertThat(edits).containsExactly(InventoryEdit.Move("two", "s2", null)) }
+    }
+
+    @Test
+    fun pendingSetupStillAllowsAnExplicitLocationWithoutPrefillingAnotherDevice() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory()
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s2"))
+            open(DevicePage.Add)
+            afterSetup()
+            open(DevicePage.Move("d3"))
+        }
+        val edits = mutableListOf<InventoryEdit>()
+        val pending = InventoryRecheck(false) { error("Unexpected status check") }
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { edits.add(it) }, recheck = pending) } }
+        onNodeWithText("Ohne Standort").assertIsDisplayed()
+        onNodeWithText("Speichern").assertIsNotEnabled()
+        onNodeWithText("Standort").performClick()
+        onNodeWithText("Atelier").performClick()
+        onNodeWithText("Speichern").performClick()
+        runOnIdle { assertThat(edits).containsExactly(InventoryEdit.Move("d3", "s1", null)) }
+    }
+
+    @Test
+    fun losingTheExactMatchClearsTheSuggestedSiteAndRoomWhileEditing() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory()
+        val nav = InventoryNavigation(false).apply {
+            select(LocationFilter("s2"))
+            open(DevicePage.Add)
+            afterSetup()
+            open(DevicePage.Move("d3"))
+        }
+        val link = androidx.compose.runtime.mutableStateOf(InventoryMatch(stock, stock.devices.last()))
+        setContent { ElementTheme { InventoryView(stock, nav, true, null, {}, {}, { error("Unexpected update") }, link.value) } }
+        onNodeWithText("Büro").assertIsDisplayed()
+        onNodeWithText("Raum").performClick()
+        onNodeWithText("Küche").performClick()
+        onNodeWithText("Küche").assertIsDisplayed()
+        runOnIdle { link.value = InventoryMatch(stock.copy(), stock.devices.last()) }
+        onNodeWithText("Ohne Standort").assertIsDisplayed()
+        onNodeWithText("Küche").assertDoesNotExist()
+        onNodeWithText("Speichern").assertIsNotEnabled()
     }
 
     @Test
