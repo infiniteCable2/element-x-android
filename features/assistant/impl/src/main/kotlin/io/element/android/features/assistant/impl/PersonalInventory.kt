@@ -180,7 +180,6 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
         require(revision == null || revision == version && manager == allowed)
         revision = version
         manager = allowed
-        val previous = sites.size + rooms.size + devices.size + offers.size
         for (row in page.getValue("sites") as JsonArray) {
             require(rooms.isEmpty() && devices.isEmpty() && offers.isEmpty() && row is JsonObject)
             val site = Site(row.text("id"), row.text("name", 48), row.flag("editable"))
@@ -225,14 +224,16 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
         }
         val count = sites.size + rooms.size + devices.size + offers.size
         require(count <= 10_000)
+        if (offset > 0) require(count > offset)
         if ("nextOffset" !in page) {
             return PersonalInventory(
                 version, canManage, sites.values.toList(), rooms.values.toList(), devices.values.toList(), offers.values.toList(),
             )
         }
         val next = page.getValue("nextOffset") as JsonPrimitive
-        require(count > previous && !next.isString)
-        offset = requireNotNull(next.intOrNull).also { require(it > offset) }
+        // The gateway counts all four collections together. Never skip or repeat rows.
+        require(count > 0 && !next.isString && next.intOrNull == count)
+        offset = count
     }
     error("Too many inventory pages")
 }

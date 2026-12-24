@@ -295,6 +295,28 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun inventoryPageCannotSkipAnEntryBeforeAnOffer() = runTest {
+        val gateway = Gateway(first.replace("\"nextOffset\":1", "\"nextOffset\":2"), offersPage(offered))
+        assertThat(runCatching { gateway.readInventory() }.isFailure).isTrue()
+        assertThat(gateway.calls).hasSize(1)
+    }
+
+    @Test
+    fun inventoryPageCannotRepeatAnOffsetInsideTheCurrentBatch() = runTest {
+        val second = last.dropLast(1) + ""","nextOffset":2}"""
+        val gateway = Gateway(first, second, offersPage(offered))
+        assertThat(runCatching { gateway.readInventory() }.isFailure).isTrue()
+        assertThat(gateway.calls).hasSize(2)
+    }
+
+    @Test
+    fun inventoryPageCannotEndWithAnEmptyContinuation() = runTest {
+        val empty = offersPage("")
+        assertThat(Gateway(empty).readInventory().devices).isEmpty()
+        assertThat(runCatching { Gateway(first, empty).readInventory() }.isFailure).isTrue()
+    }
+
+    @Test
     fun twoPagesStayBoundToRevisionAndPreserveOpaqueIds() = runTest {
         val gateway = Gateway(first, last)
         val result = gateway.readInventory()
