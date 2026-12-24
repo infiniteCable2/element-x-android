@@ -41,7 +41,7 @@ class GoogleTvDiscoveryTest : RobolectricTest() {
     private val networks = slot<ConnectivityManager.NetworkCallback>()
     private val names = mutableListOf<List<String>>()
     private val errors = mutableListOf<TvStage>()
-    private fun search() = GoogleTvDiscovery(cm, nsd, { names.add(it) }, { errors.add(it) })
+    private fun search() = GoogleTvDiscovery(cm, nsd, { _, result -> names.add(result) }, { errors.add(it) })
 
     init {
         every { cm.activeNetwork } returns wifi
@@ -144,12 +144,62 @@ class GoogleTvDiscoveryTest : RobolectricTest() {
         assertThat(names).containsExactly(listOf("new"))
     }
 
-    @Test
-    fun androidFlowAlwaysUnregistersBothWatchesAfterDenialOrChange() = runBlocking {
+    private fun application(): Context {
         val app = mockk<Context>()
         every { app.applicationContext } returns app
         every { app.getSystemService(ConnectivityManager::class.java) } returns cm
         every { app.getSystemService(NsdManager::class.java) } returns nsd
+        return app
+    }
+
+    @Test
+    fun queuedAdvertisementCannotOutrunTheNetworkChangeCallback() = runBlocking {
+        val app = application()
+        every { nsd.discoverServices(GOOGLE_TV_SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, any(), any()) } answers {
+            // The default has changed but Android hasn't delivered onLost yet.
+            every { cm.activeNetwork } returns other
+            every { cm.allNetworks } returns arrayOf(other)
+            lastArg<NsdManager.DiscoveryListener>().onServiceFound(ad("Previous network"))
+        }
+        val states = mutableListOf<TvState>()
+        withTimeout(5_000) {
+            searchGoogleTv(localGoogleTv(app)) {
+                states.add(it)
+                if (it.stage == TvStage.Searching) default.captured.onLost(wifi)
+            }
+        }
+        assertThat(states).containsExactly(TvState(TvStage.NetworkChanged))
+        verify(exactly = 2) { cm.unregisterNetworkCallback(any<ConnectivityManager.NetworkCallback>()) }
+        verify(exactly = 1) { nsd.stopServiceDiscovery(any()) }
+    }
+
+    @Test
+    fun aSecondWifiClearsPreviouslyVisibleNamesEvenBeforeOnAvailable() = runBlocking {
+        val app = application()
+        val listener = slot<NsdManager.DiscoveryListener>()
+        every { nsd.discoverServices(GOOGLE_TV_SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, any(), capture(listener)) } answers {
+            listener.captured.onServiceFound(ad("TV"))
+        }
+        val states = mutableListOf<TvState>()
+        withTimeout(5_000) {
+            searchGoogleTv(localGoogleTv(app)) {
+                states.add(it)
+                if (states.size == 1) {
+                    every { cm.allNetworks } returns arrayOf(wifi, other)
+                    listener.captured.onServiceFound(ad("Late TV"))
+                } else if (it.stage == TvStage.Searching) {
+                    networks.captured.onAvailable(other)
+                }
+            }
+        }
+        assertThat(states).containsExactly(TvState(TvStage.Searching, listOf("TV")), TvState(TvStage.NetworkChanged)).inOrder()
+        verify(exactly = 2) { cm.unregisterNetworkCallback(any<ConnectivityManager.NetworkCallback>()) }
+        verify(exactly = 1) { nsd.stopServiceDiscovery(listener.captured) }
+    }
+
+    @Test
+    fun androidFlowAlwaysUnregistersBothWatchesAfterDenialOrChange() = runBlocking {
+        val app = application()
         for (denied in listOf(true, false)) {
             every { nsd.discoverServices(GOOGLE_TV_SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, any(), any()) } answers {
                 if (denied) throw SecurityException()

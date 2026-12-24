@@ -14,8 +14,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executor
@@ -51,19 +53,28 @@ internal suspend fun searchGoogleTv(results: Flow<List<String>>, show: (TvState)
     }
 }
 
-internal fun localGoogleTv(context: Context): Flow<List<String>> = callbackFlow {
+private class TvSnapshot(val wifi: Network, val names: List<String>)
+
+internal fun localGoogleTv(context: Context): Flow<List<String>> = flow {
     if (Build.VERSION.SDK_INT < 33) throw SearchStopped(TvStage.Unsupported)
     val app = context.applicationContext
     val cm = checkNotNull(app.getSystemService(ConnectivityManager::class.java))
     val nsd = checkNotNull(app.getSystemService(NsdManager::class.java))
-    val search = GoogleTvDiscovery(cm, nsd, { trySend(it) }, { close(SearchStopped(it)) })
-    try {
-        search.start()
-        awaitClose()
-    } finally {
-        search.stop()
+    val snapshots = callbackFlow<TvSnapshot> {
+        val search = GoogleTvDiscovery(cm, nsd, { wifi, names -> trySend(TvSnapshot(wifi, names)) }, { close(SearchStopped(it)) })
+        try {
+            search.start()
+            awaitClose()
+        } finally {
+            search.stop()
+        }
     }
-}.conflate().flowOn(Dispatchers.IO)
+    // NSD can deliver an old result before the connectivity callback. Check only the latest list, off the callback thread.
+    snapshots.conflate().collect { result ->
+        if (cm.singleWifi() != result.wifi) throw SearchStopped(TvStage.NetworkChanged)
+        emit(result.names)
+    }
+}.flowOn(Dispatchers.IO).buffer(0)
 
 private fun NetworkCapabilities.isWifi() =
     hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
@@ -85,7 +96,7 @@ private fun ConnectivityManager.singleWifi(): Network? {
 internal class GoogleTvDiscovery(
     private val cm: ConnectivityManager,
     private val nsd: NsdManager,
-    private val publish: (List<String>) -> Unit,
+    private val publish: (Network, List<String>) -> Unit,
     private val fail: (TvStage) -> Unit,
 ) : NsdManager.DiscoveryListener {
     private val names = mutableSetOf<String>()
@@ -179,6 +190,6 @@ internal class GoogleTvDiscovery(
         if (name.isBlank() || name.length > 63 || name.toByteArray().size > 63 || unsafeName.containsMatchIn(name)) return
         if (found && names.size >= LOCAL_SEARCH_LIMIT) return
         val changed = if (found) names.add(name) else names.remove(name)
-        if (changed) publish(names.sorted())
+        if (changed) publish(wifi, names.sorted())
     }
 }
