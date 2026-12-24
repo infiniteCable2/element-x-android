@@ -352,13 +352,25 @@ internal class AssistantConsoleModel(
         return load(current, page)
     }
 
-    fun inventoryAfterSetup(shown: ConsoleContent.Stock, issued: NodeReference) {
-        if (mutableContent.value !== shown || mutablePage.value != ConsolePage.Inventory(false)) return
-        val current = target?.takeIf { it == shown.owner.target } ?: return
-        val ref = issued.takeIf { it == lastAttempt && it.target == current && it.operator == shown.owner.operator && NODE_SETUP in shown.methods }
-        lastAttempt = null
-        val pending = ref?.let { InventoryLink.Pending(it, InventoryLink.Pending.State.AwaitingPairing) }
-        run { inventory(current, returned = pending) }
+    private fun setupOffer(shown: ConsoleContent): SetupOffer? = when (shown) {
+        is ConsoleContent.Stock -> shown.owner.takeIf { page.value == ConsolePage.Inventory(false) && NODE_SETUP in shown.methods }
+        is ConsoleContent.Devices -> shown.offer.takeIf { page.value == ConsolePage.Devices }
+        else -> null
+    }
+
+    fun afterSetup(shown: ConsoleContent, issued: NodeReference) {
+        if (content.value !== shown) return
+        val owner = setupOffer(shown) ?: return
+        val current = target?.takeIf { it == owner.target } ?: return
+        val ref = issued.takeIf { it == lastAttempt && it.target == current && it.operator == owner.operator }
+        if (shown is ConsoleContent.Devices) {
+            lastAttempt = ref
+            run { devices(current, expected = owner.operator) }
+        } else {
+            lastAttempt = null
+            val pending = ref?.let { InventoryLink.Pending(it, InventoryLink.Pending.State.AwaitingPairing) }
+            run { inventory(current, expected = owner.operator, returned = pending) }
+        }
     }
 
     // Only the foreground setup hint can request another read. Never issue a new setup grant.
@@ -429,12 +441,7 @@ internal class AssistantConsoleModel(
     }
 
     suspend fun issueSetup(offer: SetupOffer, peer: SetupPeer): SetupGrant {
-        val allowed = when (val shown = content.value) {
-            is ConsoleContent.Devices -> shown.offer === offer
-            is ConsoleContent.Stock -> shown.owner === offer && NODE_SETUP in shown.methods
-            else -> false
-        }
-        check(allowed && target == offer.target)
+        check(setupOffer(content.value) === offer && target == offer.target)
         lastAttempt = NodeReference(offer.target, offer.operator, peer.id)
         return access.issueSetup(offer.target, offer.operator, peer)
     }
@@ -453,7 +460,7 @@ internal class AssistantConsoleModel(
     }
 
     private suspend fun devices(current: OperatorTarget, expected: String? = null): ConsoleContent.Devices {
-        check(access.currentTarget(account) == current)
+        check(access.currentTarget(account) == current && access.isPaired(current))
         val devices = access.withSession(current) { session ->
             val operator = session.operatorId
             check(expected == null || operator == expected)
@@ -469,7 +476,7 @@ internal class AssistantConsoleModel(
                 lastAttempt?.takeIf { NODE_STATUS in session.methods && it.target == current && it.operator == operator },
             )
         }
-        check(access.currentTarget(account) == current)
+        check(access.currentTarget(account) == current && access.isPaired(current))
         return devices
     }
 

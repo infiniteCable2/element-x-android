@@ -56,7 +56,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
             NodeSetupScreen(model, content.owner, content.methods) { issued ->
                 if (issued != null) {
                     nav.afterSetup()
-                    model.inventoryAfterSetup(content, issued)
+                    model.afterSetup(content, issued)
                 } else {
                     nav.back()
                 }
@@ -77,7 +77,7 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
     if (setup && content is ConsoleContent.Devices && content.offer != null) {
         NodeSetupScreen(model, content.offer, content.methods) { issued ->
             setup = false
-            if (issued != null) model.show(ConsolePage.Devices)
+            if (issued != null) model.afterSetup(content, issued)
         }
         return
     }

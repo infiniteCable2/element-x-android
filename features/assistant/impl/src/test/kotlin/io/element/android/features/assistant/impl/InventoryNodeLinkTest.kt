@@ -60,6 +60,7 @@ class InventoryNodeLinkTest {
         override suspend fun request(method: String, parameters: JsonObject): JsonObject {
             calls.add(method to parameters)
             return when (method) {
+                "node.pair.list" -> Json.parseToJsonElement("""{"pending":[],"paired":[]}""") as JsonObject
                 LIST_INVENTORY -> inventory
                 NODE_STATUS -> reply()
                 NODE_SETUP -> buildJsonObject {
@@ -86,7 +87,7 @@ class InventoryNodeLinkTest {
         val original = model.stock()
         model.issueSetup(original.owner, node)
         access.inventory = JsonObject(page + ("revision" to JsonPrimitive("b".repeat(64))))
-        repeat(2) { model.inventoryAfterSetup(original, ref) }
+        repeat(2) { model.afterSetup(original, ref) }
         runCurrent()
         val fresh = model.stock()
         assertThat(fresh.match?.forStock(fresh.inventory)).isSameInstanceAs(fresh.inventory.devices.single())
@@ -104,8 +105,8 @@ class InventoryNodeLinkTest {
     }
 
     @Test
-    fun unissuedOrDifferentTargetOperatorAndUnsupportedMethodNeverProbe() = runTest {
-        for (case in 0..5) {
+    fun unissuedOrMismatchedReferenceAndUnsupportedMethodNeverProbe() = runTest {
+        for (case in 0..4) {
             val access = Access()
             val model = access.model(this)
             model.show()
@@ -119,12 +120,89 @@ class InventoryNodeLinkTest {
                 else -> ref
             }
             if (case == 4) access.methods -= NODE_STATUS
-            if (case == 5) access.operatorId = "new-operator"
-            model.inventoryAfterSetup(original, issued)
+            model.afterSetup(original, issued)
             runCurrent()
             assertThat(model.stock().match).isNull()
             assertThat(access.calls.none { it.first == NODE_STATUS }).isTrue()
         }
+    }
+
+    @Test
+    fun setupReturnStopsBeforeReadingAnotherOperatorsInventory() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val shown = model.stock()
+        model.issueSetup(shown.owner, node)
+        access.operatorId = "replacement"
+        model.afterSetup(shown, ref)
+        runCurrent()
+        assertThat(access.calls.map { it.first }).containsExactly(LIST_INVENTORY, NODE_SETUP).inOrder()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.InventoryUnavailable)
+
+        model.show()
+        runCurrent()
+        assertThat(model.stock().owner.operator).isEqualTo("replacement")
+        assertThat(model.stock().link).isNull()
+        assertThat(access.calls.map { it.first }).containsExactly(LIST_INVENTORY, NODE_SETUP, LIST_INVENTORY).inOrder()
+    }
+
+    @Test
+    fun gatewaySetupReturnStopsBeforeReadingAnotherOperatorsDevices() = runTest {
+        val access = Access()
+        access.methods += "node.pair.list"
+        val model = access.model(this)
+        model.show(ConsolePage.Devices)
+        runCurrent()
+        val shown = model.content.value as ConsoleContent.Devices
+        model.issueSetup(requireNotNull(shown.offer), node)
+        access.operatorId = "replacement"
+        model.afterSetup(shown, ref)
+        runCurrent()
+        assertThat(access.calls.map { it.first }).containsExactly("node.pair.list", NODE_SETUP).inOrder()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.Unavailable)
+
+        model.show()
+        runCurrent()
+        val fresh = model.content.value as ConsoleContent.Devices
+        assertThat(fresh.owner?.operator).isEqualTo("replacement")
+        assertThat(fresh.recent).isNull()
+    }
+
+    @Test
+    fun gatewaySetupReturnRefreshesForTheOriginalOwner() = runTest {
+        val access = Access()
+        access.methods += "node.pair.list"
+        val model = access.model(this)
+        model.show(ConsolePage.Devices)
+        runCurrent()
+        val shown = model.content.value as ConsoleContent.Devices
+        model.issueSetup(requireNotNull(shown.offer), node)
+        repeat(2) { model.afterSetup(shown, ref) }
+        runCurrent()
+        val refreshed = model.content.value as ConsoleContent.Devices
+        assertThat(refreshed.recent).isEqualTo(ref)
+        model.afterSetup(shown, ref)
+        runCurrent()
+        assertThat(model.content.value).isSameInstanceAs(refreshed)
+        assertThat(access.calls.map { it.first }).containsExactly("node.pair.list", NODE_SETUP, "node.pair.list").inOrder()
+    }
+
+    @Test
+    fun gatewaySetupReturnDoesNotLoadAfterUnpairing() = runTest {
+        val access = Access()
+        access.methods += "node.pair.list"
+        val model = access.model(this)
+        model.show(ConsolePage.Devices)
+        runCurrent()
+        val shown = model.content.value as ConsoleContent.Devices
+        model.issueSetup(requireNotNull(shown.offer), node)
+        access.paired = false
+        model.afterSetup(shown, ref)
+        runCurrent()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.Unavailable)
+        assertThat(access.calls.map { it.first }).containsExactly("node.pair.list", NODE_SETUP).inOrder()
     }
 
     @Test
@@ -136,7 +214,7 @@ class InventoryNodeLinkTest {
         val initial = model.stock()
         model.issueSetup(initial.owner, node)
         access.reply = { JsonObject(status(null) + ("assigned" to JsonPrimitive(false))) }
-        model.inventoryAfterSetup(initial, ref)
+        model.afterSetup(initial, ref)
         runCurrent()
         val pending = model.stock()
         assertThat((pending.link as InventoryLink.Pending).reference).isEqualTo(ref)
@@ -181,7 +259,7 @@ class InventoryNodeLinkTest {
             val initial = model.stock()
             model.issueSetup(initial.owner, node)
             access.reply = { status(null) }
-            model.inventoryAfterSetup(initial, ref)
+            model.afterSetup(initial, ref)
             runCurrent()
             val pending = model.stock()
             when (case) {
@@ -254,7 +332,7 @@ class InventoryNodeLinkTest {
             val shown = model.stock()
             model.issueSetup(shown.owner, node)
             access.reply = { if (timeout) awaitCancellation() else error("Unsupported") }
-            model.inventoryAfterSetup(shown, ref)
+            model.afterSetup(shown, ref)
             advanceTimeBy(4_001)
             runCurrent()
             assertThat((model.stock().link as InventoryLink.Pending).pairingConfirmed).isFalse()
@@ -283,7 +361,7 @@ class InventoryNodeLinkTest {
                 }
                 status()
             }
-            model.inventoryAfterSetup(shown, ref)
+            model.afterSetup(shown, ref)
             runCurrent()
             if (case == 3) {
                 model.show()
@@ -307,7 +385,7 @@ class InventoryNodeLinkTest {
             model.issueSetup(initial.owner, node)
             val early = JsonObject(status(null) + mapOf("paired" to JsonPrimitive(false), "assigned" to JsonPrimitive(assigned)))
             access.reply = { early }
-            model.inventoryAfterSetup(initial, ref)
+            model.afterSetup(initial, ref)
             runCurrent()
             val first = model.stock()
             assertThat(first.match).isNull()
@@ -350,7 +428,7 @@ class InventoryNodeLinkTest {
         val initial = model.stock()
         model.issueSetup(initial.owner, node)
         access.reply = { status(null) }
-        model.inventoryAfterSetup(initial, ref)
+        model.afterSetup(initial, ref)
         runCurrent()
         assertThat((model.stock().link as InventoryLink.Pending).pairingConfirmed).isTrue()
         access.reply = { error("Offline") }
@@ -389,7 +467,7 @@ class InventoryNodeLinkTest {
         val initial = model.stock()
         model.issueSetup(initial.owner, node)
         access.reply = { JsonObject(status(null) + ("assigned" to JsonPrimitive(false))) }
-        model.inventoryAfterSetup(initial, ref)
+        model.afterSetup(initial, ref)
         runCurrent()
 
         // A restart drops the receipt before the durable profile link exists.
