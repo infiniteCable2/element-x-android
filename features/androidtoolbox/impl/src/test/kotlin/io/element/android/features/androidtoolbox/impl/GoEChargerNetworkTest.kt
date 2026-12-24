@@ -603,6 +603,41 @@ class GoEChargerNetworkTest {
         }
     }
 
+    @Test
+    fun `a repeated serial never proves identity even when the last value matches`() {
+        for (fields in listOf(
+            """"sse":"000124","sse":"000123"""",
+            """"sse":"000123","sse":"000123"""",
+            """"sse":null,"\u0073se":"000123"""",
+            """"sse":"000123","sse":"000124","sse":"000123"""",
+        )) {
+            response(200, """{$fields,"car":2}""").use {
+                assertThat(readGoEHttpResponse(it, "000123", "192.0.2.10")).isEqualTo(goEFailure(Reason.GO_E_IDENTITY_MISMATCH))
+            }
+        }
+    }
+
+    @Test
+    fun `ambiguous readings are omitted independently of valid top level identity`() {
+        val body = """{"sse":"000123","car":1,"car":2,"acu":16,"alw":true,"alw":false,"nrg":[1],"nrg":[2],"nested":{"sse":"000124"}}"""
+        response(200, body).use {
+            val result = readGoEHttpResponse(it, "000123", "192.0.2.10", telemetry = true) as AndroidToolResult.Success
+            assertThat(result.payload["chargingState"]).isEqualTo(JsonPrimitive("unknown"))
+            assertThat(result.payload["allowedCurrentAmps"]).isEqualTo(JsonPrimitive(16))
+            assertThat(result.payload.keys).containsNoneOf("chargingAllowed", "telemetry")
+        }
+    }
+
+    @Test
+    fun `one escaped serial survives unrelated nested values and strings`() {
+        val body = """{"nested":[{"sse":"000124"}],"note":"\"sse\":\"000124\"","\u0073se":"000123","car":2,"nrg":[1,2,3]}"""
+        response(200, body).use {
+            val result = readGoEHttpResponse(it, "000123", "192.0.2.10", telemetry = true) as AndroidToolResult.Success
+            assertThat(result.payload["chargingState"]).isEqualTo(JsonPrimitive("charging"))
+            assertThat(result.payload["telemetry"].toString()).contains("[1,2,3]")
+        }
+    }
+
     private fun chargerAnnouncement(
         wlan: Network?,
         serial: String? = "000123",

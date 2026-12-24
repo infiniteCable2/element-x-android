@@ -11,6 +11,12 @@ import io.openclaw.devices.network.plugin.goe.GoEChargerProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -47,12 +53,35 @@ internal suspend fun Call.readGoEJson(maxBytes: Long): GoEJsonResult = suspendCa
     })
 }
 
-private fun readGoEJsonResponse(response: Response, maxBytes: Long): GoEJsonResult {
+// A normal JsonObject keeps only the last occurrence. Match the station's
+// single-field checks before the values are used for identification or control.
+private object GoEFields : DeserializationStrategy<JsonObject> {
+    private val element = JsonElement.serializer()
+    override val descriptor = MapSerializer(String.serializer(), element).descriptor
+
+    override fun deserialize(decoder: Decoder): JsonObject = decoder.decodeStructure(descriptor) {
+        val fields = mutableMapOf<String, JsonElement>()
+        val repeated = mutableSetOf<String>()
+        while (true) {
+            val index = decodeElementIndex(descriptor)
+            if (index == CompositeDecoder.DECODE_DONE) break
+            val key = decodeStringElement(descriptor, index)
+            val valueIndex = decodeElementIndex(descriptor)
+            require(valueIndex == index + 1)
+            val value = decodeSerializableElement(descriptor, valueIndex, element)
+            if (fields.put(key, value) != null) repeated.add(key)
+        }
+        for (key in repeated) fields.remove(key)
+        JsonObject(fields)
+    }
+}
+
+internal fun readGoEJsonResponse(response: Response, maxBytes: Long): GoEJsonResult {
     if (!response.isSuccessful) return GoEJsonResult.Failed(goEFailure(Reason.GO_E_HTTP_REJECTED))
     val data = try {
         val source = response.body.source()
         if (source.request(maxBytes + 1)) return GoEJsonResult.Failed(goEFailure(Reason.GO_E_INVALID_RESPONSE))
-        Json.parseToJsonElement(source.readUtf8()) as? JsonObject
+        Json.decodeFromString(GoEFields, source.readUtf8())
     } catch (error: IOException) {
         return GoEJsonResult.Failed(goEHttpFailure(error))
     } catch (_: IllegalArgumentException) {

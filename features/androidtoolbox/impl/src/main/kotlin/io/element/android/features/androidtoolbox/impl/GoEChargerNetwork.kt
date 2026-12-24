@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -320,19 +319,10 @@ private suspend fun Call.readStatus(serial: String, address: String, telemetry: 
 }
 
 internal fun readGoEHttpResponse(response: Response, serial: String, address: String, telemetry: Boolean = false): AndroidToolResult {
-    if (!response.isSuccessful) return goEFailure(Reason.GO_E_HTTP_REJECTED)
-    val body = try {
-        val source = response.body.source()
-        if (source.request(GoEChargerProfile.MAX_STATUS_BYTES + 1L)) return goEFailure(Reason.GO_E_INVALID_RESPONSE)
-        source.readUtf8()
-    } catch (error: IOException) {
-        return goEHttpFailure(error)
+    val data = when (val result = readGoEJsonResponse(response, GoEChargerProfile.MAX_STATUS_BYTES)) {
+        is GoEJsonResult.Failed -> return result.error
+        is GoEJsonResult.Received -> result.data
     }
-    val data = try {
-        Json.parseToJsonElement(body) as? JsonObject
-    } catch (_: IllegalArgumentException) {
-        null
-    } ?: return goEFailure(Reason.GO_E_INVALID_RESPONSE)
     val status = goEStatus(data, serial, address, telemetry) ?: return goEFailure(Reason.GO_E_IDENTITY_MISMATCH)
     return AndroidToolResult.Success(status)
 }

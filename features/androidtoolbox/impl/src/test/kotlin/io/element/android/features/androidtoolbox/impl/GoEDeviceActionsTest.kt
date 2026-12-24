@@ -20,6 +20,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
 
 class GoEDeviceActionsTest {
@@ -136,6 +140,44 @@ class GoEDeviceActionsTest {
         assertThat(next["hasMore"]).isEqualTo(JsonPrimitive(false))
         assertThat((next["sessions"] as JsonArray).single().toString()).contains("1700000000100")
         assertThat(next.toString()).doesNotContain("private")
+    }
+
+    private fun parsed(body: String): GoEJsonResult = Response.Builder()
+        .request(Request.Builder().url("http://example.test").build())
+        .protocol(Protocol.HTTP_1_1)
+        .code(200)
+        .message("Local status")
+        .body(body.toResponseBody())
+        .build().use { readGoEJsonResponse(it, 8192L) }
+
+    @Test
+    fun `a conflicting second check after approval does not reach the stop command`() = runTest {
+        for (body in listOf(
+            """{"sse":"000124","sse":"000123","car":2}""",
+            """{"sse":"000123","car":1,"car":2}""",
+        )) {
+            val request = Requests(status(2), parsed(body), status(2), status(1, forced = true))
+            val outcome = stopVerifiedCharger("000123", { ChargerStopConfirmation.Approved { true } }, { true }, request::execute)
+            assertThat(request.actions).containsExactly(LocalRequest.StopStatus, LocalRequest.StopStatus)
+            assertThat((outcome as AndroidToolResult.Success).payload["stopState"]).isEqualTo(JsonPrimitive("unconfirmed"))
+        }
+    }
+
+    @Test
+    fun `ambiguous stop receipt cannot report success or cause another write`() = runTest {
+        val receipt = parsed("""{"sse":"000123","car":1,"frc":1,"alw":true,"alw":false}""")
+        val request = Requests(status(2), status(2), status(2), receipt)
+        val outcome = stopVerifiedCharger("000123", { ChargerStopConfirmation.Approved { true } }, { true }, request::execute)
+        assertThat((outcome as AndroidToolResult.Success).payload["stopState"]).isEqualTo(JsonPrimitive("unconfirmed"))
+        assertThat(request.actions.count { it == LocalRequest.Stop }).isEqualTo(1)
+    }
+
+    @Test
+    fun `history requires unambiguous fields but leaves nested rows intact`() {
+        val fields = parsed("""{"sse":"000123","dll":"a","dll":"b","sse":"000123"}""") as GoEJsonResult.Received
+        assertThat(fields.data.keys).containsNoneOf("dll", "sse")
+        val history = parsed("""{"data":[{"startUnix":1},{"startUnix":2}]}""") as GoEJsonResult.Received
+        assertThat(history.data["data"] as JsonArray).hasSize(2)
     }
 
     private fun status(car: Int, serial: String = "000123", forced: Boolean = false) = GoEJsonResult.Received(buildJsonObject {
