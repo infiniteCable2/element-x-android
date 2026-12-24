@@ -13,6 +13,8 @@ import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentity
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceIdentityStore
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceProof
 import io.element.android.features.androidtoolbox.api.OpenClawDeviceTokenSlot
+import io.element.android.features.assistant.api.AssistantOperatorAccess
+import io.element.android.features.assistant.api.AssistantOperatorSession
 import io.element.android.features.assistant.api.OperatorBootstrapInvalid
 import io.element.android.features.assistant.api.OperatorConfirmationRequired
 import io.element.android.features.assistant.api.OperatorTarget
@@ -23,6 +25,7 @@ import io.element.android.libraries.matrix.api.device.EncryptedDeviceChannel
 import io.element.android.libraries.matrix.api.device.EncryptedDeviceMessage
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -164,6 +167,50 @@ class MatrixOperatorConnectionTest {
     }
 
     private val upgrades = listOf("device.scopes.requestUpgrade", "device.scopes.waitUpgrade")
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun gatewayManagementUsesFreshOperatorSessionsForApprovalAndRevocation() = runTest {
+        val credentials = Credentials()
+        connect(Link(), credentials).use("initial-code") {}
+        val links = mutableListOf<Link>()
+        val access = object : AssistantOperatorAccess {
+            override suspend fun currentTarget(account: UserId) = target
+            override suspend fun isPaired(target: OperatorTarget) = credentials.entry != null
+            override suspend fun publicIdentity(target: OperatorTarget) = error("No identity change")
+            override suspend fun pair(target: OperatorTarget, bootstrapToken: String, recoverPairing: Boolean) = error("Already paired")
+            override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T {
+                val link = Link().apply { upgradeMethods = upgrades }
+                links.add(link)
+                return connect(link, credentials).use(null, action = action)
+            }
+        }
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Devices, this)
+        model.show()
+        runCurrent()
+        val restricted = model.content.value as ConsoleContent.Devices
+        assertThat(restricted.canUpgrade).isTrue()
+        assertThat(restricted.offer).isNull()
+        val original = checkNotNull(credentials.entry)
+        model.requestPairingAccess(restricted)
+        runCurrent()
+        val approved = model.content.value as ConsoleContent.Devices
+        assertThat(approved.canUpgrade).isFalse()
+        assertThat(approved.offer?.operator).isEqualTo("operator-id")
+
+        // The next connection has only the original read, approval and question scopes again.
+        credentials.entry = original
+        model.show()
+        runCurrent()
+        val updated = model.content.value as ConsoleContent.Devices
+        assertThat(updated.canUpgrade).isTrue()
+        assertThat(updated.offer).isNull()
+        assertThat(updated.methods).doesNotContain(NODE_SETUP)
+        model.requestPairingAccess(restricted)
+        runCurrent()
+        val read = listOf("connect", "node.list")
+        assertThat(links.map { it.methods }).containsExactly(read, listOf("connect") + upgrades, read, read).inOrder()
+    }
 
     @Test
     fun `inventory management needs a complete offer and a new confirmed session`() = runTest {

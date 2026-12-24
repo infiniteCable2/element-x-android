@@ -84,11 +84,13 @@ internal sealed interface ConsoleContent {
         val devices: GatewayDevices,
         val methods: Set<String>,
         val dashboard: String?,
+        val owner: SetupOffer?,
         val canUpgrade: Boolean,
-        val offer: SetupOffer? = null,
         val recent: NodeReference? = null,
-    ) : ConsoleContent
-    data class Device(
+    ) : ConsoleContent {
+        val offer = owner?.takeIf { NODE_SETUP in methods }
+    }
+    class Device(
         val device: GatewayDevice,
         val previous: GatewayDevice?,
         val methods: Set<String>,
@@ -167,6 +169,7 @@ internal class AssistantConsoleModel(
 
     private suspend fun load(current: OperatorTarget, page: ConsolePage): ConsoleContent {
         if (page is ConsolePage.Inventory) return inventory(current)
+        if (page == ConsolePage.Devices) return devices(current)
         if (page == ConsolePage.Inbox) {
             inbox.refresh(account)
             val snapshot = inbox.state.value
@@ -175,7 +178,7 @@ internal class AssistantConsoleModel(
         }
         return access.withSession(current) { session ->
             when (page) {
-                ConsolePage.Inbox, is ConsolePage.Inventory -> error("Invalid page")
+                ConsolePage.Inbox, ConsolePage.Devices, is ConsolePage.Inventory -> error("Invalid page")
                 is ConsolePage.PairRequest -> {
                     val list = DeviceAdministration(session).list()
                     val match = list.pending.single {
@@ -190,14 +193,6 @@ internal class AssistantConsoleModel(
                     ConsoleContent.Approval(review, "approval.resolve" in session.methods)
                 }
                 is ConsolePage.Question -> ConsoleContent.Question(AgentQuestions(session).get(page.id), "question.resolve" in session.methods)
-                ConsolePage.Devices -> ConsoleContent.Devices(
-                    DeviceAdministration(session).list(),
-                    session.methods,
-                    session.controlUiUrl,
-                    session.canRequestPairingAccess,
-                    session.operatorId?.takeIf { it.isNotBlank() && NODE_SETUP in session.methods }?.let { SetupOffer(current, it) },
-                    lastAttempt?.takeIf { NODE_STATUS in session.methods && it.target == current && it.operator == session.operatorId },
-                )
                 is ConsolePage.Device -> {
                     val list = DeviceAdministration(session).list()
                     val rows = if (page.device.requestId != null) list.pending else list.paired + list.nodes
@@ -457,6 +452,27 @@ internal class AssistantConsoleModel(
         return if (allowed()) status else NodeStatus.Unknown
     }
 
+    private suspend fun devices(current: OperatorTarget, expected: String? = null): ConsoleContent.Devices {
+        check(access.currentTarget(account) == current)
+        val devices = access.withSession(current) { session ->
+            val operator = session.operatorId
+            check(expected == null || operator == expected)
+            val owner = operator?.takeIf { it.isNotBlank() }?.let { SetupOffer(current, it) }
+            val list = DeviceAdministration(session).list()
+            check(operator == session.operatorId)
+            ConsoleContent.Devices(
+                list,
+                session.methods,
+                session.controlUiUrl,
+                owner,
+                owner != null && session.canRequestPairingAccess,
+                lastAttempt?.takeIf { NODE_STATUS in session.methods && it.target == current && it.operator == operator },
+            )
+        }
+        check(access.currentTarget(account) == current)
+        return devices
+    }
+
     fun requestPairingAccess(shown: ConsoleContent) {
         if (content.value !== shown) return
         val current = target ?: return
@@ -464,13 +480,15 @@ internal class AssistantConsoleModel(
             is ConsoleContent.Stock -> shown.owner.takeIf {
                 shown.canUpgrade && it.target == current && page.value == ConsolePage.Inventory(false)
             } ?: return
-            is ConsoleContent.Devices -> if (shown.canUpgrade) null else return
+            is ConsoleContent.Devices -> shown.owner?.takeIf {
+                shown.canUpgrade && it.target == current && page.value == ConsolePage.Devices
+            } ?: return
             else -> return
         }
         run(ConsoleContent.WaitingForOwner) {
             try {
                 access.withSession(current) { session ->
-                    check(session.canRequestPairingAccess && (owner == null || session.operatorId == owner.operator))
+                    check(session.canRequestPairingAccess && session.operatorId == owner.operator)
                     check(access.currentTarget(account) == current && access.isPaired(current))
                     session.requestPairingAccess()
                 }
@@ -484,15 +502,18 @@ internal class AssistantConsoleModel(
             } catch (_: Exception) {
                 return@run ConsoleContent.UpgradeUnconfirmed
             }
-            if (owner == null) load(current, ConsolePage.Devices) else inventory(current, expected = owner.operator)
+            if (shown is ConsoleContent.Devices) devices(current, expected = owner.operator) else inventory(current, expected = owner.operator)
         }
     }
 
     fun changeDevice(device: GatewayDevice, operation: DeviceOperation, label: String = "") {
-        if ((content.value as? ConsoleContent.Device)?.device != device) return
+        val shown = content.value as? ConsoleContent.Device ?: return
+        if (shown.device !== device) return
+        val operator = shown.operatorId?.takeIf { it.isNotBlank() } ?: return
         val current = target ?: return
         run {
             access.withSession(current) { session ->
+                check(session.operatorId == operator && access.currentTarget(account) == current && access.isPaired(current))
                 val admin = DeviceAdministration(session)
                 when (operation) {
                     DeviceOperation.Approve -> admin.decide(device, true)
@@ -503,7 +524,7 @@ internal class AssistantConsoleModel(
                 }
             }
             mutablePage.value = ConsolePage.Devices
-            load(current, ConsolePage.Devices)
+            devices(current, expected = operator)
         }
     }
 

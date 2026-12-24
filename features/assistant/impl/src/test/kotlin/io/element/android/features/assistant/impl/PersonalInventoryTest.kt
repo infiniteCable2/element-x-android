@@ -478,6 +478,107 @@ class PersonalInventoryTest {
     }
 
     @Test
+    fun gatewayUpgradeRequiresTheOperatorThatOpenedTheScreen() = runTest {
+        val gateway = restrictedGateway()
+        val access = Access(gateway)
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Devices, this)
+        model.show()
+        runCurrent()
+        val shown = model.content.value as ConsoleContent.Devices
+        assertThat(shown.canUpgrade).isTrue()
+        assertThat(shown.offer).isNull()
+        gateway.operatorId = "replacement"
+        model.requestPairingAccess(shown)
+        runCurrent()
+        assertThat(gateway.upgradeCalls).isEqualTo(0)
+        assertThat(model.content.value).isEqualTo(ConsoleContent.UpgradeUnconfirmed)
+    }
+
+    @Test
+    fun gatewayUpgradeNeverLoadsAnotherOperatorsDevicesAfterApproval() = runTest {
+        val gateway = restrictedGateway()
+        val access = Access(gateway)
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Devices, this)
+        model.show()
+        runCurrent()
+        gateway.upgrade = {
+            gateway.operatorId = "replacement"
+            gateway.methods = setOf("node.pair.list")
+            gateway.canRequestPairingAccess = false
+        }
+        model.requestPairingAccess(model.content.value)
+        runCurrent()
+        assertThat(gateway.upgradeCalls).isEqualTo(1)
+        assertThat(gateway.calls).isEmpty()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.Unavailable)
+    }
+
+    @Test
+    fun gatewayUpgradeIsUnavailableWithoutAnOperatorAndNeverRetriedOnStaleClicks() = runTest {
+        val gateway = Gateway("""{"pending":[],"paired":[]}""").apply {
+            methods = emptySet()
+            operatorId = ""
+            canRequestPairingAccess = true
+        }
+        val access = Access(gateway)
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Devices, this)
+        model.show()
+        runCurrent()
+        val unbound = model.content.value as ConsoleContent.Devices
+        assertThat(unbound.canUpgrade).isFalse()
+        model.requestPairingAccess(unbound)
+        runCurrent()
+        assertThat(gateway.upgradeCalls).isEqualTo(0)
+
+        gateway.operatorId = "operator"
+        model.show()
+        runCurrent()
+        val shown = model.content.value as ConsoleContent.Devices
+        gateway.upgrade = {
+            gateway.methods = setOf("node.pair.list", NODE_SETUP)
+            gateway.canRequestPairingAccess = false
+        }
+        repeat(2) { model.requestPairingAccess(shown) }
+        runCurrent()
+        model.requestPairingAccess(shown)
+        runCurrent()
+        val updated = model.content.value as ConsoleContent.Devices
+        assertThat(updated.canUpgrade).isFalse()
+        assertThat(updated.offer?.operator).isEqualTo("operator")
+        assertThat(gateway.upgradeCalls).isEqualTo(1)
+        assertThat(gateway.calls.map { it.first }).containsExactly("node.pair.list")
+    }
+
+    @Test
+    fun deviceDecisionCannotSwitchOperatorsOrReuseAnOldScreen() = runTest {
+        val list = """{"paired":[],"pending":[{"nodeId":"unit","requestId":"one","displayName":"Speaker"}]}"""
+        for (change in listOf("operator", "refresh", "room", "unchanged")) {
+            val gateway = Gateway(list, list, list, list).apply { methods = setOf("node.pair.list", "node.pair.approve") }
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(
+                access, AssistantInbox(access), target.account, target, ConsolePage.PairRequest("one", "Node", "unit"), this,
+            )
+            model.show()
+            runCurrent()
+            val device = (model.content.value as ConsoleContent.Device).device
+            when (change) {
+                "operator" -> gateway.operatorId = "replacement"
+                "refresh" -> model.show()
+                "room" -> access.current = target.copy(room = RoomId("!other:test"))
+            }
+            runCurrent()
+            model.changeDevice(device, DeviceOperation.Approve)
+            runCurrent()
+            val calls = gateway.calls.map { it.first }
+            when (change) {
+                "unchanged" -> assertThat(calls).containsExactly("node.pair.list", "node.pair.list", "node.pair.approve", "node.pair.list").inOrder()
+                "refresh" -> assertThat(calls).containsExactly("node.pair.list", "node.pair.list")
+                else -> assertThat(calls).containsExactly("node.pair.list")
+            }
+        }
+    }
+
+    @Test
     fun upgradeReadsTheSameInventoryExactlyOnceAndRejectsStaleClicks() = runTest {
         val gateway = restrictedGateway()
         gateway.upgrade = {
