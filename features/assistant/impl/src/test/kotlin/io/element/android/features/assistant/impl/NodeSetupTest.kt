@@ -301,6 +301,19 @@ private val reference = NodeReference(target, "operator", id)
     }
 
     @Test
+    fun setupSocketMustUseTheSelectedPathEvenWithAnExplicitNetwork() {
+        val wifi = SetupWifiPath("wlan0", 2, InetAddress.getByName("192.168.10.1") as Inet4Address, 24)
+        val other = wifi.copy(local = InetAddress.getByName("192.168.10.5") as Inet4Address)
+        val route = SetupRoute()
+        route.verify(sequenceOf(wifi))
+        route.verifySource(sequenceOf(wifi), wifi.local)
+        assertThat(runCatching { route.verifySource(sequenceOf(wifi), null) }.isFailure).isTrue()
+        assertThat(runCatching { route.verifySource(sequenceOf(wifi), other.local) }.isFailure).isTrue()
+        assertThat(runCatching { route.verifySource(sequenceOf(other), other.local) }.isFailure).isTrue()
+        assertThat(runCatching { route.verifySource(sequenceOf(wifi, other), wifi.local) }.isFailure).isTrue()
+    }
+
+    @Test
     fun otherProfileDuringIssueOrReadbackNeverReceivesAnAnswer() = runTest {
         val other = target.copy(account = UserId("@other:test"), room = RoomId("!other:test"))
         val device = Device()

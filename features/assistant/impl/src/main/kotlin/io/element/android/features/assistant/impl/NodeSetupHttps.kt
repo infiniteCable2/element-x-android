@@ -83,10 +83,10 @@ private fun wifiPaths(target: Inet4Address): Sequence<SetupWifiPath> =
         }
 
 internal fun requireWifiNeighbor(target: Inet4Address) {
-    check(wifiPaths(target).any())
+    checkNotNull(wifiPaths(target).singleOrNull())
 }
 
-// A phone hotspot may have no Android Network handle. Keep the same unambiguous link for this attempt.
+// A bound Android Network can keep its identity while the local address or subnet changes.
 internal class SetupRoute {
     private var initial: SetupWifiPath? = null
 
@@ -97,6 +97,10 @@ internal class SetupRoute {
         initial = current
         return current
     }
+
+    fun verifySource(paths: Sequence<SetupWifiPath>, source: InetAddress?) {
+        check(verify(paths).local == source)
+    }
 }
 
 internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val sockets: SocketFactory? = null) : SetupLink {
@@ -104,26 +108,18 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val s
     override val pin get() = trust.pin
     private val secret = randomBytes().toHexString()
     private val target = endpoint.ipv4()
-    private val route = if (sockets == null) SetupRoute() else null
-
-    private fun checkRoute() {
-        if (route == null) requireWifiNeighbor(target) else route.verify(wifiPaths(target))
-    }
+    private val route = SetupRoute()
 
     private val client by lazy {
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         OkHttpClient.Builder()
-            .apply {
-                if (sockets != null) {
-                    socketFactory(sockets)
-                } else {
-                    addNetworkInterceptor { chain ->
-                        val source = chain.connection()?.socket()?.localAddress
-                        val path = runCatching { route?.verify(wifiPaths(target)) }.getOrNull()
-                        if (path == null || source != path.local) throw IOException("Setup network changed")
-                        chain.proceed(chain.request())
-                    }
+            .apply { if (sockets != null) socketFactory(sockets) }
+            .addNetworkInterceptor { chain ->
+                val source = chain.connection()?.socket()?.localAddress
+                if (runCatching { route.verifySource(wifiPaths(target), source) }.isFailure) {
+                    throw IOException("Setup network changed")
                 }
+                chain.proceed(chain.request())
             }
             .sslSocketFactory(tls.socketFactory, trust)
             .proxy(Proxy.NO_PROXY)
@@ -139,7 +135,7 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val s
 
     override suspend fun post(path: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
         require(path in setOf("start", "reveal", "status", "finish", "cancel"))
-        checkRoute()
+        route.verify(wifiPaths(target))
         val data = body.toString().encodeToByteArray()
         require(data.size <= 8192)
         val request = Request.Builder()
@@ -166,7 +162,7 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val s
                             check(it.code == 200 && it.body.contentType()?.subtype == "json")
                             val source = it.body.source()
                             check(!source.request(8193))
-                            checkRoute()
+                            route.verify(wifiPaths(target))
                             Json.parseToJsonElement(source.readByteArray().decodeToString(throwOnInvalidSequence = true)) as JsonObject
                         }
                     }
