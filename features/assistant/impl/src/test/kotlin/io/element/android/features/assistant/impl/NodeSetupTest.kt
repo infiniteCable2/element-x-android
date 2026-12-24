@@ -282,6 +282,25 @@ private val reference = NodeReference(target, "operator", id)
     }
 
     @Test
+    fun directSetupKeepsOneWifiPathUntilTheTransferEnds() {
+        fun ip(last: Int) = InetAddress.getByAddress(byteArrayOf(10, 0, 0, last.toByte())) as Inet4Address
+        val hotspot = SetupWifiPath("swlan0", 1, ip(1), 24)
+        val wifi = SetupWifiPath("wlan0", 2, ip(2), 24)
+        for (next in listOf(
+            emptySequence(), sequenceOf(wifi, hotspot), sequenceOf(wifi),
+            sequenceOf(hotspot.copy(index = 3)), sequenceOf(hotspot.copy(name = "wlan1")),
+            sequenceOf(hotspot.copy(local = ip(3))), sequenceOf(hotspot.copy(prefix = 25)),
+        )) {
+            val route = SetupRoute()
+            assertThat(route.verify(sequenceOf(hotspot))).isEqualTo(hotspot)
+            assertThat(route.verify(sequenceOf(hotspot.copy()))).isEqualTo(hotspot)
+            assertThat(runCatching { route.verify(next) }.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
+        }
+        assertThat(runCatching { SetupRoute().verify(sequenceOf(wifi, hotspot)) }.isFailure).isTrue()
+        assertThat(SetupRoute().verify(sequenceOf(wifi))).isEqualTo(wifi)
+    }
+
+    @Test
     fun otherProfileDuringIssueOrReadbackNeverReceivesAnAnswer() = runTest {
         val other = target.copy(account = UserId("@other:test"), room = RoomId("!other:test"))
         val device = Device()

@@ -69,14 +69,34 @@ internal fun onLink(local: Inet4Address, prefix: Int, remote: Inet4Address): Boo
 
 internal fun SetupEndpoint.ipv4() = InetAddress.getByAddress(host.split('.').map { it.toInt().toByte() }.toByteArray()) as Inet4Address
 
-internal fun requireWifiNeighbor(target: Inet4Address) {
-    check(NetworkInterface.getNetworkInterfaces().asSequence().any { net ->
-        net.name.matches(Regex("(wlan|swlan|softap|ap)[0-9]+")) && net.isUp &&
-            net.interfaceAddresses.any { addr ->
-                val ip = addr.address
-                ip is Inet4Address && onLink(ip, addr.networkPrefixLength.toInt(), target)
+internal data class SetupWifiPath(val name: String, val index: Int, val local: Inet4Address, val prefix: Int)
+
+private fun wifiPaths(target: Inet4Address): Sequence<SetupWifiPath> =
+    NetworkInterface.getNetworkInterfaces().asSequence()
+        .filter { net -> net.name.matches(Regex("(wlan|swlan|softap|ap)[0-9]+")) && net.isUp }
+        .flatMap { net ->
+            net.interfaceAddresses.mapNotNull { addr ->
+                val ip = addr.address as? Inet4Address ?: return@mapNotNull null
+                val prefix = addr.networkPrefixLength.toInt()
+                if (onLink(ip, prefix, target)) SetupWifiPath(net.name, net.index, ip, prefix) else null
             }
-    })
+        }
+
+internal fun requireWifiNeighbor(target: Inet4Address) {
+    check(wifiPaths(target).any())
+}
+
+// A phone hotspot may have no Android Network handle. Keep the same unambiguous link for this attempt.
+internal class SetupRoute {
+    private var initial: SetupWifiPath? = null
+
+    @Synchronized
+    fun verify(paths: Sequence<SetupWifiPath>): SetupWifiPath {
+        val current = checkNotNull(paths.singleOrNull())
+        check(initial == null || initial == current)
+        initial = current
+        return current
+    }
 }
 
 internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val sockets: SocketFactory? = null) : SetupLink {
@@ -84,10 +104,27 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val s
     override val pin get() = trust.pin
     private val secret = randomBytes().toHexString()
     private val target = endpoint.ipv4()
+    private val route = if (sockets == null) SetupRoute() else null
+
+    private fun checkRoute() {
+        if (route == null) requireWifiNeighbor(target) else route.verify(wifiPaths(target))
+    }
+
     private val client by lazy {
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         OkHttpClient.Builder()
-            .apply { sockets?.let { socketFactory(it) } }
+            .apply {
+                if (sockets != null) {
+                    socketFactory(sockets)
+                } else {
+                    addNetworkInterceptor { chain ->
+                        val source = chain.connection()?.socket()?.localAddress
+                        val path = runCatching { route?.verify(wifiPaths(target)) }.getOrNull()
+                        if (path == null || source != path.local) throw IOException("Setup network changed")
+                        chain.proceed(chain.request())
+                    }
+                }
+            }
             .sslSocketFactory(tls.socketFactory, trust)
             .proxy(Proxy.NO_PROXY)
             .dns { hostname -> require(hostname == endpoint.host); listOf(target) }
@@ -102,7 +139,7 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val s
 
     override suspend fun post(path: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
         require(path in setOf("start", "reveal", "status", "finish", "cancel"))
-        requireWifiNeighbor(target)
+        checkRoute()
         val data = body.toString().encodeToByteArray()
         require(data.size <= 8192)
         val request = Request.Builder()
@@ -129,6 +166,7 @@ internal class NodeSetupHttps(private val endpoint: SetupEndpoint, private val s
                             check(it.code == 200 && it.body.contentType()?.subtype == "json")
                             val source = it.body.source()
                             check(!source.request(8193))
+                            checkRoute()
                             Json.parseToJsonElement(source.readByteArray().decodeToString(throwOnInvalidSequence = true)) as JsonObject
                         }
                     }
