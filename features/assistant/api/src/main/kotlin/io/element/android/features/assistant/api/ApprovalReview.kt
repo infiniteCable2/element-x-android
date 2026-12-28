@@ -16,10 +16,15 @@ import kotlinx.serialization.json.put
 
 /** A short-lived authenticated operator session for exactly one Gateway and device. */
 interface AssistantOperatorSession {
+    /** Routing hint from the verified transport. Does not authorize a channel or user. */
+    val channelAccountId: String? get() = null
     val operatorId: String? get() = null
     val gatewayVersion: String? get() = null
     val controlUiUrl: String? get() = null
-    val canRequestPairingAccess: Boolean get() = false
+    val pairingRequestScope: String? get() = null
+    /** The current hello grants personal setup for this phone, not general pairing administration. */
+    val personalNodeSetup: Boolean get() = false
+    val canRequestPairingAccess: Boolean get() = pairingRequestScope != null
     suspend fun requestPairingAccess(): Unit = error("Scope upgrade unavailable")
     val methods: Set<String>
     suspend fun request(method: String, parameters: JsonObject): JsonElement

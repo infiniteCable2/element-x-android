@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.network.okhttp.okhttp)
     implementation(libs.coroutines.core)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(projects.features.lockscreen.api)
     testCommonDependencies(libs, true)
 }
