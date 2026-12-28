@@ -59,6 +59,14 @@ class LoginPasswordPresenter(
 
         fun handleEvent(event: LoginPasswordEvent) {
             when (event) {
+                is LoginPasswordEvent.ConfirmScan -> {
+                    val credential = event.credential
+                    if (!selected.value || !offerFirstLogin || loginAction.value !is AsyncData.Uninitialized) return
+                    if (!credential.matches(accountProvider.friendlyServerName(), login.text.toString())) return
+                    password.clearText()
+                    loginAction.value = AsyncData.Loading()
+                    localCoroutineScope.submit(credential.account, credential.code, true, loginAction)
+                }
                 LoginPasswordEvent.Submit -> {
                     if (loginAction.value !is AsyncData.Uninitialized || login.text.isBlank() || password.text.isEmpty()) return
                     val secret = password.text.toString()

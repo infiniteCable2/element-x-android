@@ -4,4 +4,8 @@
     <string name="screen_login_first_code">One-time code</string>
     <string name="screen_login_first_hint">Enter your local username and the code you received in person.</string>
     <string name="error_login_first_check">Sign-in could not be confirmed. Check the invitation status before trying again.</string>
+    <string name="screen_login_scan_code">Scan one-time code</string>
+    <string name="screen_login_scan_confirm">Sign in to this account?</string>
+    <string name="error_login_code_camera">Allow camera access to scan or enter the code manually.</string>
+    <string name="error_login_code_type">Check the one-time code, account and server.</string>
 </resources>

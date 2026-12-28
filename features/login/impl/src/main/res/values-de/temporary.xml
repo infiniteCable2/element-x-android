@@ -4,4 +4,8 @@
     <string name="screen_login_first_code">Einmalcode</string>
     <string name="screen_login_first_hint">Gib deinen lokalen Benutzernamen und den persönlich erhaltenen Einmalcode ein.</string>
     <string name="error_login_first_check">Anmeldung nicht bestätigt. Prüfe vor einem neuen Versuch den Stand der Einladung.</string>
+    <string name="screen_login_scan_code">Einmalcode scannen</string>
+    <string name="screen_login_scan_confirm">Mit diesem Konto anmelden?</string>
+    <string name="error_login_code_camera">Erlaube den Kamerazugriff zum Scannen oder gib den Code von Hand ein.</string>
+    <string name="error_login_code_type">Prüfe Einmalcode, Konto und Server.</string>
 </resources>

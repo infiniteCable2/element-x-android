@@ -236,6 +236,12 @@ private fun LoginForm(
                 enabled = !isLoading,
             )
         }
+        if (state.offerFirstLogin && state.useFirstLogin && state.loginAction is AsyncData.Uninitialized) {
+            ScanLoginCode(state) {
+                focusManager.clearFocus(force = true)
+                autofillManager?.cancel()
+            }
+        }
         var passwordVisible by remember(state.useFirstLogin) { mutableStateOf(false) }
         if (state.loginAction is AsyncData.Loading) {
             // Ensure password is hidden when user submits the form

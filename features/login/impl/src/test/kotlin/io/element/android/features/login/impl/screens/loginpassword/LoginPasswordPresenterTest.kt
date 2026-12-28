@@ -25,6 +25,7 @@ import io.element.android.libraries.matrix.test.auth.FakeMatrixAuthenticationSer
 import io.element.android.libraries.matrix.test.auth.aMatrixHomeServerDetails
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
+import io.element.android.libraries.qrcode.MatrixLoginCode
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.flow.first
@@ -33,6 +34,45 @@ import org.junit.Rule
 import org.junit.Test
 
 class LoginPasswordPresenterTest {
+    @Test
+    fun onlyAConfirmedMatchingScanCanSubmitTheCodeOnce() = runTest {
+        val auth = FakeMatrixAuthenticationService()
+        val user = "@family:matrix.org"
+        val token = "synthetic-token-for-tests"
+        val data = MatrixLoginCode.encode(user, token).encodeToByteArray()
+        val credential = checkNotNull(MatrixLoginCode.scan(data, "matrix.org", "family"))
+        assertThat(MatrixLoginCode.scan(data, "other.org", "")).isNull()
+        assertThat(MatrixLoginCode.scan(data, "matrix.org", "someone")).isNull()
+        assertThat(MatrixLoginCode.scan(data + 10.toByte(), "matrix.org", "")).isNull()
+        assertThat(MatrixLoginCode.scan("matrix:device".encodeToByteArray(), "matrix.org", "")).isNull()
+        assertThat(MatrixLoginCode.scan(ByteArray(541), "matrix.org", "")).isNull()
+        assertThat(credential.toString()).doesNotContain(token)
+        var attempts = 0
+        auth.firstLogin = { target, code ->
+            assertThat(target).isEqualTo(user)
+            assertThat(code).isEqualTo(token)
+            attempts++
+            Result.success(A_SESSION_ID)
+        }
+        createLoginPasswordPresenter(authenticationService = auth).test {
+            val scan = LoginPasswordEvent.ConfirmScan(credential)
+            val initial = awaitItem()
+            initial.eventSink(scan)
+            initial.eventSink(LoginPasswordEvent.ToggleFirstLogin)
+            val chosen = awaitItem()
+            chosen.login.setTextAndPlaceCursorAtEnd("other")
+            chosen.eventSink(scan)
+            assertThat(attempts).isEqualTo(0)
+            chosen.login.setTextAndPlaceCursorAtEnd("family")
+            chosen.eventSink(scan)
+            chosen.eventSink(scan)
+            assertThat(chosen.password.text.toString()).isEmpty()
+            assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Loading::class.java)
+            assertThat(awaitItem().loginAction).isEqualTo(AsyncData.Success(A_SESSION_ID))
+            assertThat(attempts).isEqualTo(1)
+        }
+    }
+
     @Test
     fun firstLoginDoesNotReusePasswordsOrResubmitCodes() = runTest {
         val auth = FakeMatrixAuthenticationService()

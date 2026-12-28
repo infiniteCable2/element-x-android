@@ -8,7 +8,10 @@
 
 package io.element.android.features.login.impl.screens.loginpassword
 
+import io.element.android.libraries.qrcode.MatrixLoginCode
+
 sealed interface LoginPasswordEvent {
+    class ConfirmScan(val credential: MatrixLoginCode) : LoginPasswordEvent
     data object Submit : LoginPasswordEvent
     data object ToggleFirstLogin : LoginPasswordEvent
     data object ClearError : LoginPasswordEvent
