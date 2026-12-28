@@ -33,11 +33,14 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+internal const val GATEWAY_SNAPSHOT_MS = 60_000L
 
 internal sealed interface ConsolePage {
     data class Inventory(val sites: Boolean) : ConsolePage
@@ -55,7 +58,7 @@ internal enum class PairingStep { EnterCode, Waiting, Unconfirmed, NewCode }
 
 internal enum class InventoryNotice { Unconfirmed, ChangeDenied, SiteRemovalDenied }
 
-internal class SetupOffer(val target: OperatorTarget, val operator: String)
+internal class SetupOffer(val target: OperatorTarget, val operator: String, val pairingScope: String? = null)
 
 internal sealed interface ConsoleContent {
     data class Stock(
@@ -65,6 +68,7 @@ internal sealed interface ConsoleContent {
         val notice: InventoryNotice? = null,
         val link: InventoryLink? = null,
         val canUpgrade: Boolean = false,
+        val canResumeReview: Boolean = false,
     ) : ConsoleContent {
         val match: InventoryMatch? get() = link as? InventoryMatch
     }
@@ -73,6 +77,8 @@ internal sealed interface ConsoleContent {
     data object InventoryUnavailable : ConsoleContent
     data object Loading : ConsoleContent
     data class Report(val data: GatewayReport.Snapshot) : ConsoleContent
+    data object ReportExpired : ConsoleContent
+    data object SignInDenied : ConsoleContent
     data object MissingTarget : ConsoleContent
     data object Unavailable : ConsoleContent
     data object WaitingForOwner : ConsoleContent
@@ -85,7 +91,6 @@ internal sealed interface ConsoleContent {
     data class Devices(
         val devices: GatewayDevices,
         val methods: Set<String>,
-        val dashboard: String?,
         val owner: SetupOffer?,
         val canUpgrade: Boolean,
         val recent: NodeReference? = null,
@@ -106,7 +111,7 @@ internal sealed interface ConsoleContent {
 internal class AssistantConsoleModel(
     private val access: AssistantOperatorAccess,
     private val inbox: AssistantInbox,
-    private val account: SessionId,
+    val account: SessionId,
     private val initialTarget: OperatorTarget?,
     start: ConsolePage,
     private val scope: CoroutineScope,
@@ -174,7 +179,12 @@ internal class AssistantConsoleModel(
             if (current == null) return@run ConsoleContent.MissingTarget
             target = current
             if (!access.isPaired(current)) return@run ConsoleContent.Pair(access.publicIdentity(current))
-            load(current, page)
+            // Only a fresh read can give a definitive sign-in error. A write may already have succeeded.
+            try {
+                load(current, page)
+            } catch (_: OperatorSignInDenied) {
+                ConsoleContent.SignInDenied
+            }
         }
     }
 
@@ -184,7 +194,9 @@ internal class AssistantConsoleModel(
         if (page == ConsolePage.Inbox) {
             inbox.refresh(account)
             val snapshot = inbox.state.value
-            check(snapshot.target == current && !snapshot.unavailable)
+            check(snapshot.target == current)
+            if (snapshot.signInDenied) return ConsoleContent.SignInDenied
+            check(!snapshot.unavailable)
             return ConsoleContent.Inbox(requireNotNull(snapshot.items))
         }
         return access.withSession(current) { session ->
@@ -383,13 +395,25 @@ internal class AssistantConsoleModel(
         }
     }
 
-    // Only the foreground setup hint can request another read. Never issue a new setup grant.
-    fun recheckInventoryLink(shown: ConsoleContent.Stock) {
+    // Ordinary refresh is read-only. Reopening a review always needs a separate tap.
+    fun recheckInventoryLink(shown: ConsoleContent.Stock, resumeReview: Boolean = false) {
         if (mutableContent.value !== shown || mutablePage.value != ConsolePage.Inventory(false) || lastAttempt != null) return
         val pending = shown.link as? InventoryLink.Pending ?: return
         val ref = pending.reference
         if (target != ref.target || shown.owner.target != ref.target || shown.owner.operator != ref.operator) return
-        run { inventory(ref.target, expected = ref.operator, returned = pending) }
+        if (resumeReview && (!shown.canResumeReview || !pending.mayResume)) return
+        run { inventory(ref.target, expected = ref.operator, returned = pending, resumeReview = resumeReview) }
+    }
+
+    // Refresh only the inventory. No pairing, status request, review or write is replayed.
+    suspend fun refreshVisibleInventory(shown: ConsoleContent.Stock, browsing: () -> Boolean) {
+        fun current() = mutableContent.value === shown && mutablePage.value is ConsolePage.Inventory && browsing()
+        if (!current()) return
+        val fresh = withTimeoutOrNull(25_000L) {
+            inventory(shown.owner.target, shown.owner.operator, shown.notice, shown.link as? InventoryLink.Pending, inventoryOnly = true)
+        } ?: ConsoleContent.InventoryUnavailable
+        currentCoroutineContext().ensureActive()
+        if (current()) mutableContent.value = fresh
     }
 
     private suspend fun inventory(
@@ -397,6 +421,8 @@ internal class AssistantConsoleModel(
         expected: String? = null,
         notice: InventoryNotice? = null,
         returned: InventoryLink.Pending? = null,
+        resumeReview: Boolean = false,
+        inventoryOnly: Boolean = false,
     ): ConsoleContent {
         suspend fun stillPaired() = access.currentTarget(account) == current && access.isPaired(current)
         return try {
@@ -408,23 +434,38 @@ internal class AssistantConsoleModel(
                 }
                 val inventory = session.readInventory()
                 val ref = returned?.reference
-                val link = if (ref != null && ref.target == current && ref.operator == operator && NODE_SETUP in session.methods) {
-                    if (!stillPaired() || session.operatorId != operator) return@withSession ConsoleContent.InventoryUnavailable
-                    session.readInventoryLink(ref, inventory, awaitingPairing = returned.awaitingPairing)
-                } else {
+                val link = if (ref == null || ref.target != current || ref.operator != operator || NODE_SETUP !in session.methods) {
                     null
+                } else if (inventoryOnly) {
+                    // Retain only the reference for a manual check, never the old pairing claim.
+                    returned.afterStatus(null)
+                } else {
+                    if (!stillPaired() || session.operatorId != operator) return@withSession ConsoleContent.InventoryUnavailable
+                    if (resumeReview && returned.mayResume && session.personalNodeSetup && NODE_STATUS in session.methods) {
+                        try {
+                            session.resumeNodeReview(ref)
+                        } catch (_: Exception) {
+                            // Even a lost response may follow a commit. Never repeat the request.
+                            currentCoroutineContext().ensureActive()
+                        }
+                        if (!stillPaired() || session.operatorId != operator) return@withSession ConsoleContent.InventoryUnavailable
+                    }
+                    session.readInventoryLink(ref, inventory, returned)
                 }
                 if (session.operatorId != operator || LIST_INVENTORY !in session.methods) return@withSession ConsoleContent.InventoryUnavailable
                 ConsoleContent.Stock(
-                    SetupOffer(current, operator), session.methods, inventory, notice, link,
-                    canUpgrade = !inventory.canManage && session.canRequestPairingAccess,
+                    SetupOffer(current, operator, session.pairingRequestScope), session.methods, inventory, notice, link,
+                    canUpgrade = !inventory.canAccept && session.canRequestPairingAccess,
+                    canResumeReview = link is InventoryLink.Pending && link.mayResume && session.personalNodeSetup &&
+                        NODE_SETUP in session.methods && NODE_STATUS in session.methods,
                 )
             }
             if (stillPaired()) stock else ConsoleContent.InventoryUnavailable
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
+            if (expected == null && failure is OperatorSignInDenied) return ConsoleContent.SignInDenied
             if (expected != null && (returned != null || notice != null)) {
-                val retry = returned?.let { it.reference.pendingAfterStatus(null, it.awaitingPairing) }
+                val retry = returned?.afterStatus(null)
                 ConsoleContent.InventoryInterrupted(SetupOffer(current, expected), notice, retry)
             } else {
                 ConsoleContent.InventoryUnavailable
@@ -458,6 +499,21 @@ internal class AssistantConsoleModel(
         }
     }
 
+    // A profile may have changed since the device list was opened. Recheck before
+    // requesting local permissions. Issuing the grant still requires its own live session.
+    suspend fun canStartSetup(offer: SetupOffer): Boolean {
+        suspend fun current() = setupOffer(content.value) === offer && target == offer.target &&
+            access.currentTarget(account) == offer.target && access.isPaired(offer.target)
+        return try {
+            current() && access.withSession(offer.target) {
+                it.operatorId == offer.operator && NODE_SETUP in it.methods
+            } && current()
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            false
+        }
+    }
+
     suspend fun issueSetup(offer: SetupOffer, peer: SetupPeer): SetupGrant {
         check(setupOffer(content.value) === offer && target == offer.target)
         lastAttempt = SetupAttempt(NodeReference(offer.target, offer.operator, peer.id))
@@ -475,10 +531,16 @@ internal class AssistantConsoleModel(
             else -> false
         }
         if (!allowed()) return NodeStatus.Unknown
-        val status = access.readNodeStatus(reference)
+        val status = access.readNodeStatus(reference) {
+            // A denial invalidates the displayed node. Transient failures still allow manual retries.
+            if (allowed() && shown is ConsoleContent.Device && navigation.lastOrNull() == ConsolePage.Devices) {
+                if (attempt?.reference == reference) lastAttempt = null
+                back()
+            }
+        }
         if (!allowed()) return NodeStatus.Unknown
         if (shown is ConsoleContent.Stock && attempt != null && status is NodeStatus.Verified) {
-            attempt.pending = attempt.pending?.let { reference.pendingAfterStatus(status, it.awaitingPairing) }
+            attempt.pending = attempt.pending?.afterStatus(status)
         }
         return status
     }
@@ -488,13 +550,12 @@ internal class AssistantConsoleModel(
         val devices = access.withSession(current) { session ->
             val operator = session.operatorId
             check(expected == null || operator == expected)
-            val owner = operator?.takeIf { it.isNotBlank() }?.let { SetupOffer(current, it) }
+            val owner = operator?.takeIf { it.isNotBlank() }?.let { SetupOffer(current, it, session.pairingRequestScope) }
             val list = DeviceAdministration(session).list()
             check(operator == session.operatorId)
             ConsoleContent.Devices(
                 list,
                 session.methods,
-                session.controlUiUrl,
                 owner,
                 owner != null && session.canRequestPairingAccess,
                 lastAttempt?.reference?.takeIf { NODE_STATUS in session.methods && it.target == current && it.operator == operator },
@@ -519,7 +580,8 @@ internal class AssistantConsoleModel(
         run(ConsoleContent.WaitingForOwner) {
             try {
                 access.withSession(current) { session ->
-                    check(session.canRequestPairingAccess && session.operatorId == owner.operator)
+                    check(session.operatorId == owner.operator && owner.pairingScope != null)
+                    check(session.pairingRequestScope == owner.pairingScope)
                     check(access.currentTarget(account) == current && access.isPaired(current))
                     session.requestPairingAccess()
                 }
@@ -576,6 +638,11 @@ internal class AssistantConsoleModel(
             }
             ensureActive()
             mutableContent.value = result
+            // Reports use a short-lived personal session. A later revocation cannot reach this snapshot.
+            if (result is ConsoleContent.Report) {
+                delay(GATEWAY_SNAPSHOT_MS)
+                if (mutableContent.value === result) mutableContent.value = ConsoleContent.ReportExpired
+            }
         }
     }
 }

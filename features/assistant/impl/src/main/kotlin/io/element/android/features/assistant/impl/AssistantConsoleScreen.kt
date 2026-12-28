@@ -28,22 +28,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.assistant.api.GatewayDevice
 import io.element.android.features.assistant.api.GatewayReport
 import io.element.android.libraries.architecture.bindings
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.text.DateFormat
 import java.util.Date
 
@@ -52,6 +59,27 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
     val history = remember(model, page) { InventorySessions() }
     if (content is ConsoleContent.Stock && page is ConsolePage.Inventory) {
         val nav = remember(content) { history.navigation(content.owner, page.sites) }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var interrupted by remember(content, lifecycle) { mutableStateOf(lifecycle.currentState != Lifecycle.State.RESUMED) }
+        fun browsing() = nav.page !is DevicePage.Setup && nav.page != DevicePage.GoogleTv
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { interrupted = true }
+        LaunchedEffect(model, content, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                // Leave setup and local discovery alone. Check again on return.
+                snapshotFlow { browsing() }.collectLatest { visible ->
+                    if (visible) {
+                        if (!interrupted) delay(GATEWAY_SNAPSHOT_MS)
+                        model.refreshVisibleInventory(content, ::browsing)
+                    } else {
+                        interrupted = true
+                    }
+                }
+            }
+        }
+        if (interrupted && browsing()) {
+            CircularProgressIndicator()
+            return
+        }
         if (nav.page is DevicePage.Setup && NODE_SETUP in content.methods) {
             NodeSetupScreen(model, content.owner, content.methods) { issued ->
                 if (issued != null) {
@@ -64,10 +92,15 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
         } else {
             InventoryView(
                 content.inventory, nav, NODE_SETUP in content.methods, content.notice,
-                back = back, refresh = { model.show() }, update = { model.updateInventory(content, it) }, match = content.match,
+                back = back,
+                refresh = { if (model.content.value === content) model.show() },
+                update = { model.updateInventory(content, it) },
+                match = content.match,
                 requestAccess = if (content.canUpgrade) ({ model.requestPairingAccess(content) }) else null,
+                personalOnly = content.owner.pairingScope == MatrixOperatorConnection.PERSONAL_PAIRING,
                 recheck = (content.link as? InventoryLink.Pending)?.let {
-                    InventoryRecheck(it.state) { model.recheckInventoryLink(content) }
+                    val resume = if (content.canResumeReview) ({ model.recheckInventoryLink(content, resumeReview = true) }) else null
+                    InventoryRecheck(it.state, resume) { model.recheckInventoryLink(content) }
                 },
             )
         }
@@ -116,6 +149,14 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                     NavButton(R.string.screen_assistant_devices) { model.show(ConsolePage.Devices) }
                 }
             }
+            if (content is ConsoleContent.Inbox) {
+                val context = LocalContext.current
+                if (managementEntryVisible(model.account, requireLocalKey = true)) {
+                    TextButton(onClick = { AssistantConsoleNavigation.management(context, model.account) }) {
+                        Text(stringResource(R.string.screen_management_requests))
+                    }
+                }
+            }
             if (content is ConsoleContent.Approval || content is ConsoleContent.Question) {
                 val context = LocalContext.current
                 TextButton(onClick = {
@@ -134,11 +175,13 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                             NavButton(R.string.screen_assistant_recover_pairing) { model.showPairing(recovery = true) }
                         }
                         ConsoleContent.MissingTarget -> Text(stringResource(R.string.screen_assistant_setup_target))
+                        ConsoleContent.SignInDenied -> Text(stringResource(R.string.screen_assistant_sign_in_denied))
                         ConsoleContent.Unavailable -> {
                             Text(stringResource(R.string.screen_assistant_unavailable))
                             NavButton(R.string.screen_assistant_pair_again) { model.showPairing() }
                             NavButton(R.string.screen_assistant_recover_pairing) { model.showPairing(recovery = true) }
                         }
+                        ConsoleContent.ReportExpired -> Text(stringResource(R.string.screen_assistant_report_expired))
                         is ConsoleContent.Report -> {
                             val data = content.data
                             data.version?.let { Text(stringResource(R.string.screen_assistant_version, it)) }
@@ -193,13 +236,11 @@ internal fun AssistantConsoleScreen(page: ConsolePage, content: ConsoleContent, 
                             if (content.devices.nodes.isNotEmpty()) {
                                 Text(stringResource(R.string.screen_node_existing), style = ElementTheme.typography.fontBodySmRegular)
                             }
-                            content.dashboard?.let { url ->
-                                Text(stringResource(R.string.screen_assistant_dashboard_scope), style = ElementTheme.typography.fontBodySmRegular)
-                                val uriHandler = LocalUriHandler.current
-                                TextButton(onClick = { uriHandler.openUri(url) }) { Text(stringResource(R.string.screen_assistant_dashboard)) }
-                            }
                             if (content.canUpgrade) {
-                                TextButton(onClick = { model.requestPairingAccess(content) }) { Text(stringResource(R.string.screen_assistant_upgrade)) }
+                                val personal = content.owner?.pairingScope == MatrixOperatorConnection.PERSONAL_PAIRING
+                                TextButton(onClick = { model.requestPairingAccess(content) }) {
+                                    Text(stringResource(if (personal) R.string.request_personal_pairing else R.string.screen_assistant_upgrade))
+                                }
                             }
                             DeviceSection(R.string.screen_assistant_pairings, content.devices.pending, model)
                             DeviceSection(R.string.screen_assistant_nodes, content.devices.nodes, model)
