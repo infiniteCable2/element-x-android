@@ -17,6 +17,26 @@ object AssistantConsoleNavigation {
         context.startActivity(intent(context, account).putExtra("devices", devices))
     }
 
+    fun invitation(context: Context, account: SessionId) {
+        context.startActivity(intent(context, account).putExtra("invitation", true))
+    }
+
+    fun registration(context: Context, account: SessionId) {
+        context.startActivity(intent(context, account).putExtra("matrixRegistration", true))
+    }
+
+    fun grants(context: Context, account: SessionId) {
+        context.startActivity(intent(context, account).putExtra("matrixGrants", true))
+    }
+
+    fun matrixAccounts(context: Context, account: SessionId) {
+        context.startActivity(intent(context, account).putExtra("matrixAccounts", true))
+    }
+
+    fun management(context: Context, account: SessionId, section: ManagementSection? = null) {
+        context.startActivity(intent(context, account).putExtra("management", true).putExtra("section", section?.name))
+    }
+
     fun inventory(context: Context, account: SessionId, sites: Boolean = false) {
         context.startActivity(intent(context, account).putExtra("inventory", true).putExtra("sites", sites))
     }

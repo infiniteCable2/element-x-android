@@ -46,6 +46,7 @@ data class AssistantInboxState(
     val availableMethods: Set<String> = emptySet(),
     val paired: Boolean = false,
     val unavailable: Boolean = false,
+    val signInDenied: Boolean = false,
     val closed: Map<ApprovalRef, ApprovalReview.Closed> = emptyMap(),
 )
 
@@ -127,8 +128,8 @@ class AssistantInbox(private val access: AssistantOperatorAccess) {
             mutable.value = if (access.currentTarget(account) == target) result.copy(closed = mutable.value.closed) else AssistantInboxState()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            mutable.value = AssistantInboxState(target = target, unavailable = true)
+        } catch (failure: Exception) {
+            mutable.value = AssistantInboxState(target = target, unavailable = true, signInDenied = failure is OperatorSignInDenied)
         }
     }
 
@@ -151,6 +152,9 @@ interface AssistantConsoleBindings {
     fun workSource(): io.element.android.libraries.preferences.api.store.AssistantProgressSource
     fun conversationOpener(): AssistantConversationOpener
     fun assistantOperator(): AssistantOperatorAccess
+    fun managementAccess(): ManagementAccess
+    fun matrixAccounts(): MatrixAccounts
+    fun verifiedLinks(): VerifiedOperatorLinks
     fun assistantInbox(): AssistantInbox
     fun lockScreenService(): LockScreenService
 }
