@@ -15,6 +15,10 @@ plugins {
 }
 
 android {
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        buildConfigField("boolean", "MATRIX_ACCOUNT_LAB", (providers.gradleProperty("matrixAccountLab").orNull == "true").toString())
+    }
     namespace = "io.element.android.libraries.matrix.impl"
 }
 
@@ -50,6 +54,8 @@ dependencies {
     implementation(projects.libraries.di)
     implementation(projects.libraries.featureflag.api)
     implementation(projects.libraries.network)
+    implementation(platform(libs.network.okhttp.bom))
+    implementation(libs.network.okhttp)
     implementation(projects.libraries.sessionStorage.api)
     implementation(projects.libraries.workmanager.api)
     implementation(projects.services.analytics.api)

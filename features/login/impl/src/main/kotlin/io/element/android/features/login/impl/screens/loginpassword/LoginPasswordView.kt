@@ -64,6 +64,7 @@ import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.PasswordVisibilityToggle
 import io.element.android.libraries.designsystem.theme.components.Scaffold
 import io.element.android.libraries.designsystem.theme.components.SecureTextField
+import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.testtags.TestTags
@@ -94,7 +95,7 @@ fun LoginPasswordView(
         // Clear focus to prevent keyboard issues with textfields
         focusManager.clearFocus(force = true)
 
-        autofillManager?.commit()
+        if (state.useFirstLogin) autofillManager?.cancel() else autofillManager?.commit()
 
         state.eventSink(LoginPasswordEvent.Submit)
     }
@@ -132,7 +133,7 @@ fun LoginPasswordView(
                     id = R.string.screen_account_provider_signin_title,
                     state.accountProvider.friendlyServerName()
                 ),
-                subTitle = stringResource(id = R.string.screen_login_subtitle)
+                subTitle = stringResource(if (state.useFirstLogin) R.string.screen_login_first_hint else R.string.screen_login_subtitle)
             )
             Spacer(Modifier.height(40.dp))
             LoginForm(
@@ -164,7 +165,7 @@ fun LoginPasswordView(
             }
 
             if (state.loginAction is AsyncData.Failure) {
-                LoginErrorDialog(error = state.loginAction.error, onDismiss = {
+                LoginErrorDialog(error = state.loginAction.error, firstLogin = state.useFirstLogin, onDismiss = {
                     state.eventSink(LoginPasswordEvent.ClearError)
                 })
             }
@@ -224,7 +225,18 @@ private fun LoginForm(
                 null
             },
         )
-        var passwordVisible by remember { mutableStateOf(false) }
+        val autofillManager = LocalAutofillManager.current
+        if (state.offerFirstLogin) {
+            TextButton(
+                text = stringResource(if (state.useFirstLogin) R.string.screen_login_password_instead else R.string.screen_login_first_instead),
+                onClick = {
+                    autofillManager?.cancel()
+                    state.eventSink(LoginPasswordEvent.ToggleFirstLogin)
+                },
+                enabled = !isLoading,
+            )
+        }
+        var passwordVisible by remember(state.useFirstLogin) { mutableStateOf(false) }
         if (state.loginAction is AsyncData.Loading) {
             // Ensure password is hidden when user submits the form
             passwordVisible = false
@@ -239,10 +251,10 @@ private fun LoginForm(
                 .onTabOrEnterKeyFocusNext(focusManager)
                 .testTag(TestTags.loginPassword)
                 .semantics {
-                    contentType = ContentType.Password
+                    if (!state.useFirstLogin) contentType = ContentType.Password
                 },
             inputTransformation = StripLineSeparatorsInputTransformation,
-            placeholder = stringResource(CommonStrings.common_password),
+            placeholder = stringResource(if (state.useFirstLogin) R.string.screen_login_first_code else CommonStrings.common_password),
             textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             trailingIcon = {
                 PasswordVisibilityToggle(
@@ -260,10 +272,10 @@ private fun LoginForm(
 }
 
 @Composable
-private fun LoginErrorDialog(error: Throwable, onDismiss: () -> Unit) {
+private fun LoginErrorDialog(error: Throwable, firstLogin: Boolean, onDismiss: () -> Unit) {
     ErrorDialog(
         title = stringResource(id = CommonStrings.dialog_title_error),
-        content = stringResource(loginError(error)),
+        content = stringResource(if (firstLogin) R.string.error_login_first_check else loginError(error)),
         onSubmit = onDismiss
     )
 }

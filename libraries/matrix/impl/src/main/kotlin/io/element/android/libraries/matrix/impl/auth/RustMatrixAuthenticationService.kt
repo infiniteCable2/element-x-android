@@ -37,6 +37,7 @@ import io.element.android.libraries.matrix.api.network.HttpClient
 import io.element.android.libraries.matrix.api.paths.SessionPaths
 import io.element.android.libraries.matrix.api.paths.UnusedSessionPathsCleaner
 import io.element.android.libraries.matrix.api.verification.SessionVerifiedStatus
+import io.element.android.libraries.matrix.impl.BuildConfig
 import io.element.android.libraries.matrix.impl.ClientBuilderSlidingSync
 import io.element.android.libraries.matrix.impl.NoOpClientSessionDelegate
 import io.element.android.libraries.matrix.impl.RustMatrixClientFactory
@@ -52,7 +53,10 @@ import io.element.android.libraries.sessionstorage.api.SessionData
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.matrix.rustcomponents.sdk.Client
@@ -186,6 +190,50 @@ class RustMatrixAuthenticationService(
                 failure.mapAuthenticationException()
             }
         }
+
+    private val firstLoginLock = Mutex()
+
+    override val firstLogin: (suspend (String, String) -> Result<SessionId>)?
+        get() = if (BuildConfig.DEBUG && BuildConfig.MATRIX_ACCOUNT_LAB && currentClient?.homeserver()?.let(FirstLogin::accepts) == true) {
+            ::redeem
+        } else {
+            null
+        }
+
+    private suspend fun redeem(username: String, code: String): Result<SessionId> = withContext(coroutineDispatchers.io) {
+        if (!firstLoginLock.tryLock()) return@withContext Result.failure(IllegalStateException())
+        try {
+            check(firstLogin != null)
+            val client = checkNotNull(currentClient)
+            val paths = checkNotNull(sessionPaths)
+            val server = client.homeserver()
+            homeserverConnectionPolicy.requireAllowed(server)
+            val expected = FirstLogin.target(username)
+            check(sessionStore.getAllSessions().none { it.userId == expected })
+            currentCoroutineContext().ensureActive()
+            check(client === currentClient && paths === sessionPaths)
+            val session = FirstLogin.exchange(server, expected, code)
+            currentCoroutineContext().ensureActive()
+            check(client === currentClient && paths === sessionPaths)
+            client.restoreSession(session)
+            ensureNotAlreadyLoggedIn(client)
+            check(client === currentClient && paths === sessionPaths && client.userId() == expected)
+            val data = client.session().toSessionData(
+                isTokenValid = true,
+                loginType = LoginType.DIRECT,
+                passphrase = pendingKey.formattedAsString(),
+                sessionPaths = paths,
+            )
+            Result.success(finalizeClientCreation(data))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // HTTP and JSON errors can contain credentials. Never submit them to logs or the UI.
+            Result.failure(IllegalStateException())
+        } finally {
+            firstLoginLock.unlock()
+        }
+    }
 
     override suspend fun login(username: String, password: String): Result<SessionId> =
         withContext(coroutineDispatchers.io) {

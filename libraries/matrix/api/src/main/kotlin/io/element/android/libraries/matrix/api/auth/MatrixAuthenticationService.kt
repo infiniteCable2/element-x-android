@@ -46,6 +46,10 @@ interface MatrixAuthenticationService {
      */
     suspend fun login(username: String, password: String): Result<SessionId>
 
+    /** Optional one-time sign-in. Never retry using a password or persist the code. */
+    val firstLogin: (suspend (String, String) -> Result<SessionId>)?
+        get() = null
+
     /*
      * OAuth part.
      */

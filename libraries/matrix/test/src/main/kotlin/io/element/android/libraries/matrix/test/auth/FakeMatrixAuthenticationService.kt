@@ -35,6 +35,7 @@ class FakeMatrixAuthenticationService(
     private val setElementClassicSessionResult: (ElementClassicSession?) -> Unit = { lambdaError() },
     private val doSecretsContainBackupKeyResult: (UserId, String, String) -> Boolean = { _, _, _ -> lambdaError() },
 ) : MatrixAuthenticationService {
+    override var firstLogin: (suspend (String, String) -> Result<SessionId>)? = null
     private var oAuthError: Throwable? = null
     private var oAuthCancelError: Throwable? = null
     private var loginError: Throwable? = null

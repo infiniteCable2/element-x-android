@@ -18,6 +18,8 @@ data class LoginPasswordState(
     val login: TextFieldState,
     val password: TextFieldState,
     val loginAction: AsyncData<SessionId>,
+    val offerFirstLogin: Boolean = false,
+    val useFirstLogin: Boolean = false,
     val eventSink: (LoginPasswordEvent) -> Unit
 ) {
     val submitEnabled: Boolean

@@ -9,6 +9,7 @@
 package io.element.android.features.login.impl.screens.loginpassword
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -51,13 +52,26 @@ class LoginPasswordPresenter(
 
         val login = rememberTextFieldState(initialLogin)
         // Note: not using rememberTextFieldState() to avoid saving the password in the saved instance state
+        val selected = remember { mutableStateOf(false) }
+        val offerFirstLogin = authenticationService.firstLogin != null
         val password = remember { TextFieldState() }
         val accountProvider by accountProviderDataSource.flow.collectAsState()
 
         fun handleEvent(event: LoginPasswordEvent) {
             when (event) {
                 LoginPasswordEvent.Submit -> {
-                    localCoroutineScope.submit(login, password, loginAction)
+                    if (loginAction.value !is AsyncData.Uninitialized || login.text.isBlank() || password.text.isEmpty()) return
+                    val secret = password.text.toString()
+                    val firstLogin = selected.value
+                    if (firstLogin) password.clearText()
+                    loginAction.value = AsyncData.Loading()
+                    localCoroutineScope.submit(login.text.toString().trim(), secret, firstLogin, loginAction)
+                }
+                LoginPasswordEvent.ToggleFirstLogin -> {
+                    if (offerFirstLogin && loginAction.value is AsyncData.Uninitialized) {
+                        password.clearText()
+                        selected.value = !selected.value
+                    }
                 }
                 LoginPasswordEvent.ClearError -> loginAction.value = AsyncData.Uninitialized
             }
@@ -68,17 +82,24 @@ class LoginPasswordPresenter(
             login = login,
             password = password,
             loginAction = loginAction.value,
+            offerFirstLogin = offerFirstLogin,
+            useFirstLogin = selected.value,
             eventSink = ::handleEvent,
         )
     }
 
     private fun CoroutineScope.submit(
-        login: TextFieldState,
-        password: TextFieldState,
+        username: String,
+        secret: String,
+        firstLogin: Boolean,
         loggedInState: MutableState<AsyncData<SessionId>>,
     ) = launch {
-        loggedInState.value = AsyncData.Loading()
-        authenticationService.login(login.text.toString().trim(), password.text.toString())
+        val result = if (firstLogin) {
+            authenticationService.firstLogin?.invoke(username, secret) ?: Result.failure(IllegalStateException())
+        } else {
+            authenticationService.login(username, secret)
+        }
+        result
             .onSuccess { sessionId ->
                 saveAccountProviderToHistory()
                 loggedInState.value = AsyncData.Success(sessionId)

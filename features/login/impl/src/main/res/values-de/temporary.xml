@@ -1,0 +1,7 @@
+<resources>
+    <string name="screen_login_first_instead">Einmalcode verwenden</string>
+    <string name="screen_login_password_instead">Passwort verwenden</string>
+    <string name="screen_login_first_code">Einmalcode</string>
+    <string name="screen_login_first_hint">Gib deinen lokalen Benutzernamen und den persönlich erhaltenen Einmalcode ein.</string>
+    <string name="error_login_first_check">Anmeldung nicht bestätigt. Prüfe vor einem neuen Versuch den Stand der Einladung.</string>
+</resources>

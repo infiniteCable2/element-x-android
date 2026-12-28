@@ -26,7 +26,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.login.impl.accountprovider.SaveAccountProviderToHistory
+import io.element.android.features.login.impl.accountprovider.anAccountProviderDataSource
 import io.element.android.libraries.matrix.test.A_PASSWORD
+import io.element.android.libraries.matrix.test.auth.FakeMatrixAuthenticationService
+import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.matrix.test.A_USER_NAME
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -52,6 +56,34 @@ class LoginPasswordViewTest : RobolectricTest() {
             )
             pressBack()
         }
+    }
+
+    @Config(qualifiers = "h1024dp")
+    @Test
+    fun submitAfterSwitchUsesTheCurrentInput() = runAndroidComposeUiTest<ComponentActivity> {
+        var attempts = 0
+        val auth = FakeMatrixAuthenticationService()
+        auth.firstLogin = { username, code ->
+            assertThat(username).isEqualTo("member")
+            assertThat(code).isEqualTo("example")
+            attempts++
+            Result.failure(IllegalStateException())
+        }
+        val providers = anAccountProviderDataSource()
+        val presenter = LoginPasswordPresenter(
+            initialLogin = "",
+            authenticationService = auth,
+            accountProviderDataSource = providers,
+            saveAccountProviderToHistory = SaveAccountProviderToHistory(providers, InMemoryAppPreferencesStore()),
+        )
+        setContent { LoginPasswordView(presenter.present(), onBackClick = EnsureNeverCalled()) }
+        onNodeWithText("Use a one-time code").performClick()
+        onNodeWithTag(TestTags.loginEmailUsername.value).performTextInput("member")
+        onNodeWithTag(TestTags.loginPassword.value).performTextInput("example")
+        onNodeWithTag(TestTags.loginContinue.value).assertIsEnabled().performClick()
+        waitForIdle()
+        assertThat(attempts).isEqualTo(1)
+        onNodeWithText("Sign-in could not be confirmed. Check the invitation status before trying again.").assertExists()
     }
 
     @Test

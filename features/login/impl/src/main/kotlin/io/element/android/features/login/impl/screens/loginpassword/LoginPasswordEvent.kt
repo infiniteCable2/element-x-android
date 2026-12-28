@@ -10,5 +10,6 @@ package io.element.android.features.login.impl.screens.loginpassword
 
 sealed interface LoginPasswordEvent {
     data object Submit : LoginPasswordEvent
+    data object ToggleFirstLogin : LoginPasswordEvent
     data object ClearError : LoginPasswordEvent
 }

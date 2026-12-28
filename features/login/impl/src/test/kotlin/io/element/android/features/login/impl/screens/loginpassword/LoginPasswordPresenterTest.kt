@@ -33,6 +33,52 @@ import org.junit.Rule
 import org.junit.Test
 
 class LoginPasswordPresenterTest {
+    @Test
+    fun firstLoginDoesNotReusePasswordsOrResubmitCodes() = runTest {
+        val auth = FakeMatrixAuthenticationService()
+        var attempts = 0
+        auth.firstLogin = { user, code ->
+            assertThat(user).isEqualTo("member")
+            assertThat(code).isEqualTo("example")
+            attempts++
+            Result.success(A_SESSION_ID)
+        }
+        createLoginPasswordPresenter(authenticationService = auth).test {
+            val initial = awaitItem()
+            assertThat(initial.offerFirstLogin).isTrue()
+            initial.password.setTextAndPlaceCursorAtEnd(A_PASSWORD)
+            initial.eventSink(LoginPasswordEvent.ToggleFirstLogin)
+            val chosen = awaitItem()
+            assertThat(chosen.useFirstLogin).isTrue()
+            assertThat(chosen.password.text.toString()).isEmpty()
+            chosen.login.setTextAndPlaceCursorAtEnd("member")
+            chosen.password.setTextAndPlaceCursorAtEnd("example")
+            chosen.eventSink(LoginPasswordEvent.Submit)
+            chosen.eventSink(LoginPasswordEvent.Submit)
+            assertThat(chosen.password.text.toString()).isEmpty()
+            assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Loading::class.java)
+            assertThat(awaitItem().loginAction).isEqualTo(AsyncData.Success(A_SESSION_ID))
+            assertThat(attempts).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun lostOfferNeverFallsBackToPasswordLogin() = runTest {
+        val auth = FakeMatrixAuthenticationService()
+        auth.firstLogin = { _, _ -> error("Not expected") }
+        createLoginPasswordPresenter(authenticationService = auth).test {
+            awaitItem().eventSink(LoginPasswordEvent.ToggleFirstLogin)
+            val selected = awaitItem()
+            selected.login.setTextAndPlaceCursorAtEnd("member")
+            selected.password.setTextAndPlaceCursorAtEnd("example")
+            auth.firstLogin = null
+            selected.eventSink(LoginPasswordEvent.Submit)
+            assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Loading::class.java)
+            assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Failure::class.java)
+            assertThat(selected.password.text.toString()).isEmpty()
+        }
+    }
+
     @get:Rule
     val warmUpRule = WarmUpRule()
 
