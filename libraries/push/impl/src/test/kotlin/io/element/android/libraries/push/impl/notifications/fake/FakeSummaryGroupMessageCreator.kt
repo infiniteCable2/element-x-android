@@ -22,7 +22,7 @@ class FakeSummaryGroupMessageCreator(
         NotificationAccountParams, List<RoomNotification>, List<OneShotNotification>, List<OneShotNotification>, Notification> =
         lambdaRecorder { _, _, _, _ -> A_NOTIFICATION }
 ) : SummaryGroupMessageCreator {
-    override fun createSummaryNotification(
+    override suspend fun createSummaryNotification(
         notificationAccountParams: NotificationAccountParams,
         roomNotifications: List<RoomNotification>,
         invitationNotifications: List<OneShotNotification>,

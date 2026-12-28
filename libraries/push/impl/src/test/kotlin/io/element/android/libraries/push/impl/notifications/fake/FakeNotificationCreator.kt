@@ -71,21 +71,21 @@ class FakeNotificationCreator(
         )
     }
 
-    override fun createRoomInvitationNotification(
+    override suspend fun createRoomInvitationNotification(
         notificationAccountParams: NotificationAccountParams,
         inviteNotifiableEvent: InviteNotifiableEvent,
     ): Notification {
         return createRoomInvitationNotificationResult(notificationAccountParams, inviteNotifiableEvent)
     }
 
-    override fun createSimpleEventNotification(
+    override suspend fun createSimpleEventNotification(
         notificationAccountParams: NotificationAccountParams,
         simpleNotifiableEvent: SimpleNotifiableEvent,
     ): Notification {
         return createSimpleNotificationResult(notificationAccountParams, simpleNotifiableEvent)
     }
 
-    override fun createFallbackNotification(
+    override suspend fun createFallbackNotification(
         existingNotification: Notification?,
         notificationAccountParams: NotificationAccountParams,
         fallbackNotifiableEvents: List<FallbackNotifiableEvent>,
@@ -97,7 +97,7 @@ class FakeNotificationCreator(
         )
     }
 
-    override fun createSummaryListNotification(
+    override suspend fun createSummaryListNotification(
         notificationAccountParams: NotificationAccountParams,
         compatSummary: String,
         noisy: Boolean,
@@ -106,13 +106,13 @@ class FakeNotificationCreator(
         return createSummaryListNotificationResult(notificationAccountParams, compatSummary, noisy, lastMessageTimestamp, notificationAccountParams)
     }
 
-    override fun createDiagnosticNotification(
+    override suspend fun createDiagnosticNotification(
         @ColorInt color: Int,
     ): Notification {
         return createDiagnosticNotificationResult(color)
     }
 
-    override fun createUnregistrationNotification(notificationAccountParams: NotificationAccountParams): Notification {
+    override suspend fun createUnregistrationNotification(notificationAccountParams: NotificationAccountParams): Notification {
         return createUnregistrationNotificationResult(notificationAccountParams)
     }
 }

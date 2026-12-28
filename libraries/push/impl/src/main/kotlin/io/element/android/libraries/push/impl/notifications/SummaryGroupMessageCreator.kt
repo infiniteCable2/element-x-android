@@ -17,7 +17,7 @@ import io.element.android.libraries.push.impl.notifications.factories.Notificati
 import io.element.android.services.toolbox.api.strings.StringProvider
 
 interface SummaryGroupMessageCreator {
-    fun createSummaryNotification(
+    suspend fun createSummaryNotification(
         notificationAccountParams: NotificationAccountParams,
         roomNotifications: List<RoomNotification>,
         invitationNotifications: List<OneShotNotification>,
@@ -39,7 +39,7 @@ class DefaultSummaryGroupMessageCreator(
     private val stringProvider: StringProvider,
     private val notificationCreator: NotificationCreator,
 ) : SummaryGroupMessageCreator {
-    override fun createSummaryNotification(
+    override suspend fun createSummaryNotification(
         notificationAccountParams: NotificationAccountParams,
         roomNotifications: List<RoomNotification>,
         invitationNotifications: List<OneShotNotification>,

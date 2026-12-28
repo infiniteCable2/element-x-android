@@ -31,26 +31,26 @@ interface NotificationDataFactory {
 
     @JvmName("toNotificationInvites")
     @Suppress("INAPPLICABLE_JVM_NAME")
-    fun toNotifications(
+    suspend fun toNotifications(
         invites: List<InviteNotifiableEvent>,
         notificationAccountParams: NotificationAccountParams,
     ): List<OneShotNotification>
 
     @JvmName("toNotificationSimpleEvents")
     @Suppress("INAPPLICABLE_JVM_NAME")
-    fun toNotifications(
+    suspend fun toNotifications(
         simpleEvents: List<SimpleNotifiableEvent>,
         notificationAccountParams: NotificationAccountParams,
     ): List<OneShotNotification>
 
     @JvmName("toNotificationFallbackEvents")
     @Suppress("INAPPLICABLE_JVM_NAME")
-    fun toNotification(
+    suspend fun toNotification(
         fallback: List<FallbackNotifiableEvent>,
         notificationAccountParams: NotificationAccountParams,
     ): OneShotNotification?
 
-    fun createSummaryNotification(
+    suspend fun createSummaryNotification(
         roomNotifications: List<RoomNotification>,
         invitationNotifications: List<OneShotNotification>,
         simpleNotifications: List<OneShotNotification>,
@@ -103,7 +103,7 @@ class DefaultNotificationDataFactory(
 
     @JvmName("toNotificationInvites")
     @Suppress("INAPPLICABLE_JVM_NAME")
-    override fun toNotifications(
+    override suspend fun toNotifications(
         invites: List<InviteNotifiableEvent>,
         notificationAccountParams: NotificationAccountParams,
     ): List<OneShotNotification> {
@@ -119,7 +119,7 @@ class DefaultNotificationDataFactory(
 
     @JvmName("toNotificationSimpleEvents")
     @Suppress("INAPPLICABLE_JVM_NAME")
-    override fun toNotifications(
+    override suspend fun toNotifications(
         simpleEvents: List<SimpleNotifiableEvent>,
         notificationAccountParams: NotificationAccountParams,
     ): List<OneShotNotification> {
@@ -135,7 +135,7 @@ class DefaultNotificationDataFactory(
 
     @JvmName("toNotificationFallbackEvents")
     @Suppress("INAPPLICABLE_JVM_NAME")
-    override fun toNotification(
+    override suspend fun toNotification(
         fallback: List<FallbackNotifiableEvent>,
         notificationAccountParams: NotificationAccountParams,
     ): OneShotNotification? {
@@ -156,7 +156,7 @@ class DefaultNotificationDataFactory(
         )
     }
 
-    override fun createSummaryNotification(
+    override suspend fun createSummaryNotification(
         roomNotifications: List<RoomNotification>,
         invitationNotifications: List<OneShotNotification>,
         simpleNotifications: List<OneShotNotification>,

@@ -17,11 +17,13 @@ class FakeNotificationSoundUpdater(
     private val readNoisyChannelSoundLambda: () -> NotificationSound? = { null },
     private val readRingingCallChannelSoundLambda: () -> NotificationSound? = { null },
 ) : NotificationSoundUpdater {
-    override fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
+    override suspend fun ensureChannels() = Unit
+
+    override suspend fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
         recreateNoisyChannelLambda(sound, version)
     }
 
-    override fun recreateRingingCallChannel(sound: NotificationSound, version: Int) {
+    override suspend fun recreateRingingCallChannel(sound: NotificationSound, version: Int) {
         recreateRingingCallChannelLambda(sound, version)
     }
 

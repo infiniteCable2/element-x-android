@@ -20,6 +20,7 @@ import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.NotificationSound
+import io.element.android.libraries.preferences.api.store.NotificationSoundChannelConfig
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.services.toolbox.test.strings.FakeStringProvider
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -27,6 +28,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
@@ -35,19 +40,19 @@ import org.robolectric.annotation.Config
 class NotificationChannelsTest : RobolectricTest() {
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `init - creates notification channels and migrates old ones`() {
+    fun `init - creates notification channels and migrates old ones`() = runTest {
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
         }
 
-        createNotificationChannels(notificationManager = notificationManager)
+        createNotificationChannels(notificationManager = notificationManager).ensureChannels()
 
         verify { notificationManager.createNotificationChannel(any<NotificationChannelCompat>()) }
         verify { notificationManager.deleteNotificationChannel(any<String>()) }
     }
 
     @Test
-    fun `getChannelForIncomingCall - returns the right channel`() {
+    fun `getChannelForIncomingCall - returns the right channel`() = runTest {
         val notificationChannels = createNotificationChannels()
 
         val ringingChannel = notificationChannels.getChannelForIncomingCall(ring = true)
@@ -58,7 +63,7 @@ class NotificationChannelsTest : RobolectricTest() {
     }
 
     @Test
-    fun `getChannelIdForMessage - returns the right channel`() {
+    fun `getChannelIdForMessage - returns the right channel`() = runTest {
         val notificationChannels = createNotificationChannels(
             enterpriseService = FakeEnterpriseService(
                 getNoisyNotificationChannelIdResult = { null }
@@ -71,7 +76,7 @@ class NotificationChannelsTest : RobolectricTest() {
     }
 
     @Test
-    fun `getChannelIdForMessage - returns the right channel when enterprise service override the result`() {
+    fun `getChannelIdForMessage - returns the right channel when enterprise service override the result`() = runTest {
         val notificationChannels = createNotificationChannels(
             enterpriseService = FakeEnterpriseService(
                 getNoisyNotificationChannelIdResult = { "A_CHANNEL_ID" }
@@ -84,7 +89,7 @@ class NotificationChannelsTest : RobolectricTest() {
     }
 
     @Test
-    fun `getChannelIdForTest - returns the right channel`() {
+    fun `getChannelIdForTest - returns the right channel`() = runTest {
         val notificationChannels = createNotificationChannels()
 
         assertThat(notificationChannels.getChannelIdForTest()).isEqualTo(NOISY_NOTIFICATION_CHANNEL_ID_BASE)
@@ -92,7 +97,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `init - reads persisted message version and seeds versioned channel id`() {
+    fun `init - reads persisted message version and seeds versioned channel id`() = runTest {
         val notificationChannels = createNotificationChannels(
             appPreferencesStore = InMemoryAppPreferencesStore(messageSoundChannelVersion = 3),
             enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
@@ -104,7 +109,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `init - reads persisted call ringtone version and seeds versioned channel id`() {
+    fun `init - reads persisted call ringtone version and seeds versioned channel id`() = runTest {
         val notificationChannels = createNotificationChannels(
             appPreferencesStore = InMemoryAppPreferencesStore(callRingtoneChannelVersion = 2),
         )
@@ -114,7 +119,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateNoisyChannel - creates new versioned channel and updates current id`() {
+    fun `recreateNoisyChannel - creates new versioned channel and updates current id`() = runTest {
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
         }
@@ -129,7 +134,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateNoisyChannel - Silent produces channel with no sound`() {
+    fun `recreateNoisyChannel - Silent produces channel with no sound`() = runTest {
         val captured = slot<NotificationChannelCompat>()
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
@@ -146,7 +151,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateNoisyChannel - SystemDefault uses Android system notification URI`() {
+    fun `recreateNoisyChannel - SystemDefault uses Android system notification URI`() = runTest {
         val captured = slot<NotificationChannelCompat>()
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
@@ -161,7 +166,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateNoisyChannel - ElementDefault uses bundled message URI`() {
+    fun `recreateNoisyChannel - ElementDefault uses bundled message URI`() = runTest {
         val captured = slot<NotificationChannelCompat>()
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
@@ -176,7 +181,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateNoisyChannel - ElementFade uses bundled fade URI`() {
+    fun `recreateNoisyChannel - ElementFade uses bundled fade URI`() = runTest {
         val captured = slot<NotificationChannelCompat>()
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
@@ -193,7 +198,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateNoisyChannel - deletes prior versioned channels`() {
+    fun `recreateNoisyChannel - deletes prior versioned channels`() = runTest {
         val priorChannel = mockk<android.app.NotificationChannel>(relaxed = true) {
             every { id } returns "${NOISY_NOTIFICATION_CHANNEL_ID_BASE}_v3"
         }
@@ -209,7 +214,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateRingingCallChannel - creates new versioned channel and updates current id`() {
+    fun `recreateRingingCallChannel - creates new versioned channel and updates current id`() = runTest {
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
         }
@@ -224,7 +229,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreateRingingCallChannel - Silent produces channel with no sound`() {
+    fun `recreateRingingCallChannel - Silent produces channel with no sound`() = runTest {
         val captured = slot<NotificationChannelCompat>()
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
@@ -240,7 +245,7 @@ class NotificationChannelsTest : RobolectricTest() {
 
     @Test
     @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
-    fun `recreate noisy then ringing produces both versioned channels with current ids`() {
+    fun `recreate noisy then ringing produces both versioned channels with current ids`() = runTest {
         val notificationManager = mockk<NotificationManagerCompat>(relaxed = true) {
             every { notificationChannels } returns emptyList()
         }
@@ -348,7 +353,7 @@ class NotificationChannelsTest : RobolectricTest() {
         createNotificationChannels(
             notificationManager = notificationManager,
             appPreferencesStore = appPreferencesStore,
-        )
+        ).ensureChannels()
 
         val config = appPreferencesStore.getNotificationSoundChannelConfig()
         assertThat(config.messageSound).isEqualTo(NotificationSound.ElementDefault)
@@ -367,13 +372,13 @@ class NotificationChannelsTest : RobolectricTest() {
         )
 
         // First boot: migrate.
-        createNotificationChannels(notificationManager = notificationManager, appPreferencesStore = appPreferencesStore)
+        createNotificationChannels(notificationManager = notificationManager, appPreferencesStore = appPreferencesStore).ensureChannels()
         val afterFirst = appPreferencesStore.getNotificationSoundChannelConfig()
         assertThat(afterFirst.messageSound).isEqualTo(NotificationSound.ElementDefault)
         assertThat(afterFirst.messageSoundVersion).isEqualTo(1)
 
         // Second boot: gate (version == 0) no longer matches, so the version must not bump again.
-        createNotificationChannels(notificationManager = notificationManager, appPreferencesStore = appPreferencesStore)
+        createNotificationChannels(notificationManager = notificationManager, appPreferencesStore = appPreferencesStore).ensureChannels()
         val afterSecond = appPreferencesStore.getNotificationSoundChannelConfig()
         assertThat(afterSecond.messageSound).isEqualTo(NotificationSound.ElementDefault)
         assertThat(afterSecond.messageSoundVersion).isEqualTo(1)
@@ -393,7 +398,7 @@ class NotificationChannelsTest : RobolectricTest() {
         createNotificationChannels(
             notificationManager = notificationManager,
             appPreferencesStore = appPreferencesStore,
-        )
+        ).ensureChannels()
 
         val config = appPreferencesStore.getNotificationSoundChannelConfig()
         assertThat(config.messageSound).isEqualTo(NotificationSound.SystemDefault)
@@ -414,7 +419,7 @@ class NotificationChannelsTest : RobolectricTest() {
         createNotificationChannels(
             notificationManager = notificationManager,
             appPreferencesStore = appPreferencesStore,
-        )
+        ).ensureChannels()
 
         val config = appPreferencesStore.getNotificationSoundChannelConfig()
         assertThat(config.messageSound).isEqualTo(NotificationSound.Silent)
@@ -487,7 +492,61 @@ class NotificationChannelsTest : RobolectricTest() {
         assertThat(result).isEqualTo(NotificationSound.Custom(customUri.toString()))
     }
 
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    fun `first message and call share a delayed preference read without blocking login`() = runTest {
+        val store = InMemoryAppPreferencesStore(
+            messageSoundChannelVersion = 4,
+            callRingtoneChannelVersion = 7,
+        )
+        val reading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var reads = 0
+        val delayed = object : AppPreferencesStore by store {
+            override suspend fun getNotificationSoundChannelConfig(): NotificationSoundChannelConfig {
+                reads++
+                reading.complete(Unit)
+                release.await()
+                return store.getNotificationSoundChannelConfig()
+            }
+        }
+        val channels = createNotificationChannels(
+            appPreferencesStore = delayed,
+            enterpriseService = FakeEnterpriseService(getNoisyNotificationChannelIdResult = { null }),
+            scope = backgroundScope,
+        )
+        reading.await()
+        val message = async { channels.getChannelIdForMessage(A_SESSION_ID, noisy = true) }
+        val call = async { channels.getChannelForIncomingCall(ring = true) }
+        testScheduler.runCurrent()
+        assertThat(message.isCompleted).isFalse()
+        assertThat(call.isCompleted).isFalse()
+        release.complete(Unit)
+        assertThat(message.await()).isEqualTo(noisyNotificationChannelId(4))
+        assertThat(call.await()).isEqualTo(ringingCallNotificationChannelId(7))
+        assertThat(reads).isEqualTo(1)
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    fun `a failed setup can retry without returning the wrong channel`() = runTest {
+        val store = InMemoryAppPreferencesStore(messageSoundChannelVersion = 3)
+        var attempts = 0
+        val transient = object : AppPreferencesStore by store {
+            override suspend fun getNotificationSoundChannelConfig(): NotificationSoundChannelConfig {
+                if (++attempts == 1) error("Test read failed")
+                return store.getNotificationSoundChannelConfig()
+            }
+        }
+        val channels = createNotificationChannels(appPreferencesStore = transient)
+        val failure = runCatching { channels.getChannelIdForTest() }.exceptionOrNull()
+        assertThat(failure).hasMessageThat().isEqualTo("Test read failed")
+        assertThat(channels.getChannelIdForTest()).isEqualTo(noisyNotificationChannelId(3))
+        assertThat(attempts).isEqualTo(2)
+    }
+
     private fun createNotificationChannels(
+        scope: CoroutineScope = TestScope(),
         notificationManager: NotificationManagerCompat = mockk(relaxed = true),
         enterpriseService: EnterpriseService = FakeEnterpriseService(),
         // Default to ElementDefault so the legacy `(SystemDefault, version=0)` migration gate
@@ -501,5 +560,6 @@ class NotificationChannelsTest : RobolectricTest() {
         enterpriseService = enterpriseService,
         appPreferencesStore = appPreferencesStore,
         coroutineDispatchers = CoroutineDispatchers.Default,
+        appScope = scope,
     )
 }

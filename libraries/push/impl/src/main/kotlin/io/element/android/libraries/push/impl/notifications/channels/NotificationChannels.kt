@@ -29,6 +29,7 @@ import io.element.android.appconfig.NotificationConfig
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.extensions.runCatchingExceptions
+import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
@@ -36,7 +37,10 @@ import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.push.api.notifications.NotificationSoundUpdater
 import io.element.android.libraries.push.impl.R
 import io.element.android.services.toolbox.api.strings.StringProvider
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -68,21 +72,24 @@ interface NotificationChannels : NotificationSoundUpdater {
      * Get the channel for incoming call.
      * @param ring true if the device should ring when receiving the call.
      */
-    fun getChannelForIncomingCall(ring: Boolean): String
+    suspend fun getChannelForIncomingCall(ring: Boolean): String
 
     /**
      * Get the channel for messages.
      * @param sessionId the session the message belongs to.
      * @param noisy true if the notification should have sound and vibration.
      */
-    fun getChannelIdForMessage(sessionId: SessionId, noisy: Boolean): String
+    suspend fun getChannelIdForMessage(sessionId: SessionId, noisy: Boolean): String
 
     /**
      * Get the channel for test notifications.
      */
-    fun getChannelIdForTest(): String
+    suspend fun getChannelIdForTest(): String
 
-    fun getSilentChannelId(): String = SILENT_NOTIFICATION_CHANNEL_ID
+    suspend fun getSilentChannelId(): String {
+        ensureChannels()
+        return SILENT_NOTIFICATION_CHANNEL_ID
+    }
 }
 
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
@@ -99,6 +106,7 @@ class DefaultNotificationChannels(
     private val enterpriseService: EnterpriseService,
     private val appPreferencesStore: AppPreferencesStore,
     private val coroutineDispatchers: CoroutineDispatchers,
+    @AppCoroutineScope appScope: CoroutineScope,
 ) : NotificationChannels {
     @Volatile private var currentNoisyChannelId: String = NOISY_NOTIFICATION_CHANNEL_ID_BASE
     @Volatile private var currentRingingCallChannelId: String = RINGING_CALL_NOTIFICATION_CHANNEL_ID_BASE
@@ -106,14 +114,31 @@ class DefaultNotificationChannels(
     // Serializes concurrent recreate* calls; readers stay lock-free via @Volatile on the id fields.
     private val recreateLock = Any()
 
+    private val initializationLock = Mutex()
+    @Volatile private var initialized = false
+
     init {
-        createNotificationChannels()
+        // Session restoration constructs this graph on Main. Never block it on DataStore.
+        appScope.launch {
+            runCatchingExceptions { ensureChannels() }
+                .onFailure { Timber.w(it, "Notification channel setup deferred until first use") }
+        }
+    }
+
+    override suspend fun ensureChannels() {
+        if (initialized) return
+        initializationLock.withLock {
+            if (!initialized) {
+                withContext(coroutineDispatchers.io) { createNotificationChannels() }
+                initialized = true
+            }
+        }
     }
 
     /**
      * Create notification channels.
      */
-    private fun createNotificationChannels() {
+    private suspend fun createNotificationChannels() {
         if (!supportNotificationChannels()) {
             return
         }
@@ -122,7 +147,7 @@ class DefaultNotificationChannels(
 
         // Single-snapshot read; keep this path minimal — extra ContentResolver lookups here would
         // risk a cold-start ANR.
-        val config = runBlocking {
+        val config = run {
             val initial = appPreferencesStore.getNotificationSoundChannelConfig()
             // Pre-dialog builds mapped the noisy `SystemDefault` to our bundled message.mp3.
             // Now `SystemDefault` means Android's system tone, so untouched legacy state would
@@ -318,11 +343,13 @@ class DefaultNotificationChannels(
         }
     }
 
-    override fun getChannelForIncomingCall(ring: Boolean): String {
+    override suspend fun getChannelForIncomingCall(ring: Boolean): String {
+        ensureChannels()
         return if (ring) currentRingingCallChannelId else CALL_NOTIFICATION_CHANNEL_ID
     }
 
-    override fun getChannelIdForMessage(sessionId: SessionId, noisy: Boolean): String {
+    override suspend fun getChannelIdForMessage(sessionId: SessionId, noisy: Boolean): String {
+        ensureChannels()
         return if (noisy) {
             enterpriseService.getNoisyNotificationChannelId(sessionId)
                 ?: currentNoisyChannelId
@@ -331,9 +358,13 @@ class DefaultNotificationChannels(
         }
     }
 
-    override fun getChannelIdForTest(): String = currentNoisyChannelId
+    override suspend fun getChannelIdForTest(): String {
+        ensureChannels()
+        return currentNoisyChannelId
+    }
 
-    override fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
+    override suspend fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
+        ensureChannels()
         if (!supportNotificationChannels()) return
         synchronized(recreateLock) {
             val accentColor = NotificationConfig.NOTIFICATION_ACCENT_COLOR
@@ -350,7 +381,8 @@ class DefaultNotificationChannels(
         }
     }
 
-    override fun recreateRingingCallChannel(sound: NotificationSound, version: Int) {
+    override suspend fun recreateRingingCallChannel(sound: NotificationSound, version: Int) {
+        ensureChannels()
         if (!supportNotificationChannels()) return
         synchronized(recreateLock) {
             val accentColor = NotificationConfig.NOTIFICATION_ACCENT_COLOR
@@ -367,6 +399,7 @@ class DefaultNotificationChannels(
     }
 
     override suspend fun readNoisyChannelSound(): NotificationSound? {
+        ensureChannels()
         return readChannelSound(
             channelId = currentNoisyChannelId,
             bundledUri = bundledMessageSoundUri(),
@@ -376,6 +409,7 @@ class DefaultNotificationChannels(
     }
 
     override suspend fun readRingingCallChannelSound(): NotificationSound? {
+        ensureChannels()
         return readChannelSound(
             channelId = currentRingingCallChannelId,
             bundledUri = null,

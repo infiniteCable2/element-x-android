@@ -158,6 +158,7 @@ class NotificationSettingsPresenter(
         // on any in-app pick so a stale read can't bleed into the row after the recreate.
         var legacyCallRingtone by remember { mutableStateOf<NotificationSound?>(null) }
         LaunchedEffect(Unit) {
+            notificationSoundUpdater.ensureChannels()
             val config = appPreferencesStore.getNotificationSoundChannelConfig()
             if (config.callRingtone == NotificationSound.SystemDefault && config.callRingtoneVersion == 0) {
                 legacyCallRingtone = notificationSoundUpdater.readRingingCallChannelSound()
@@ -334,6 +335,7 @@ class NotificationSettingsPresenter(
         onChannelFailure: (Throwable) -> Unit,
     ) {
         sessionCoroutineScope.launch {
+            notificationSoundUpdater.ensureChannels()
             messageSoundLock.withLock {
                 // Re-selecting the current non-Custom sound is a no-op: skip the channel churn
                 // (delete + create round-trips through system_server) and the version bump. Custom
@@ -366,6 +368,7 @@ class NotificationSettingsPresenter(
         onChannelFailure: (Throwable) -> Unit,
     ) {
         sessionCoroutineScope.launch {
+            notificationSoundUpdater.ensureChannels()
             callRingtoneLock.withLock {
                 if (sound !is NotificationSound.Custom && appPreferencesStore.getCallRingtoneFlow().first() == sound) {
                     onCopySuccess()

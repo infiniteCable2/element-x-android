@@ -65,17 +65,17 @@ interface NotificationCreator {
         events: List<NotifiableMessageEvent>,
     ): Notification
 
-    fun createRoomInvitationNotification(
+    suspend fun createRoomInvitationNotification(
         notificationAccountParams: NotificationAccountParams,
         inviteNotifiableEvent: InviteNotifiableEvent,
     ): Notification
 
-    fun createSimpleEventNotification(
+    suspend fun createSimpleEventNotification(
         notificationAccountParams: NotificationAccountParams,
         simpleNotifiableEvent: SimpleNotifiableEvent,
     ): Notification
 
-    fun createFallbackNotification(
+    suspend fun createFallbackNotification(
         existingNotification: Notification?,
         notificationAccountParams: NotificationAccountParams,
         fallbackNotifiableEvents: List<FallbackNotifiableEvent>,
@@ -84,18 +84,18 @@ interface NotificationCreator {
     /**
      * Create the summary notification.
      */
-    fun createSummaryListNotification(
+    suspend fun createSummaryListNotification(
         notificationAccountParams: NotificationAccountParams,
         compatSummary: String,
         noisy: Boolean,
         lastMessageTimestamp: Long,
     ): Notification
 
-    fun createDiagnosticNotification(
+    suspend fun createDiagnosticNotification(
         @ColorInt color: Int,
     ): Notification
 
-    fun createUnregistrationNotification(
+    suspend fun createUnregistrationNotification(
         notificationAccountParams: NotificationAccountParams,
     ): Notification
 
@@ -255,7 +255,7 @@ class DefaultNotificationCreator(
             .build()
     }
 
-    override fun createRoomInvitationNotification(
+    override suspend fun createRoomInvitationNotification(
         notificationAccountParams: NotificationAccountParams,
         inviteNotifiableEvent: InviteNotifiableEvent,
     ): Notification {
@@ -298,7 +298,7 @@ class DefaultNotificationCreator(
             .build()
     }
 
-    override fun createSimpleEventNotification(
+    override suspend fun createSimpleEventNotification(
         notificationAccountParams: NotificationAccountParams,
         simpleNotifiableEvent: SimpleNotifiableEvent,
     ): Notification {
@@ -333,7 +333,7 @@ class DefaultNotificationCreator(
             .build()
     }
 
-    override fun createFallbackNotification(
+    override suspend fun createFallbackNotification(
         existingNotification: Notification?,
         notificationAccountParams: NotificationAccountParams,
         fallbackNotifiableEvents: List<FallbackNotifiableEvent>,
@@ -371,7 +371,7 @@ class DefaultNotificationCreator(
     /**
      * Create the summary notification.
      */
-    override fun createSummaryListNotification(
+    override suspend fun createSummaryListNotification(
         notificationAccountParams: NotificationAccountParams,
         compatSummary: String,
         noisy: Boolean,
@@ -405,7 +405,7 @@ class DefaultNotificationCreator(
             .build()
     }
 
-    override fun createDiagnosticNotification(
+    override suspend fun createDiagnosticNotification(
         @ColorInt color: Int,
     ): Notification {
         val intent = pendingIntentFactory.createTestPendingIntent()
@@ -422,7 +422,7 @@ class DefaultNotificationCreator(
             .build()
     }
 
-    override fun createUnregistrationNotification(
+    override suspend fun createUnregistrationNotification(
         notificationAccountParams: NotificationAccountParams,
     ): Notification {
         val userId = notificationAccountParams.user.userId

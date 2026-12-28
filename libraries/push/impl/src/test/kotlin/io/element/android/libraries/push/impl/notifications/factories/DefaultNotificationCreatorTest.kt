@@ -54,13 +54,14 @@ import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 
 class DefaultNotificationCreatorTest : RobolectricTest() {
     @Test
-    fun `test createDiagnosticNotification`() {
+    fun `test createDiagnosticNotification`() = runTest {
         val sut = createNotificationCreator()
         val result = sut.createDiagnosticNotification(
             color = A_COLOR_INT,
@@ -72,7 +73,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createUnregistrationNotification`() {
+    fun `test createUnregistrationNotification`() = runTest {
         val sut = createNotificationCreator()
         val matrixUser = aMatrixUser()
         val result = sut.createUnregistrationNotification(
@@ -87,7 +88,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createFallbackNotification`() {
+    fun `test createFallbackNotification`() = runTest {
         val channelIdForMessage = lambdaRecorder<SessionId, Boolean, String> { _, _ -> A_CHANNEL_ID }
         val sut = createNotificationCreator(
             notificationChannels = FakeNotificationChannels(channelIdForMessage = channelIdForMessage),
@@ -108,7 +109,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createFallbackNotification noisy`() {
+    fun `test createFallbackNotification noisy`() = runTest {
         val channelIdForMessage = lambdaRecorder<SessionId, Boolean, String> { _, _ -> A_CHANNEL_ID }
         val sut = createNotificationCreator(
             notificationChannels = FakeNotificationChannels(channelIdForMessage = channelIdForMessage),
@@ -129,7 +130,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createFallbackNotification is noisy when at least one event is noisy`() {
+    fun `test createFallbackNotification is noisy when at least one event is noisy`() = runTest {
         val channelIdForMessage = lambdaRecorder<SessionId, Boolean, String> { _, _ -> A_CHANNEL_ID }
         val sut = createNotificationCreator(
             notificationChannels = FakeNotificationChannels(channelIdForMessage = channelIdForMessage),
@@ -149,7 +150,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createSimpleEventNotification`() {
+    fun `test createSimpleEventNotification`() = runTest {
         val sut = createNotificationCreator()
         val result = sut.createSimpleEventNotification(
             notificationAccountParams = aNotificationAccountParams(),
@@ -175,7 +176,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createSimpleEventNotification noisy`() {
+    fun `test createSimpleEventNotification noisy`() = runTest {
         val sut = createNotificationCreator(
             enterpriseService = FakeEnterpriseService(
                 getNoisyNotificationChannelIdResult = { null },
@@ -205,7 +206,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createRoomInvitationNotification`() {
+    fun `test createRoomInvitationNotification`() = runTest {
         val sut = createNotificationCreator()
         val result = sut.createRoomInvitationNotification(
             notificationAccountParams = aNotificationAccountParams(),
@@ -239,7 +240,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createRoomInvitationNotification noisy`() {
+    fun `test createRoomInvitationNotification noisy`() = runTest {
         val sut = createNotificationCreator(
             enterpriseService = FakeEnterpriseService(
                 getNoisyNotificationChannelIdResult = { null },
@@ -270,7 +271,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createSummaryListNotification`() {
+    fun `test createSummaryListNotification`() = runTest {
         val sut = createNotificationCreator()
         val matrixUser = aMatrixUser()
         val result = sut.createSummaryListNotification(
@@ -285,7 +286,7 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `test createSummaryListNotification noisy`() {
+    fun `test createSummaryListNotification noisy`() = runTest {
         val sut = createNotificationCreator(
             enterpriseService = FakeEnterpriseService(
                 getNoisyNotificationChannelIdResult = { null },
@@ -604,5 +605,6 @@ fun createNotificationChannels(
         enterpriseService = enterpriseService,
         appPreferencesStore = io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore(),
         coroutineDispatchers = CoroutineDispatchers.Default,
+        appScope = TestScope(),
     )
 }

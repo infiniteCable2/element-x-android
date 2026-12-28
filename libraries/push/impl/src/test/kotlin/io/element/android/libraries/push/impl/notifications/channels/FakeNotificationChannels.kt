@@ -23,23 +23,25 @@ class FakeNotificationChannels(
     var readNoisyChannelSoundLambda: () -> NotificationSound? = { null },
     var readRingingCallChannelSoundLambda: () -> NotificationSound? = { null },
 ) : NotificationChannels {
-    override fun getChannelForIncomingCall(ring: Boolean): String {
+    override suspend fun ensureChannels() = Unit
+
+    override suspend fun getChannelForIncomingCall(ring: Boolean): String {
         return channelForIncomingCall(ring)
     }
 
-    override fun getChannelIdForMessage(sessionId: SessionId, noisy: Boolean): String {
+    override suspend fun getChannelIdForMessage(sessionId: SessionId, noisy: Boolean): String {
         return channelIdForMessage(sessionId, noisy)
     }
 
-    override fun getChannelIdForTest(): String {
+    override suspend fun getChannelIdForTest(): String {
         return channelIdForTest()
     }
 
-    override fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
+    override suspend fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
         recreateNoisyChannelLambda(sound, version)
     }
 
-    override fun recreateRingingCallChannel(sound: NotificationSound, version: Int) {
+    override suspend fun recreateRingingCallChannel(sound: NotificationSound, version: Int) {
         recreateRingingCallChannelLambda(sound, version)
     }
 
