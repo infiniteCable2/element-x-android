@@ -37,7 +37,10 @@ internal fun LazyListScope.locationEditor(
         return
     }
     val editable = if (site == null) stock.canManage else stock.canEdit(site)
-    item {
+    if (site != null && !editable && stock.canArrangeAt(site)) {
+        item { InventoryHeading(stock.siteLabel(site)) }
+        item { InventoryNote(R.string.site_arrange_hint) }
+    } else item {
         NameEditor(
             site?.name, site?.let { stock.siteLabel(it) }, editable, site != null && stock.emptySite(site.id),
             onRemove = {
@@ -55,13 +58,13 @@ internal fun LazyListScope.locationEditor(
     item { InventoryHeading(stringResource(R.string.screen_inventory_rooms)) }
     if (rooms.isEmpty()) item { InventoryNote(R.string.screen_inventory_empty_rooms) }
     items(rooms, key = { "room:" + it.id }) { room ->
-        if (editable) {
+        if (stock.canArrangeAt(site)) {
             InventoryRow(stock.roomLabel(room), CompoundIcons.Room()) { nav.open(DevicePage.Room(site.id, room.id)) }
         } else {
             Text(stock.roomLabel(room))
         }
     }
-    if (editable) item {
+    if (stock.canArrangeAt(site)) item {
         InventoryRow(stringResource(R.string.screen_inventory_create_room), CompoundIcons.Plus()) { nav.open(DevicePage.Room(site.id, null)) }
     }
 }
@@ -73,10 +76,11 @@ internal fun RoomEditor(page: DevicePage.Room, stock: PersonalInventory, nav: In
     if (page.id != null && room == null) return InventoryNote(R.string.screen_inventory_missing)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         InventoryHeading(stock.siteLabel(site))
-        if (room != null && stock.canEdit(site)) {
+        if (room != null && stock.canArrangeAt(site)) {
             val reason = when {
                 stock.hasOffer(room) -> R.string.screen_inventory_room_offer
                 stock.hasLegacyDevice(room) -> R.string.screen_inventory_room_legacy
+                stock.hasFixedDevice(room) -> R.string.screen_inventory_room_fixed_device
                 else -> null
             }
             if (reason != null) {
@@ -86,7 +90,7 @@ internal fun RoomEditor(page: DevicePage.Room, stock: PersonalInventory, nav: In
             }
         }
         NameEditor(
-            room?.name, room?.let { stock.roomLabel(it) }, stock.canEdit(site), room != null && stock.emptyRoom(room),
+            room?.name, room?.let { stock.roomLabel(it) }, stock.canArrangeAt(site), room != null && stock.emptyRoom(room),
             onRemove = {
                 nav.back()
                 update(InventoryEdit.RemoveRoom(requireNotNull(room).id))
@@ -193,11 +197,14 @@ internal fun DeviceAssignment(
     var site by remember(device) { mutableStateOf(suggested?.id ?: device.siteId) }
     var room by remember(device) { mutableStateOf(device.roomId) }
     var legacy by remember(device) { mutableStateOf(device.room.takeIf { device.roomId == null }) }
-    val sites = stock.sites.filter { stock.canEdit(it) }
+    val sites = stock.sites.filter(stock::canArrangeAt)
     val rooms = stock.rooms.filter { it.siteId == site }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stock.display(device))
-        PlaceMenu(R.string.screen_inventory_location, stock.filterName(LocationFilter(site)), sites.map { it.id to stock.siteLabel(it) }) { id ->
+        PlaceMenu(
+            R.string.screen_inventory_location, stock.filterName(LocationFilter(site)), sites.map { it.id to stock.siteLabel(it) },
+            allowNone = stock.canManage,
+        ) { id ->
             if (site != id) {
                 room = null
                 legacy = null
@@ -223,7 +230,7 @@ internal fun DeviceAssignment(
                 nav.afterEdit(device)
                 update(InventoryEdit.Move(device.id, site, room))
             }, Modifier.fillMaxWidth(),
-            enabled = (site == null || sites.any { it.id == site }) &&
+            enabled = (site == null && stock.canManage || sites.any { it.id == site }) &&
                 (siteChanged || room != device.roomId || device.roomId == null && device.room != legacy),
         )
     }
@@ -235,6 +242,7 @@ internal fun PlaceMenu(
     current: String,
     entries: List<Pair<String, String>>,
     room: Boolean = false,
+    allowNone: Boolean = true,
     onPick: (String?) -> Unit,
 ) {
     var opened by remember { mutableStateOf(false) }
@@ -243,7 +251,7 @@ internal fun PlaceMenu(
         androidx.compose.ui.window.Dialog(onDismissRequest = { opened = false }) {
             androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
                 androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    item {
+                    if (allowNone) item {
                         TextButton(onClick = {
                             opened = false
                             onPick(null)

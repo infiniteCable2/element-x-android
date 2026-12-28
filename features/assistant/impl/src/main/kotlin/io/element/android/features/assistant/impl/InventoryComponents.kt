@@ -73,7 +73,11 @@ internal fun InventoryHeading(title: String) {
 
 @Composable
 internal fun AgentPermissions(item: InventoryItem) {
-    val grants = item.agentGrants
+    AgentPermissions(item.agentGrants)
+}
+
+@Composable
+internal fun AgentPermissions(grants: Set<AgentGrant>?) {
     InventoryHeading(stringResource(R.string.screen_inventory_agent_grants))
     when {
         grants == null -> InventoryNote(R.string.screen_inventory_grants_unknown)

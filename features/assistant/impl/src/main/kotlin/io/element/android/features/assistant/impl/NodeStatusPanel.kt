@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,16 +28,47 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.TextButton
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun NodeStatusPanel(model: AssistantConsoleModel, reference: NodeReference) {
-    var refresh by remember(reference) { mutableIntStateOf(0) }
-    var state by remember(reference, refresh) { mutableStateOf<NodeStatus>(NodeStatus.Checking) }
-    LaunchedEffect(reference, refresh) { state = model.status(reference) }
+    key(model, reference) {
+        ForegroundNodeStatus { model.status(reference) }
+    }
+}
+
+@Composable
+internal fun ForegroundNodeStatus(read: suspend () -> NodeStatus) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var refresh by remember { mutableIntStateOf(0) }
+    var state by remember(lifecycle, refresh) { mutableStateOf<NodeStatus>(NodeStatus.Checking) }
+    LaunchedEffect(lifecycle, refresh) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                while (true) {
+                    state = NodeStatus.Checking
+                    val result = withTimeoutOrNull(25_000L) { read() } ?: NodeStatus.Unknown
+                    ensureActive()
+                    state = result
+                    // A missing proof ends the automatic checks. Only the user can retry.
+                    if (result !is NodeStatus.Verified) awaitCancellation()
+                    delay(30_000L)
+                }
+            } finally {
+                state = NodeStatus.Checking
+            }
+        }
+    }
     StatusCard(state) { refresh++ }
 }
 

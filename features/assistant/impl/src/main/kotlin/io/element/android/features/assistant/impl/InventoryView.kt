@@ -31,7 +31,11 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.libraries.designsystem.theme.components.Button
 
-internal class InventoryRecheck(val state: InventoryLink.Pending.State, val refresh: () -> Unit)
+internal class InventoryRecheck(
+    val state: InventoryLink.Pending.State,
+    val resumeReview: (() -> Unit)? = null,
+    val refresh: () -> Unit,
+)
 
 // A setup match belongs to one read. Equal inventory values can still invalidate it.
 @NonSkippableComposable
@@ -47,8 +51,10 @@ internal fun InventoryView(
     match: InventoryMatch? = null,
     recheck: InventoryRecheck? = null,
     requestAccess: (() -> Unit)? = null,
+    personalOnly: Boolean = false,
 ) {
     val page = nav.page
+    val addLabel = if (stock.canAccept || canPair) R.string.screen_inventory_add else R.string.screen_inventory_browse
     val linked = if (nav.chooseAfterSetup) match?.forStock(stock) else null
     val retry = recheck?.takeIf { nav.chooseAfterSetup && page == DevicePage.List }
     LaunchedEffect(stock, notice) { nav.reconcile(stock, notice) }
@@ -60,7 +66,7 @@ internal fun InventoryView(
                 TextButton(onClick = up) { Text(stringResource(R.string.screen_inventory_back)) }
                 val browsingOffers = page == DevicePage.Add || page == DevicePage.Offers || page is DevicePage.Guide
                 val browsingInventory = page == DevicePage.List || page == DevicePage.Places || page is DevicePage.Detail
-                if (browsingInventory || (stock.canManage && browsingOffers)) {
+                if (browsingInventory || (stock.canAccept && browsingOffers)) {
                     TextButton(onClick = retry?.refresh ?: refresh) { Text(stringResource(R.string.screen_assistant_refresh)) }
                 }
             }
@@ -70,7 +76,8 @@ internal fun InventoryView(
                 InventoryNotice.SiteRemovalDenied -> InventoryNote(R.string.screen_inventory_site_removal_denied)
                 null -> Unit
             }
-            key(page) {
+            // Never revive confirmation dialogs or unsaved edits after a change of authority.
+            key(page, stock.revision, stock.canManage, stock.canAccept) {
                 val state = when (page) {
                     DevicePage.List -> nav.list
                     DevicePage.Places -> nav.places
@@ -83,7 +90,7 @@ internal fun InventoryView(
                 ) {
                     item("heading") {
                         Text(
-                            stringResource(page.heading()), Modifier.padding(bottom = 12.dp).semantics { heading() },
+                            stringResource(page.heading(addLabel)), Modifier.padding(bottom = 12.dp).semantics { heading() },
                             style = ElementTheme.typography.fontHeadingLgBold,
                         )
                     }
@@ -104,14 +111,21 @@ internal fun InventoryView(
                                         InventoryLink.Pending.State.Unavailable -> R.string.screen_inventory_link_unavailable
                                     }
                                     InventoryNote(hint)
+                                    if (hint == R.string.screen_inventory_link_unavailable && canPair) {
+                                        retry?.resumeReview?.let { resume ->
+                                            InventoryNote(R.string.screen_inventory_review_hint)
+                                            TextButton(onClick = resume) { Text(stringResource(R.string.screen_inventory_resume_review)) }
+                                        }
+                                    }
                                 }
                                 TextButton(onClick = nav::done) { Text(stringResource(R.string.screen_inventory_dismiss_hint)) }
                             }
                             // Offers apply across locations. Keep the specific setup result first until dismissed.
-                            val showEntry = !nav.chooseAfterSetup && (stock.visibleOffers.isNotEmpty() || !stock.canManage && stock.devices.isEmpty())
+                            val showAccess = !stock.canAccept && (stock.devices.isEmpty() || personalOnly && requestAccess != null)
+                            val showEntry = !nav.chooseAfterSetup && (stock.visibleOffers.isNotEmpty() || showAccess)
                             if (showEntry) item("offers") {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    InventoryOfferEntry(stock, nav, requestAccess, fromList = true)
+                                    InventoryOfferEntry(stock, nav, requestAccess, fromList = true, personalOnly = personalOnly, canPair = canPair)
                                 }
                             }
                             if (stock.sites.isNotEmpty()) item("filter") {
@@ -141,7 +155,7 @@ internal fun InventoryView(
                                 }
                             }
                             item("add") {
-                                Button(stringResource(R.string.screen_inventory_add), { nav.open(DevicePage.Add) }, Modifier.fillMaxWidth())
+                                Button(stringResource(addLabel), { nav.open(DevicePage.Add) }, Modifier.fillMaxWidth())
                             }
                         }
                         DevicePage.Filter -> {
@@ -158,7 +172,11 @@ internal fun InventoryView(
                             items(stock.sites, key = { "place:" + it.id }) { site ->
                                 InventoryRow(
                                     stock.siteLabel(site), CompoundIcons.Home(),
-                                    if (stock.canEdit(site)) null else stringResource(R.string.screen_inventory_read),
+                                    when {
+                                        stock.canEdit(site) -> null
+                                        stock.canArrangeAt(site) -> stringResource(R.string.site_arrange)
+                                        else -> stringResource(R.string.screen_inventory_read)
+                                    },
                                 ) { nav.open(DevicePage.Location(site.id)) }
                             }
                             if (stock.canManage) item {
@@ -173,7 +191,7 @@ internal fun InventoryView(
                         is DevicePage.Move -> item {
                             key(stock.revision, linked) { DeviceAssignment(page, stock, nav, linked, update) }
                         }
-                        DevicePage.Add -> item { AddDevice(stock, nav, canPair, requestAccess) }
+                        DevicePage.Add -> item { AddDevice(stock, nav, canPair, requestAccess, personalOnly) }
                         DevicePage.Offers -> offeredDevices(stock, nav)
                         DevicePage.GoogleTv -> item {
                             key(nav) {
@@ -183,7 +201,7 @@ internal fun InventoryView(
                                         refresh()
                                     }
                                 }
-                                GoogleTvSearch(onCheckOffers = checkOffers.takeIf { stock.canManage })
+                                GoogleTvSearch(onCheckOffers = checkOffers.takeIf { stock.canAccept })
                             }
                         }
                         is DevicePage.Accept -> item { ConfirmOffer(page, stock, nav, linked, update) }
@@ -229,7 +247,7 @@ private fun FilterRow(stock: PersonalInventory, nav: InventoryNavigation, filter
 }
 
 @StringRes
-private fun DevicePage.heading() = when (this) {
+private fun DevicePage.heading(@StringRes addLabel: Int) = when (this) {
     DevicePage.List -> R.string.screen_inventory_title
     DevicePage.Filter -> R.string.screen_inventory_filter
     DevicePage.Places -> R.string.screen_inventory_places
@@ -237,7 +255,8 @@ private fun DevicePage.heading() = when (this) {
     is DevicePage.Room -> if (id == null) R.string.screen_inventory_create_room else R.string.screen_inventory_edit_room
     is DevicePage.Detail -> R.string.screen_inventory_generic
     is DevicePage.Move -> R.string.screen_inventory_move
-    DevicePage.Add, is DevicePage.Setup -> R.string.screen_inventory_add
+    DevicePage.Add -> addLabel
+    is DevicePage.Setup -> R.string.screen_inventory_add
     DevicePage.Offers, is DevicePage.Accept -> R.string.screen_inventory_offers
     DevicePage.GoogleTv -> R.string.screen_inventory_google_tv
     is DevicePage.Guide -> kind.label

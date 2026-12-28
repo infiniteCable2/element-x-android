@@ -8,7 +8,9 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -35,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -75,6 +78,20 @@ internal enum class SetupStage {
 
 @Composable
 internal fun NodeSetupScreen(model: AssistantConsoleModel, offer: SetupOffer, methods: Set<String>, close: (NodeReference?) -> Unit) {
+    var ready by remember(model, offer) { mutableStateOf(false) }
+    if (!ready) {
+        BackHandler { close(null) }
+        LaunchedEffect(model, offer) {
+            if (model.canStartSetup(offer)) {
+                ready = true
+            } else {
+                close(null)
+                model.show()
+            }
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf(SetupStage.Choose) }
@@ -230,7 +247,9 @@ internal fun NodeSetupPanel(
                             Text(gateway, style = fonts.fontBodyLgMedium)
                             challenge?.let {
                                 Text(stringResource(R.string.screen_node_fingerprint), color = colors.textSecondary, style = fonts.fontBodySmRegular)
-                                Text(it.peer.id.chunked(8).joinToString(" "), fontFamily = FontFamily.Monospace, style = fonts.fontBodySmRegular)
+                                SelectionContainer {
+                                    Text(it.peer.id.chunked(8).joinToString(" "), fontFamily = FontFamily.Monospace, style = fonts.fontBodySmRegular)
+                                }
                             }
                         }
                     }

@@ -116,6 +116,22 @@ internal fun InventoryChangeDeniedPreview() = ElementPreview {
 
 @PreviewsDayNight
 @Composable
+internal fun PersonalPairingRequestPreview() = ElementPreview {
+    val lamp = PersonalDevice("desk", "Demo", "light", "Demo", false)
+    val stock = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), listOf(lamp))
+    InventoryView(stock, remember { InventoryNavigation(false) }, false, null, {}, {}, {}, requestAccess = {}, personalOnly = true)
+}
+
+@PreviewsDayNight
+@Composable
+internal fun PairingWithoutOffersPreview() = ElementPreview {
+    val stock = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
+    val nav = remember { InventoryNavigation(false).apply { open(DevicePage.Add) } }
+    InventoryView(stock, nav, true, null, {}, {}, {})
+}
+
+@PreviewsDayNight
+@Composable
 internal fun InventoryStartAccessPreview() = ElementPreview {
     val stock = PersonalInventory("0".repeat(64), false, emptyList(), emptyList(), emptyList())
     InventoryView(stock, remember { InventoryNavigation(false) }, false, null, {}, {}, {}, requestAccess = {})

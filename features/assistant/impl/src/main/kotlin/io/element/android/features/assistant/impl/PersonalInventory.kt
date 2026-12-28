@@ -13,7 +13,7 @@ import java.text.Normalizer
 internal const val LIST_INVENTORY = "device.inventory.list"
 internal const val UPDATE_INVENTORY = "device.inventory.update"
 
-internal data class Site(val id: String, val name: String, val editable: Boolean)
+internal data class Site(val id: String, val name: String, val editable: Boolean, val canArrange: Boolean = false)
 internal data class SiteRoom(val id: String, val siteId: String, val name: String)
 internal enum class AgentGrant(val wireName: String) {
     Read("read"),
@@ -62,6 +62,7 @@ internal data class PersonalDevice(
     val placementPending: Boolean = false,
     override val agentGrants: Set<AgentGrant>? = null,
     val statusPath: StatusPath? = null,
+    val canArrange: Boolean = false,
 ) : InventoryItem
 
 internal data class PersonalInventory(
@@ -71,7 +72,10 @@ internal data class PersonalInventory(
     val rooms: List<SiteRoom>,
     val devices: List<PersonalDevice>,
     val offers: List<DeviceOffer> = emptyList(),
+    private val acceptOnly: Boolean = false,
 ) {
+    val canAccept: Boolean get() = canManage || acceptOnly
+
     private val bySite = sites.associateBy { it.id }
     private val byRoom = rooms.associateBy { it.id }
     private val duplicateSites = sites.ambiguousNames(Site::name, Site::id)
@@ -93,7 +97,9 @@ internal data class PersonalInventory(
     fun display(device: InventoryItem) = device.name.label(device.id, device.name.nameKey() in duplicateDevices)
 
     fun canEdit(site: Site) = canManage && site.editable
-    fun canMove(device: PersonalDevice) = canManage && device.editable
+    fun canArrangeAt(site: Site) = canEdit(site) || acceptOnly && site.canArrange
+    fun canMove(device: PersonalDevice) = canManage && device.editable ||
+        acceptOnly && device.canArrange && site(device.siteId)?.canArrange == true
     fun site(id: String?) = bySite[id]
     fun room(id: String?) = byRoom[id]
     fun emptySite(id: String) = rooms.none { it.siteId == id } && devices.none { it.siteId == id } && offers.none { it.siteId == id }
@@ -102,6 +108,7 @@ internal data class PersonalInventory(
 
     fun hasOffer(target: SiteRoom) = offers.any { it.uses(target) }
     fun hasLegacyDevice(target: SiteRoom) = devices.any { it.roomId == null && it.uses(target) }
+    fun hasFixedDevice(target: SiteRoom) = devices.any { it.uses(target) && !canMove(it) }
     fun emptyRoom(target: SiteRoom) = !hasOffer(target) && devices.none { it.uses(target) }
 }
 
@@ -125,19 +132,19 @@ private val invalidName = Regex("""[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]""")
 internal fun validInventoryName(value: String) =
     value.trim().length in 1..48 && !invalidName.containsMatchIn(value) && "\${" !in value
 
-private fun JsonObject.text(key: String, limit: Int = 64): String {
+internal fun JsonObject.inventoryText(key: String, limit: Int = 64): String {
     val value = getValue(key) as JsonPrimitive
     require(value.isString && value.content.isNotBlank() && value.content.length <= limit && !unsafe.containsMatchIn(value.content))
     return value.content
 }
 
-private fun JsonObject.flag(key: String) = when (this[key]) {
+internal fun JsonObject.inventoryFlag(key: String) = when (this[key]) {
     JsonPrimitive(true) -> true
     JsonPrimitive(false) -> false
     else -> error("Invalid inventory flag")
 }
 
-private fun JsonObject.optional(key: String) = if (key in this) text(key) else null
+private fun JsonObject.optional(key: String) = if (key in this) inventoryText(key) else null
 
 // Only a complete, recognised list describes the configured grants. An empty list explicitly means none.
 private fun JsonObject.statusPath(): StatusPath? {
@@ -145,7 +152,7 @@ private fun JsonObject.statusPath(): StatusPath? {
     return StatusPath.entries.firstOrNull { value.isString && it.wireName == value.content }
 }
 
-private fun JsonObject.agentGrants(): Set<AgentGrant>? {
+internal fun JsonObject.agentGrants(): Set<AgentGrant>? {
     val raw = this["agentGrants"] as? JsonArray ?: return null
     if (raw.size > AgentGrant.entries.size) return null
     val grants = mutableSetOf<AgentGrant>()
@@ -159,13 +166,16 @@ private fun JsonObject.agentGrants(): Set<AgentGrant>? {
 
 /** Do not expose a partial page or mix revisions, profiles or rights. */
 internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory {
-    check(LIST_INVENTORY in methods)
+    val operator = operatorId
+    val editing = UPDATE_INVENTORY in methods
+    check(!operator.isNullOrBlank() && LIST_INVENTORY in methods)
     val sites = linkedMapOf<String, Site>()
     val rooms = linkedMapOf<String, SiteRoom>()
     val devices = linkedMapOf<String, PersonalDevice>()
     val offers = linkedMapOf<String, DeviceOffer>()
     var revision: String? = null
     var manager: Boolean? = null
+    var acceptOnly = false
     var offset = 0
     repeat(128) {
         val page = request(LIST_INVENTORY, buildJsonObject {
@@ -174,44 +184,58 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
                 put("revision", requireNotNull(revision))
             }
         }) as JsonObject
-        val version = page.text("revision")
+        // The revision covers the stock. Bind every reply to the operator and its inventory methods too.
+        check(operatorId == operator && LIST_INVENTORY in methods && (UPDATE_INVENTORY in methods) == editing)
+        val version = page.inventoryText("revision")
         require(version.matches(Regex("[0-9a-fA-F]{64}")))
-        val allowed = page.flag("canManage")
-        require(revision == null || revision == version && manager == allowed)
+        val allowed = page.inventoryFlag("canManage")
+        val limited = "canAccept" in page && page.inventoryFlag("canAccept")
+        require(!limited || !allowed)
+        require(revision == null || revision == version && manager == allowed && acceptOnly == limited)
+        acceptOnly = limited
         revision = version
         manager = allowed
         for (row in page.getValue("sites") as JsonArray) {
             require(rooms.isEmpty() && devices.isEmpty() && offers.isEmpty() && row is JsonObject)
-            val site = Site(row.text("id"), row.text("name", 48), row.flag("editable"))
+            val site = Site(
+                row.inventoryText("id"), row.inventoryText("name", 48), row.inventoryFlag("editable"),
+                canArrange = "canArrange" in row && row.inventoryFlag("canArrange"),
+            )
+            require(!site.canArrange || limited)
+            require(!limited || !site.editable)
             require(sites.put(site.id, site) == null)
         }
         for (row in page.getValue("rooms") as JsonArray) {
             require(devices.isEmpty() && offers.isEmpty() && row is JsonObject)
-            val room = SiteRoom(row.text("id"), row.text("siteId"), row.text("name", 48))
+            val room = SiteRoom(row.inventoryText("id"), row.inventoryText("siteId"), row.inventoryText("name", 48))
             require(room.siteId in sites && rooms.put(room.id, room) == null)
         }
         for (row in page.getValue("devices") as JsonArray) {
             require(offers.isEmpty() && row is JsonObject)
             val device = PersonalDevice(
-                row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.flag("editable"),
-                row.optional("siteId"), row.optional("roomId"), if ("room" in row) row.text("room", 256) else null,
-                placementPending = "placementPending" in row && row.flag("placementPending"),
+                row.inventoryText("id"), row.inventoryText("name", 256), row.inventoryText("kind"), row.inventoryText("provider", 128), row.inventoryFlag("editable"),
+                row.optional("siteId"), row.optional("roomId"), if ("room" in row) row.inventoryText("room", 256) else null,
+                placementPending = "placementPending" in row && row.inventoryFlag("placementPending"),
                 agentGrants = row.agentGrants(),
                 statusPath = row.statusPath(),
+                canArrange = "canArrange" in row && row.inventoryFlag("canArrange"),
             )
+            require(!limited || !device.editable)
+            require(!device.canArrange || limited && sites[device.siteId]?.canArrange == true)
             require(device.siteId == null || device.siteId in sites)
             require(device.roomId == null || device.siteId != null && rooms[device.roomId]?.siteId == device.siteId)
             require(devices.put(device.id, device) == null)
         }
-        val canManage = allowed && UPDATE_INVENTORY in methods
+        val canManage = allowed && editing
+        val canAcceptOnly = limited && editing
         if ("offers" in page) {
             for (row in page.getValue("offers") as JsonArray) {
-                require(canManage && row is JsonObject)
+                require((canManage || canAcceptOnly) && row is JsonObject)
                 val offer = DeviceOffer(
-                    row.text("id"), row.text("name", 256), row.text("kind"), row.text("provider", 128), row.optional("siteId"),
+                    row.inventoryText("id"), row.inventoryText("name", 256), row.inventoryText("kind"), row.inventoryText("provider", 128), row.optional("siteId"),
                     agentGrants = row.agentGrants(),
                     roomId = row.optional("roomId"),
-                    room = if ("room" in row) row.text("room", 48) else null,
+                    room = if ("room" in row) row.inventoryText("room", 48) else null,
                 )
                 require(offer.siteId == null || offer.siteId in sites)
                 if (offer.roomId != null) {
@@ -228,6 +252,7 @@ internal suspend fun AssistantOperatorSession.readInventory(): PersonalInventory
         if ("nextOffset" !in page) {
             return PersonalInventory(
                 version, canManage, sites.values.toList(), rooms.values.toList(), devices.values.toList(), offers.values.toList(),
+                acceptOnly = canAcceptOnly,
             )
         }
         val next = page.getValue("nextOffset") as JsonPrimitive
@@ -250,13 +275,13 @@ internal sealed interface InventoryEdit {
 }
 
 internal fun PersonalInventory.parameters(edit: InventoryEdit) = buildJsonObject {
-    require(canManage)
+    require(canAccept)
     put("revision", revision)
     fun name(value: String) {
         require(validInventoryName(value))
         put("name", value.trim())
     }
-    fun checkSite(id: String) = require(site(id)?.editable == true)
+    fun checkSite(id: String) = require(site(id)?.let(::canArrangeAt) == true)
     fun checkRoom(id: String) = requireNotNull(room(id)).also { checkSite(it.siteId) }
     when (edit) {
         is InventoryEdit.Accept -> {
@@ -265,16 +290,19 @@ internal fun PersonalInventory.parameters(edit: InventoryEdit) = buildJsonObject
             put("deviceId", edit.id)
         }
         is InventoryEdit.CreateSite -> {
+            require(canManage)
             put("action", "site.create")
             name(edit.name)
         }
         is InventoryEdit.RenameSite -> {
+            require(canManage)
             checkSite(edit.id)
             put("action", "site.rename")
             put("siteId", edit.id)
             name(edit.name)
         }
         is InventoryEdit.RemoveSite -> {
+            require(canManage)
             checkSite(edit.id)
             require(emptySite(edit.id))
             put("action", "site.remove")
@@ -288,7 +316,7 @@ internal fun PersonalInventory.parameters(edit: InventoryEdit) = buildJsonObject
         }
         is InventoryEdit.RenameRoom -> {
             val target = checkRoom(edit.id)
-            require(!hasOffer(target) && !hasLegacyDevice(target))
+            require(!hasOffer(target) && !hasLegacyDevice(target) && !hasFixedDevice(target))
             put("action", "room.rename")
             put("roomId", edit.id)
             name(edit.name)
@@ -299,7 +327,8 @@ internal fun PersonalInventory.parameters(edit: InventoryEdit) = buildJsonObject
             put("roomId", edit.id)
         }
         is InventoryEdit.Move -> {
-            require(devices.single { it.id == edit.id }.editable)
+            require(canMove(devices.single { it.id == edit.id }))
+            require(canManage || edit.site != null)
             put("action", "device.move")
             put("deviceId", edit.id)
             if (edit.site != null) {

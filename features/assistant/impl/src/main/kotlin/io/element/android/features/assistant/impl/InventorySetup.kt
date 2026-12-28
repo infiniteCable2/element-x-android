@@ -59,6 +59,8 @@ internal fun InventoryOfferEntry(
     nav: InventoryNavigation,
     requestAccess: (() -> Unit)?,
     fromList: Boolean,
+    personalOnly: Boolean,
+    canPair: Boolean,
 ) {
     val count = stock.visibleOffers.size
     when {
@@ -68,19 +70,27 @@ internal fun InventoryOfferEntry(
                 nav.open(DevicePage.Offers)
             }
         }
-        stock.canManage -> InventoryNote(R.string.screen_inventory_no_offers)
+        stock.canAccept -> InventoryNote(R.string.screen_inventory_no_offers)
         requestAccess != null -> {
-            InventoryNote(R.string.screen_inventory_request_hint)
-            Button(stringResource(R.string.screen_assistant_upgrade), requestAccess, Modifier.fillMaxWidth())
+            InventoryNote(if (personalOnly) R.string.request_personal_hint else R.string.screen_inventory_request_hint)
+            val label = if (personalOnly) R.string.request_personal_pairing else R.string.screen_assistant_upgrade
+            Button(stringResource(label), requestAccess, Modifier.fillMaxWidth())
         }
+        canPair -> InventoryNote(R.string.screen_inventory_pair_only_hint)
         else -> InventoryNote(R.string.screen_inventory_read_only_hint)
     }
 }
 
 @Composable
-internal fun AddDevice(stock: PersonalInventory, nav: InventoryNavigation, canPair: Boolean, requestAccess: (() -> Unit)?) {
+internal fun AddDevice(
+    stock: PersonalInventory,
+    nav: InventoryNavigation,
+    canPair: Boolean,
+    requestAccess: (() -> Unit)?,
+    personalOnly: Boolean,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        InventoryOfferEntry(stock, nav, requestAccess, fromList = false)
+        InventoryOfferEntry(stock, nav, requestAccess, fromList = false, personalOnly = personalOnly, canPair = canPair)
         if (stock.visibleOffers.isNotEmpty()) InventoryHeading(stringResource(R.string.screen_inventory_physical))
         if (stock.canManage && stock.sites.isNotEmpty()) {
             val sites = stock.sites.filter { stock.canEdit(it) }

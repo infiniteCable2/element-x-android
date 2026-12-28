@@ -48,21 +48,28 @@ private fun JsonObject.verifiedStatus(ref: NodeReference): NodeStatus.Verified {
 }
 
 internal sealed interface InventoryLink {
-    class Pending(val reference: NodeReference, val state: State) : InventoryLink {
+    class Pending(
+        val reference: NodeReference,
+        val state: State,
+        private val reviewConsumed: Boolean = state == State.Assigned,
+    ) : InventoryLink {
         enum class State { AwaitingPairing, Paired, Assigned, Unavailable }
         val pairingConfirmed: Boolean get() = state == State.Paired || state == State.Assigned
-        val awaitingPairing: Boolean get() = state == State.AwaitingPairing
-    }
-}
+        val mayResume: Boolean get() = !reviewConsumed && (state == State.AwaitingPairing || state == State.Unavailable)
 
-// The setup panel can observe the first pairing before the inventory is opened.
-// A later negative answer then ends the shortcut, even across a temporary outage.
-internal fun NodeReference.pendingAfterStatus(status: NodeStatus.Verified?, awaitingPairing: Boolean): InventoryLink.Pending? = when {
-    status?.paired == true && status.assigned -> InventoryLink.Pending(this, InventoryLink.Pending.State.Assigned)
-    status?.paired == true -> InventoryLink.Pending(this, InventoryLink.Pending.State.Paired)
-    awaitingPairing -> InventoryLink.Pending(this, InventoryLink.Pending.State.AwaitingPairing)
-    status == null -> InventoryLink.Pending(this, InventoryLink.Pending.State.Unavailable)
-    else -> null
+        // A confirmed assignment consumes this attempt. A later outage clears the
+        // visible status, but only a new setup can make this action available again.
+        fun afterStatus(status: NodeStatus.Verified?): Pending? {
+            val next = when {
+                status?.paired == true && status.assigned -> State.Assigned
+                status?.paired == true -> State.Paired
+                state == State.AwaitingPairing -> State.AwaitingPairing
+                status == null -> State.Unavailable
+                else -> return null
+            }
+            return Pending(reference, next, reviewConsumed || next == State.Assigned)
+        }
+    }
 }
 
 // A match expires with this exact inventory read, even if a later read has the same revision.
@@ -77,8 +84,9 @@ internal class InventoryMatch(
 internal suspend fun AssistantOperatorSession.readInventoryLink(
     ref: NodeReference,
     stock: PersonalInventory,
-    awaitingPairing: Boolean = false,
+    previous: InventoryLink.Pending = InventoryLink.Pending(ref, InventoryLink.Pending.State.Unavailable),
 ): InventoryLink? {
+    if (previous.reference != ref) return null
     fun available() = NODE_STATUS in methods && LIST_INVENTORY in methods && operatorId == ref.operator
     if (!available() || !nodeIdPattern.matches(ref.id) || ref.operator.isBlank() || ref.id == ref.operator) return null
     val response = try {
@@ -95,7 +103,7 @@ internal suspend fun AssistantOperatorSession.readInventoryLink(
     if (!available()) return null
     // A restart can invalidate the temporary receipt before the profile link is ready.
     // Keep only the address for an explicit recheck, never an old match or pairing claim.
-    if (response == null) return ref.pendingAfterStatus(null, awaitingPairing)
+    if (response == null) return previous.afterStatus(null)
     val reply = response as? JsonObject ?: return null
     val state = try {
         JsonObject(reply - "inventoryDeviceId").verifiedStatus(ref)
@@ -103,17 +111,34 @@ internal suspend fun AssistantOperatorSession.readInventoryLink(
         return null
     }
     if ("inventoryDeviceId" !in reply) {
-        return ref.pendingAfterStatus(state, awaitingPairing)
+        return previous.afterStatus(state)
     }
     if (!state.paired || !state.assigned) return null
     val id = (reply["inventoryDeviceId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
     val item = (stock.devices.asSequence() + stock.offers.asSequence()).singleOrNull { it.id == id } ?: return null
-    if (item is DeviceOffer && (!stock.canManage || UPDATE_INVENTORY !in methods)) return null
+    if (item is DeviceOffer && (!stock.canAccept || UPDATE_INVENTORY !in methods)) return null
     return InventoryMatch(stock, item, connected = state.connected)
 }
 
+// A tap can reopen the owner's review, but cannot create another credential.
+// Discard the acknowledgement after checking it. Only a fresh status read supplies UI state.
+internal suspend fun AssistantOperatorSession.resumeNodeReview(ref: NodeReference) {
+    check(personalNodeSetup && operatorId == ref.operator && ref.operator.isNotBlank())
+    check(nodeIdPattern.matches(ref.id) && ref.id != ref.operator && NODE_SETUP in methods && NODE_STATUS in methods)
+    val parameters = buildJsonObject {
+        put("deviceId", ref.id)
+        put("resume", true)
+    }
+    val acknowledgement = request(NODE_SETUP, parameters)
+    check(acknowledgement == buildJsonObject {
+        put("deviceId", ref.id)
+        put("resumed", true)
+    })
+    check(operatorId == ref.operator && personalNodeSetup && NODE_STATUS in methods && NODE_SETUP in methods)
+}
+
 // Read back only the same operator, target and public key fingerprint. Never retry setup here.
-internal suspend fun AssistantOperatorAccess.readNodeStatus(ref: NodeReference): NodeStatus {
+internal suspend fun AssistantOperatorAccess.readNodeStatus(ref: NodeReference, onDenied: () -> Unit = {}): NodeStatus {
     suspend fun matches() = currentTarget(ref.target.account) == ref.target && isPaired(ref.target)
     return try {
         check(nodeIdPattern.matches(ref.id) && ref.operator.isNotBlank() && ref.id != ref.operator && matches())
@@ -124,6 +149,10 @@ internal suspend fun AssistantOperatorAccess.readNodeStatus(ref: NodeReference):
         }
         check(matches())
         result
+    } catch (_: NodeStatusDenied) {
+        currentCoroutineContext().ensureActive()
+        onDenied()
+        NodeStatus.Unknown
     } catch (cancelled: CancellationException) {
         currentCoroutineContext().ensureActive()
         NodeStatus.Unknown
