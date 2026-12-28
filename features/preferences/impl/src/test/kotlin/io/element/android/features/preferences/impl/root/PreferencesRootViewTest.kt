@@ -43,6 +43,75 @@ import org.junit.Test
 
 class PreferencesRootViewTest : RobolectricTest() {
     @Test
+    fun registrationIsSeparateFromReadingAndReviewingAccounts() = runAndroidComposeUiTest {
+        ensureCalledOnce { callback ->
+            setView(
+                aPreferencesRootState(eventSink = EventsRecorder<PreferencesRootEvent>(expectEvents = false)),
+                assistantVisible = true,
+                onMatrixRegistration = callback,
+            )
+            onNodeWithText("Review Matrix access requests").assertDoesNotExist()
+            onNodeWithText("My Matrix read access").assertDoesNotExist()
+            onNodeWithText("Prepare Matrix management").performScrollTo().performClick()
+        }
+    }
+
+    @Test
+    fun matrixRequestNeedsNoPrimaryAssistant() = runAndroidComposeUiTest {
+        ensureCalledOnce { callback ->
+            setView(
+                aPreferencesRootState(eventSink = EventsRecorder<PreferencesRootEvent>(expectEvents = false)),
+                assistantVisible = true,
+                grantReviewer = false,
+                onMatrixGrants = callback,
+            )
+            onNodeWithText("Review Matrix access requests").assertDoesNotExist()
+            onNodeWithText("My Matrix read access").performScrollTo().performClick()
+        }
+    }
+
+    @Test
+    fun reviewerCannotRequestAccessFromTheSameSettingsEntry() = runAndroidComposeUiTest {
+        ensureCalledOnce { callback ->
+            setView(
+                aPreferencesRootState(eventSink = EventsRecorder<PreferencesRootEvent>(expectEvents = false)),
+                assistantVisible = true,
+                grantReviewer = true,
+                onMatrixGrants = callback,
+            )
+            onNodeWithText("My Matrix read access").assertDoesNotExist()
+            onNodeWithText("Review Matrix access requests").performScrollTo().performClick()
+        }
+    }
+
+    @Test
+    fun hiddenAssistantDoesNotShowOldMatrixPermission() = runAndroidComposeUiTest {
+        setView(
+            aPreferencesRootState(eventSink = EventsRecorder<PreferencesRootEvent>(expectEvents = false)),
+            onUseInvitation = EnsureNeverCalled(),
+            assistantVisible = false,
+            onMatrixRegistration = EnsureNeverCalled(),
+            grantReviewer = true,
+            onMatrixGrants = EnsureNeverCalled(),
+        )
+        onNodeWithText("Use invitation").performScrollTo()
+        onNodeWithText("Prepare Matrix management").assertDoesNotExist()
+        onNodeWithText("Review Matrix access requests").assertDoesNotExist()
+        onNodeWithText("My Matrix read access").assertDoesNotExist()
+    }
+
+    @Test
+    fun `new account can redeem an invitation without enabling the assistant tab`() = runAndroidComposeUiTest {
+        ensureCalledOnce { callback ->
+            setView(
+                aPreferencesRootState(eventSink = EventsRecorder<PreferencesRootEvent>(expectEvents = false)),
+                onUseInvitation = callback,
+            )
+            onNodeWithText("Use invitation").performScrollTo().performClick()
+        }
+    }
+
+    @Test
     fun `clicking on back invokes back callback`() = runAndroidComposeUiTest {
         val eventsRecorder = EventsRecorder<PreferencesRootEvent>(expectEvents = false)
         ensureCalledOnce { callback ->
@@ -453,6 +522,11 @@ class PreferencesRootViewTest : RobolectricTest() {
 
 private fun AndroidComposeUiTest<ComponentActivity>.setView(
     state: PreferencesRootState,
+    onUseInvitation: (() -> Unit)? = null,
+    assistantVisible: Boolean? = onUseInvitation?.let { false },
+    onMatrixRegistration: (() -> Unit)? = null,
+    grantReviewer: Boolean? = null,
+    onMatrixGrants: (() -> Unit)? = null,
     onBackClick: () -> Unit = EnsureNeverCalled(),
     onAddAccountClick: () -> Unit = EnsureNeverCalled(),
     onSwitchToSession: (SessionId) -> Unit = EnsureNeverCalledWithParam(),
@@ -478,6 +552,12 @@ private fun AndroidComposeUiTest<ComponentActivity>.setView(
         PreferencesRootView(
             state = state,
             emojiPickerRenderer = NoOpEmojiPickerRenderer,
+            assistantVisible = assistantVisible,
+            onMatrixRegistration = onMatrixRegistration,
+            grantReviewer = grantReviewer,
+            onMatrixGrants = onMatrixGrants,
+            onAssistantVisibleChange = EnsureNeverCalledWithParam(),
+            onUseInvitation = onUseInvitation,
             onBackClick = onBackClick,
             onAddAccountClick = onAddAccountClick,
             onSwitchToSession = onSwitchToSession,

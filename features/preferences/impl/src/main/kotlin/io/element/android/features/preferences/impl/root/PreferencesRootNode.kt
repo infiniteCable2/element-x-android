@@ -25,6 +25,9 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.assistant.impl.AssistantConsoleNavigation
+import io.element.android.features.assistant.impl.matrixGrantReviewer
+import io.element.android.features.assistant.impl.matrixRegistrationOffered
 import io.element.android.features.preferences.impl.account.PreferencesAccountCallback
 import io.element.android.libraries.androidutils.browser.openUrlInChromeCustomTab
 import io.element.android.libraries.architecture.callback
@@ -93,6 +96,14 @@ class PreferencesRootNode(
             onOpenDeveloperSettings = callback::navigateToDeveloperSettings,
             onOpenMediaSettings = callback::navigateToMediaSettings,
             assistantVisible = navigation?.visible,
+            onMatrixRegistration = if (navigation?.visible == true && client.sessionId == account && matrixRegistrationOffered(account)) {
+                { AssistantConsoleNavigation.registration(activity, account) }
+            } else {
+                null
+            },
+            grantReviewer = if (navigation?.visible == true && client.sessionId == account) matrixGrantReviewer(account) else null,
+            onMatrixGrants = { AssistantConsoleNavigation.grants(activity, account) }.takeIf { client.sessionId == account },
+            onUseInvitation = { AssistantConsoleNavigation.invitation(activity, client.sessionId) }.takeIf { client.sessionId == account },
             mainAssistantPreference = { setup.MainPreference(client) },
             onAssistantVisibleChange = { show -> scope.launch { assistants.setVisible(account, show) } },
             onOpenLocationSettings = callback::navigateToLocationSettings,

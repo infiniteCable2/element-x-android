@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import io.element.android.libraries.designsystem.R as DesignSystemR
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.assistant.impl.R as AssistantR
 import io.element.android.features.preferences.impl.R
 import io.element.android.features.preferences.impl.account.PreferencesAccountView
 import io.element.android.features.preferences.impl.user.UserPreferences
@@ -86,6 +87,10 @@ fun PreferencesRootView(
     modifier: Modifier = Modifier,
     mainAssistantPreference: @Composable () -> Unit = {},
     assistantVisible: Boolean? = null,
+    onUseInvitation: (() -> Unit)? = null,
+    onMatrixRegistration: (() -> Unit)? = null,
+    grantReviewer: Boolean? = null,
+    onMatrixGrants: (() -> Unit)? = null,
     onAssistantVisibleChange: ((Boolean) -> Unit)? = null,
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
@@ -151,6 +156,28 @@ fun PreferencesRootView(
                         isChecked = assistantVisible,
                         onCheckedChange = onAssistantVisibleChange,
                     )
+                    if (onUseInvitation != null) {
+                        ListItem(
+                            content = { Text(stringResource(AssistantR.string.screen_invitation_title)) },
+                            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Computer())),
+                            onClick = onUseInvitation,
+                        )
+                    }
+                    if (assistantVisible && onMatrixRegistration != null) {
+                        ListItem(
+                            content = { Text(stringResource(AssistantR.string.screen_matrix_registration)) },
+                            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Computer())),
+                            onClick = onMatrixRegistration,
+                        )
+                    }
+                    if (assistantVisible && grantReviewer != null && onMatrixGrants != null) {
+                        val title = if (grantReviewer) AssistantR.string.screen_grant_manage else AssistantR.string.screen_grant_mine
+                        ListItem(
+                            content = { Text(stringResource(title)) },
+                            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Computer())),
+                            onClick = onMatrixGrants,
+                        )
+                    }
                     if (assistantVisible) mainAssistantPreference()
                 }
             }
