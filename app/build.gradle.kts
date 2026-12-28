@@ -61,7 +61,6 @@ android {
     }
 
     defaultConfig {
-        buildConfigField("boolean", "MATRIX_ACCOUNT_LAB", (providers.gradleProperty("matrixAccountLab").orNull == "true").toString())
         buildConfigField("boolean", "HAS_ASSISTANT_WAKE_WORD", (assistantWakeWordBundle != null).toString())
         val wakeWordCutoffFile = assistantWakeWordBundle?.resolve("assets/wakeword-cutoff.txt")?.takeIf { it.isFile }
         val wakeWordCutoff = wakeWordCutoffFile?.let {

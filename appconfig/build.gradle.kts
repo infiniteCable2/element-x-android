@@ -21,6 +21,13 @@ android {
     }
 
     defaultConfig {
+        val lab = providers.gradleProperty("matrixAccountLab").orNull == "true"
+        val pin = providers.gradleProperty("matrixAccountOriginSha256").orNull.orEmpty()
+        require(pin.isEmpty() || (!lab && pin.matches(Regex("[0-9a-f]{64}")))) {
+            "Expected one lowercase SHA-256 digest of the HTTPS origin, without the lab flag"
+        }
+        buildConfigField("boolean", "MATRIX_ACCOUNT_LAB", lab.toString())
+        buildConfigFieldStr(name = "MATRIX_ACCOUNT_ORIGIN_SHA256", value = pin)
         buildConfigFieldStr(
             name = "URL_POLICY",
             value = if (isEnterpriseBuild) {

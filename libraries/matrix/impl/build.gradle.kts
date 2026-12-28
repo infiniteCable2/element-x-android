@@ -15,10 +15,6 @@ plugins {
 }
 
 android {
-    buildFeatures { buildConfig = true }
-    defaultConfig {
-        buildConfigField("boolean", "MATRIX_ACCOUNT_LAB", (providers.gradleProperty("matrixAccountLab").orNull == "true").toString())
-    }
     namespace = "io.element.android.libraries.matrix.impl"
 }
 

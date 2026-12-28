@@ -9,7 +9,7 @@ import android.os.SystemClock
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
-import io.element.android.appconfig.LockedHomeserverPolicy
+import io.element.android.appconfig.MatrixAccountPolicy
 import io.element.android.features.assistant.impl.EnrolAction
 import io.element.android.features.assistant.impl.EnrolCommand
 import io.element.android.features.assistant.impl.EnrolInbox
@@ -32,7 +32,6 @@ import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.sessionstorage.api.SessionData
 import io.element.android.libraries.sessionstorage.api.SessionStore
-import io.element.android.x.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -55,7 +54,7 @@ class DefaultMatrixAccounts(
     private val lock: LockScreenService,
     private val directory: AssistantDirectory,
 ) : MatrixAccounts {
-    override val enabled = BuildConfig.DEBUG && BuildConfig.MATRIX_ACCOUNT_LAB
+    override val enabled = MatrixAccountPolicy.enabled
     private val client by lazy {
         OkHttpClient.Builder()
             .followRedirects(false)
@@ -149,10 +148,9 @@ class DefaultMatrixAccounts(
         val current = session(account) ?: return null
         if (expectedLogin != null && !sameManagementLogin(expectedLogin, current)) return null
         if (expectedDevice != null && current.deviceId != expectedDevice) return null
-        val url = current.homeserverUrl.toHttpUrlOrNull()?.takeIf {
-            it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null &&
-                it.fragment == null && LockedHomeserverPolicy.isAllowed(it.toString())
-        } ?: return null
+        if (!MatrixAccountPolicy.accepts(current.homeserverUrl)) return null
+        val url = current.homeserverUrl.toHttpUrlOrNull() ?: return null
+        if (current.userId.substringAfter(':', "") != current.homeserverUrl.removeSuffix("/").removePrefix("https://")) return null
         val path = url.newBuilder().addPathSegments("_synapse/client/io.element.local_management").addPathSegment(endpoint)
         if (hint) path.addQueryParameter("hint", "1")
         if (offset != null) {

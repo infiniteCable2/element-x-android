@@ -37,7 +37,6 @@ import io.element.android.libraries.matrix.api.network.HttpClient
 import io.element.android.libraries.matrix.api.paths.SessionPaths
 import io.element.android.libraries.matrix.api.paths.UnusedSessionPathsCleaner
 import io.element.android.libraries.matrix.api.verification.SessionVerifiedStatus
-import io.element.android.libraries.matrix.impl.BuildConfig
 import io.element.android.libraries.matrix.impl.ClientBuilderSlidingSync
 import io.element.android.libraries.matrix.impl.NoOpClientSessionDelegate
 import io.element.android.libraries.matrix.impl.RustMatrixClientFactory
@@ -194,7 +193,7 @@ class RustMatrixAuthenticationService(
     private val firstLoginLock = Mutex()
 
     override val firstLogin: (suspend (String, String) -> Result<SessionId>)?
-        get() = if (BuildConfig.DEBUG && BuildConfig.MATRIX_ACCOUNT_LAB && currentClient?.homeserver()?.let(FirstLogin::accepts) == true) {
+        get() = if (currentClient?.homeserver()?.let { FirstLogin.forServer(it) } != null) {
             ::redeem
         } else {
             null
@@ -203,16 +202,16 @@ class RustMatrixAuthenticationService(
     private suspend fun redeem(username: String, code: String): Result<SessionId> = withContext(coroutineDispatchers.io) {
         if (!firstLoginLock.tryLock()) return@withContext Result.failure(IllegalStateException())
         try {
-            check(firstLogin != null)
             val client = checkNotNull(currentClient)
             val paths = checkNotNull(sessionPaths)
             val server = client.homeserver()
             homeserverConnectionPolicy.requireAllowed(server)
-            val expected = FirstLogin.target(username)
+            val login = checkNotNull(FirstLogin.forServer(server))
+            val expected = login.target(username)
             check(sessionStore.getAllSessions().none { it.userId == expected })
             currentCoroutineContext().ensureActive()
             check(client === currentClient && paths === sessionPaths)
-            val session = FirstLogin.exchange(server, expected, code)
+            val session = login.exchange(expected, code)
             currentCoroutineContext().ensureActive()
             check(client === currentClient && paths === sessionPaths)
             client.restoreSession(session)

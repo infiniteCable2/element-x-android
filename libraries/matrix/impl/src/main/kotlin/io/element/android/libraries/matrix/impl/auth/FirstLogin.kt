@@ -3,6 +3,7 @@
  */
 package io.element.android.libraries.matrix.impl.auth
 
+import io.element.android.appconfig.MatrixAccountPolicy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -17,18 +18,22 @@ import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SlidingSyncVersion
 import java.util.concurrent.TimeUnit
 
-/** Temporary adapter until the Android SDK exposes Matrix token login. Lab build only. */
-internal object FirstLogin {
-    private const val SERVER = "127.0.0.1:48261"
-    private const val ORIGIN = "https://$SERVER"
-    private const val MAX_BODY = 16384L
+/** Adapter until the Android SDK exposes Matrix token login. Bind once to the checked client URL. */
+internal class FirstLogin private constructor(private val origin: String) {
+    companion object {
+        private const val MAX_BODY = 16384L
 
-    fun accepts(homeserver: String) = homeserver == ORIGIN || homeserver == "$ORIGIN/"
+        fun forServer(homeserver: String, allowed: (String) -> Boolean = MatrixAccountPolicy::accepts): FirstLogin? {
+            return if (allowed(homeserver)) FirstLogin(homeserver.removeSuffix("/")) else null
+        }
+    }
+
+    private val serverName = origin.removePrefix("https://")
 
     fun target(username: String): String {
         val local = username.removePrefix("@").substringBefore(':')
         require(Regex("[a-z][a-z0-9._-]{0,47}").matches(local))
-        val expected = "@$local:$SERVER"
+        val expected = "@$local:$serverName"
         require(username == local || username == expected)
         return expected
     }
@@ -42,8 +47,7 @@ internal object FirstLogin {
             .build()
     }
 
-    internal fun request(homeserver: String, code: String): Request {
-        require(accepts(homeserver))
+    internal fun request(code: String): Request {
         require(code.length in 16..256 && code.all { it.code in 33..126 })
         val payload = buildJsonObject {
             put("type", "m.login.token")
@@ -58,11 +62,12 @@ internal object FirstLogin {
                 sink.writeUtf8(payload.toString())
             }
         }
-        return Request.Builder().url("$ORIGIN/_matrix/client/v3/login").post(body).build()
+        return Request.Builder().url("$origin/_matrix/client/v3/login").post(body).build()
     }
 
-    fun exchange(server: String, expected: String, code: String): Session {
-        http.newCall(request(server, code)).execute().use { response ->
+    fun exchange(expected: String, code: String): Session {
+        require(target(expected) == expected)
+        http.newCall(request(code)).execute().use { response ->
             require(response.code == 200)
             val source = response.body.source()
             require(!source.request(MAX_BODY + 1))
@@ -84,7 +89,7 @@ internal object FirstLogin {
             refreshToken = null,
             userId = expected,
             deviceId = field("device_id"),
-            homeserverUrl = "$ORIGIN/",
+            homeserverUrl = "$origin/",
             slidingSyncVersion = SlidingSyncVersion.UNSTABLE,
             oauthData = null,
         )
