@@ -37,6 +37,7 @@ import io.element.android.libraries.ui.strings.CommonStrings
 internal fun ConnectivityIndicator(
     verticalPadding: Dp,
     modifier: Modifier = Modifier,
+    accountLocked: Boolean = false,
 ) {
     Row(
         modifier
@@ -48,14 +49,14 @@ internal fun ConnectivityIndicator(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = CompoundIcons.Offline(),
+            imageVector = if (accountLocked) CompoundIcons.Lock() else CompoundIcons.Offline(),
             contentDescription = null,
             tint = ElementTheme.colors.iconPrimary,
             modifier = Modifier.size(16.sp.toDp()),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = stringResource(CommonStrings.common_offline),
+            text = stringResource(if (accountLocked) CommonStrings.error_matrix_account_locked else CommonStrings.common_offline),
             style = ElementTheme.typography.fontBodyMdMedium,
             color = ElementTheme.colors.textPrimary,
         )
@@ -66,4 +67,10 @@ internal fun ConnectivityIndicator(
 @Composable
 internal fun ConnectivityIndicatorPreview() = ElementPreview {
     ConnectivityIndicator(verticalPadding = 6.dp)
+}
+
+@PreviewsDayNight
+@Composable
+internal fun AccountLockedIndicatorPreview() = ElementPreview {
+    ConnectivityIndicator(verticalPadding = 6.dp, accountLocked = true)
 }

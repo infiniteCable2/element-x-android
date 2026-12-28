@@ -14,8 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.bumble.appyx.core.composable.PermanentChild
 import com.bumble.appyx.core.lifecycle.subscribe
@@ -40,6 +42,7 @@ import com.bumble.appyx.navmodel.backstack.operation.singleTop
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
+import io.element.android.appnav.loggedin.LocalAccountLocked
 import io.element.android.appnav.loggedin.LoggedInNode
 import io.element.android.appnav.loggedin.MediaPreviewConfigMigration
 import io.element.android.appnav.loggedin.SendQueues
@@ -711,13 +714,23 @@ class LoggedInFlowNode(
             compoundDark = colors.dark,
             buildMeta = buildMeta,
         ) {
-            CompositionLocalProvider(LocalMapTilerConfig provides mapTilerConfig) {
+            val stage by lifecycle.currentStateFlow.collectAsState()
+            val accountLocked = if (stage == Lifecycle.State.RESUMED) {
+                key(syncService) { syncService.accountLocked.collectAsState(initial = false).value }
+            } else {
+                false
+            }
+            CompositionLocalProvider(
+                LocalMapTilerConfig provides mapTilerConfig,
+                LocalAccountLocked provides accountLocked,
+            ) {
                 val isOnline by syncService.isOnline.collectAsState()
                 // Outside the connectivity indicator so the two strips stack rather than fight: an
                 // offline banner during a call belongs under the call bar, not over it.
                 nativeCallHost.Render(modifier = modifier) { callContentModifier ->
                     ConnectivityIndicatorContainer(
                         isOnline = isOnline,
+                        accountLocked = accountLocked,
                         modifier = callContentModifier,
                     ) { contentModifier ->
                         Box(modifier = contentModifier) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,6 +26,8 @@ import io.element.android.libraries.permissions.api.localnetwork.LocalNetworkPer
 import io.element.android.libraries.push.api.PusherRegistrationFailure
 import io.element.android.libraries.ui.strings.CommonStrings
 
+internal val LocalAccountLocked = compositionLocalOf { false }
+
 @Composable
 fun LoggedInView(
     state: LoggedInState,
@@ -36,10 +39,12 @@ fun LoggedInView(
             .fillMaxSize()
             .systemBarsPadding()
     ) {
-        SyncStateView(
-            modifier = Modifier.align(Alignment.TopCenter),
-            state = state.syncIndicatorState,
-        )
+        if (!LocalAccountLocked.current) {
+            SyncStateView(
+                modifier = Modifier.align(Alignment.TopCenter),
+                state = state.syncIndicatorState,
+            )
+        }
     }
     when (state.pusherRegistrationState) {
         is AsyncData.Uninitialized,

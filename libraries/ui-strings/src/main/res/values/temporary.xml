@@ -19,4 +19,5 @@
     <string name="screen_assistant_approval_show_original">Show original message</string>
     <string name="screen_assistant_approval_hide_original">Hide original message</string>
     <string name="screen_assistant_question_notification">Assistant question</string>
+    <string name="error_matrix_account_locked">Matrix account locked</string>
 </resources>

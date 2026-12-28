@@ -32,15 +32,17 @@ import io.element.android.libraries.designsystem.utils.scaffoldScrollableContent
 private val INDICATOR_VERTICAL_PADDING = 6.dp
 
 /**
- * A view that displays a connectivity indicator when the device is offline.
+ * A view that displays a connectivity indicator when offline or when the homeserver confirms an account lock.
  */
 @Composable
 fun ConnectivityIndicatorContainer(
     isOnline: Boolean,
     modifier: Modifier = Modifier,
+    accountLocked: Boolean = false,
     content: @Composable (Modifier) -> Unit = {},
 ) {
-    val isIndicatorVisible = remember { MutableTransitionState(!isOnline) }.apply { targetState = !isOnline }
+    val visible = !isOnline || accountLocked
+    val isIndicatorVisible = remember { MutableTransitionState(visible) }.apply { targetState = visible }
     Column(modifier = modifier) {
         val statusBarTopPadding = if (LocalInspectionMode.current) {
             // Needed to get valid UI previews
@@ -63,7 +65,7 @@ fun ConnectivityIndicatorContainer(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
-            ConnectivityIndicator(verticalPadding = INDICATOR_VERTICAL_PADDING)
+            ConnectivityIndicator(verticalPadding = INDICATOR_VERTICAL_PADDING, accountLocked = accountLocked)
         }
         // Consume the window insets to avoid double padding.
         content(

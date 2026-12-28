@@ -29,6 +29,8 @@ class FakeSyncService(
         return stopSyncLambda()
     }
 
+    override val accountLocked = MutableStateFlow(false)
+
     override val syncState: StateFlow<SyncState> = syncStateFlow
 
     override val isOnline: StateFlow<Boolean> = syncState.mapState { it != SyncState.Offline }

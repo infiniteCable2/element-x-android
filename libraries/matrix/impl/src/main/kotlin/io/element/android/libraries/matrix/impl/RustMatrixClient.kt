@@ -209,7 +209,8 @@ class RustMatrixClient(
     override val syncService = RustSyncService(
         inner = innerSyncService,
         dispatcher = sessionDispatcher,
-        sessionCoroutineScope = sessionCoroutineScope
+        sessionCoroutineScope = sessionCoroutineScope,
+        checkOwnPresence = { innerClient.fetchPresence(sessionId.value) },
     )
     override val pushersService = RustPushersService(
         client = innerClient,

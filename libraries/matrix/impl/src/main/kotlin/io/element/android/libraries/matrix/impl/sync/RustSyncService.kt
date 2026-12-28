@@ -18,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -31,6 +32,7 @@ class RustSyncService(
     private val inner: InnerSyncService,
     private val dispatcher: CoroutineDispatcher,
     sessionCoroutineScope: CoroutineScope,
+    checkOwnPresence: suspend () -> Unit,
 ) : SyncService {
     private val isServiceReady = AtomicBoolean(true)
 
@@ -76,6 +78,8 @@ class RustSyncService(
                 Timber.i("Sync state=$state")
             }
             .stateIn(sessionCoroutineScope, SharingStarted.Eagerly, SyncState.Idle)
+
+    override val accountLocked = syncState.observeAccountLock(checkOwnPresence).flowOn(dispatcher)
 
     override val isOnline: StateFlow<Boolean> = syncState.mapState { it != SyncState.Offline }
 }

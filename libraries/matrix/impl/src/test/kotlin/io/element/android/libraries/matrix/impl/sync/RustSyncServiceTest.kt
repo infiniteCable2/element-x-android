@@ -22,7 +22,7 @@ class RustSyncServiceTest {
             stop = { calls.add("stop") },
             destroy = { calls.add("destroy") },
         )
-        val service = RustSyncService(inner, StandardTestDispatcher(testScheduler), backgroundScope)
+        val service = RustSyncService(inner, StandardTestDispatcher(testScheduler), backgroundScope) {}
 
         assertThat(service.startSync().isSuccess).isTrue()
         assertThat(service.stopSync().isSuccess).isTrue()
@@ -49,7 +49,7 @@ class RustSyncServiceTest {
             },
             destroy = { destroyCalls++ },
         )
-        val service = RustSyncService(inner, StandardTestDispatcher(testScheduler), backgroundScope)
+        val service = RustSyncService(inner, StandardTestDispatcher(testScheduler), backgroundScope) {}
 
         val result = service.stopSync()
         assertThat(result.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
