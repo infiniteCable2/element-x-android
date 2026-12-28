@@ -8,6 +8,7 @@ package io.element.android.x.assistant
 import io.element.android.features.lockscreen.api.LockScreenLockState
 import io.element.android.features.lockscreen.api.LockScreenService
 import io.element.android.libraries.core.extensions.runCatchingExceptions
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.sessionstorage.api.SessionStore
@@ -31,6 +32,13 @@ internal class AssistantChatResolver(
     suspend fun resolveNode(): AssistantChatState = resolve(requireConfirmation = false) { preferences.getAssistantChatFlow().first() }
 
     suspend fun resolveOperator(savedTarget: suspend () -> AssistantChat?): AssistantChatState = resolve(requireConfirmation = true, selection = savedTarget)
+
+    suspend fun canOpenInvitation(chat: AssistantChat): Boolean = canUseInvitation(chat.sessionId)
+
+    suspend fun canUseInvitation(account: SessionId): Boolean = runCatchingExceptions {
+        lockScreenService.awaitInitialLockCheck()
+        !isAppLocked() && sessionStore.getSession(account.value)?.isTokenValid == true && !isAppLocked()
+    }.getOrDefault(false)
 
     private suspend fun resolve(requireConfirmation: Boolean, selection: suspend () -> AssistantChat?): AssistantChatState = runCatchingExceptions {
         lockScreenService.awaitInitialLockCheck()

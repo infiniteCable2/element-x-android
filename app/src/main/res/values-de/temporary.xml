@@ -276,8 +276,8 @@
     <string name="assistant_home_connect">Agent verbinden</string>
     <string name="assistant_home_inbox">Alle Anfragen</string>
     <string name="assistant_home_phone">Funktionen dieses Telefons</string>
-    <string name="assistant_home_gateway">Gateway verwalten</string>
-    <string name="assistant_home_manage">Verwalten</string>
+    <string name="assistant_home_gateway">Meine Gateway-Verbindung</string>
+    <string name="assistant_home_manage">Persönlich</string>
     <string name="assistant_home_conflict">Zu diesem Agenten ist ein anderer Raum oder eine andere Identität gespeichert. Prüfe die Zuordnung.</string>
     <string name="assistant_home_empty">Verbinde deinen Assistenzchat über das Plus.</string>
     <string name="assistant_home_phone_detail">Apps, Werkzeuge und Netzwerk</string>

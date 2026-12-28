@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.assistant.impl.AssistantConsoleNavigation
+import io.element.android.features.assistant.impl.ManagementSection
+import io.element.android.features.assistant.impl.managementEntryVisible
 import io.element.android.features.assistant.impl.R as WorkR
 import io.element.android.libraries.designsystem.components.preferences.PreferencePage
 import io.element.android.libraries.designsystem.preview.ElementPreview
@@ -31,6 +33,11 @@ internal fun AssistantSection(title: String) {
 
 @Composable
 internal fun AssistantPreferences(account: SessionId, back: () -> Unit) {
+    AssistantPreferencesContent(account, managementEntryVisible(account), back)
+}
+
+@Composable
+internal fun AssistantPreferencesContent(account: SessionId, showManagementKey: Boolean, back: () -> Unit) {
     val context = LocalContext.current
     fun phone(tools: Boolean) {
         context.startActivity(
@@ -49,6 +56,15 @@ internal fun AssistantPreferences(account: SessionId, back: () -> Unit) {
         AssistantSection(stringResource(R.string.screen_assist_connection))
         SettingsItem(R.string.assistant_home_gateway, stringResource(R.string.assistant_home_gateway_detail), leading = CompoundIcons.Computer()) {
             AssistantConsoleNavigation.open(context, account, devices = true)
+        }
+        SettingsItem(WorkR.string.screen_invitation_title, stringResource(WorkR.string.screen_invitation_hint)) {
+            AssistantConsoleNavigation.invitation(context, account)
+        }
+        if (showManagementKey) {
+            val section = ManagementSection.Key
+            SettingsItem(section.title, stringResource(section.hint), leading = CompoundIcons.Computer()) {
+                AssistantConsoleNavigation.management(context, account, section)
+            }
         }
         SettingsItem(R.string.screen_assist_requests, stringResource(R.string.screen_assist_requests_hint), leading = CompoundIcons.History()) {
             AssistantConsoleNavigation.open(context, account)

@@ -4,6 +4,8 @@ package io.element.android.x.assistant
 import android.app.Application
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AssistantChat
 import io.element.android.libraries.preferences.test.FakePreferenceDataStoreFactory
@@ -114,4 +116,30 @@ class AssistantDirectoryTest : RobolectricTest() {
         assertThat(AssistantCapabilityEvent.isResponse(capable, second.chat.roomId, "n")).isFalse()
         assertThat(AssistantCapabilityEvent.isResponse(response.replace("\"first\"", "\"First\""), chat.roomId, "n")).isFalse()
     }
+
+    @Test
+    fun encryptedInvitationNeverReplacesAnExistingOrUnknownRoom() = runTest {
+        val account = chat.sessionId
+        val peer = UserId("@gateway:example.org")
+        val client = FakeMatrixClient(sessionId = account)
+        var created = 0
+        client.createDmResult = { user, encrypted ->
+            check(user == peer && encrypted)
+            created++
+            Result.success(chat.roomId)
+        }
+        client.givenFindDmResult(Result.success(chat.roomId))
+        assertThat(client.createMissingInvitationChat(account, peer) {}).isEqualTo(chat.roomId)
+        client.givenFindDmResult(Result.failure(IllegalStateException("offline")))
+        assertThat(runCatching { client.createMissingInvitationChat(account, peer) {} }.isFailure).isTrue()
+        client.givenFindDmResult(Result.success(null))
+        assertThat(runCatching { client.createMissingInvitationChat(account, account) {} }.isFailure).isTrue()
+        assertThat(runCatching { client.createMissingInvitationChat(SessionId("@other:example.org"), peer) {} }.isFailure).isTrue()
+        var checks = 0
+        assertThat(runCatching { client.createMissingInvitationChat(account, peer) { check(++checks < 2) } }.isFailure).isTrue()
+        assertThat(created).isEqualTo(0)
+        assertThat(client.createMissingInvitationChat(account, peer) {}).isEqualTo(chat.roomId)
+        assertThat(created).isEqualTo(1)
+    }
+
 }

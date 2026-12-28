@@ -9,6 +9,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.element.android.features.androidtoolbox.api.OpenClawNodeBindingStore
+import io.element.android.features.assistant.api.OperatorTarget
+import io.element.android.features.assistant.impl.InvitationVerificationRequired
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.MatrixClientProvider
@@ -67,17 +69,26 @@ class AssistantChatCapability(
 
     internal suspend fun identify(target: AssistantChat): ConfirmedAgent? = inspect(target)?.agent
 
+    internal suspend fun identifyInvited(invitation: OperatorTarget): ConfirmedAgent? = withTimeoutOrNull(12.seconds) {
+        val chat = AssistantChat(invitation.account, invitation.room)
+        runCatchingExceptions { request(chat, invitation)?.agent }.getOrNull()
+    }
+
     internal suspend fun inspect(target: AssistantChat): Capabilities? = withTimeoutOrNull(12.seconds) {
         runCatchingExceptions { request(target) }.getOrNull()
     }
 
-    private suspend fun request(target: AssistantChat): Capabilities? {
+    private suspend fun request(target: AssistantChat, invitation: OperatorTarget? = null): Capabilities? {
         val client = clients.getOrRestore(target.sessionId).getOrNull() ?: return null
-        val peer = client.verifiedAssistantPeer(target.sessionId, target.roomId) ?: return null
+        val peer = client.verifiedAssistantPeer(target.sessionId, target.roomId, invitation?.peer) ?: return null
+        val invitedDevice = invitation?.device
         val bound = bindings.load().getOrThrow()?.takeIf {
             it.sessionId == target.sessionId.value && it.roomId == target.roomId.value && it.peerUserId == peer.value
         }
-        val device = (bound?.peerDeviceId ?: roomDeviceHint(target, peer))?.toAssistantDeviceId() ?: return null
+        // An existing binding cannot be replaced by an invitation. The encrypted
+        // capability exchange still needs a verified peer and a fresh room proof.
+        if (bound != null && invitedDevice != null && bound.peerDeviceId != invitedDevice.value) return null
+        val device = (bound?.peerDeviceId ?: invitedDevice?.value ?: roomDeviceHint(target, peer))?.toAssistantDeviceId() ?: return null
         val channel = channels.create(client, MatrixDevicePeer(peer, device, requireVerified = true), setOf(AssistantCapabilityEvent.TYPE))
         val requestId = UUID.randomUUID().toString().replace("-", "")
         val response = coroutineScope {
@@ -92,7 +103,7 @@ class AssistantChatCapability(
                 answer.cancel()
             }
         }
-        if (response.eventType != AssistantCapabilityEvent.TYPE || client.verifiedAssistantPeer(target.sessionId, target.roomId) != peer) return null
+        if (response.eventType != AssistantCapabilityEvent.TYPE || client.verifiedAssistantPeer(target.sessionId, target.roomId, peer) != peer) return null
         val agentId = AssistantCapabilityEvent.agentId(response.contentJson)
         val chat = target.copy(confirmedAssistantUserId = peer.value, confirmedAssistantDeviceId = device.value)
         return Capabilities(
@@ -127,14 +138,33 @@ class AssistantChatCapability(
     }
 }
 
-internal suspend fun MatrixClient.verifiedAssistantPeer(session: SessionId, roomId: RoomId): UserId? =
-    verifiedAssistantMember(session, roomId)?.userId
+internal suspend fun MatrixClient.verifiedAssistantPeer(session: SessionId, roomId: RoomId, expected: UserId? = null): UserId? =
+    verifiedAssistantMember(session, roomId, expected = expected)?.userId
 
 internal suspend fun MatrixClient.verifiedAssistantMember(
     session: SessionId,
     roomId: RoomId,
     propagateNetworkFailure: Boolean = false,
-): RoomMember? {
+    expected: UserId? = null,
+): RoomMember? =
+    directAssistantMember(session, roomId, propagateNetworkFailure, expected)?.takeIf { it.second == IdentityState.Verified }?.first
+
+internal suspend fun MatrixClient.checkInvitationPeer(target: OperatorTarget) {
+    check(sessionId == target.account)
+    val (_, identity) = checkNotNull(directAssistantMember(target.account, target.room, false, target.peer))
+    if (identity == IdentityState.Pinned) {
+        throw InvitationVerificationRequired(target, deviceId)
+    }
+    check(identity == IdentityState.Verified)
+}
+
+private suspend fun MatrixClient.directAssistantMember(
+    session: SessionId,
+    roomId: RoomId,
+    propagateNetworkFailure: Boolean,
+    expected: UserId?,
+): Pair<RoomMember, IdentityState>? {
+    if (expected != null && sessionId != session) return null
     val room = getRoom(roomId) ?: return null
     return room.use {
         fun isAllowed(info: RoomInfo) =
@@ -143,13 +173,14 @@ internal suspend fun MatrixClient.verifiedAssistantMember(
         if (!isAllowed(it.info())) return@use null
         val peer = it.getDirectRoomMember()?.takeIf { member -> member.userId != session && member.membership == RoomMembershipState.JOIN }
             ?: return@use null
+        if (expected != null && peer.userId != expected) return@use null
         val identity = encryptionService.getUserIdentity(peer.userId, fallbackToServer = true).getOrElse { error ->
             if (propagateNetworkFailure && (error is java.io.IOException || error.isNetworkError())) throw error
             return@use null
         }
-        if (identity != IdentityState.Verified) return@use null
+        if (identity != IdentityState.Verified && identity != IdentityState.Pinned) return@use null
         val latest = it.getDirectRoomMember()
-        latest?.takeIf { member -> member.userId == peer.userId && member.membership == RoomMembershipState.JOIN && isAllowed(it.info()) }
+        latest?.takeIf { member -> member.userId == peer.userId && member.membership == RoomMembershipState.JOIN && isAllowed(it.info()) }?.let { member -> member to identity }
     }
 }
 

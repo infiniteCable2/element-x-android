@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
 import io.element.android.compound.theme.ElementTheme
@@ -26,6 +27,8 @@ import io.element.android.libraries.matrix.test.room.aRoomSummary
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import io.element.android.tests.testutils.setSafeContent
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @Config(application = Application::class, qualifiers = "de-w412dp-h1080dp")
@@ -90,11 +93,27 @@ class AssistantHomeNavigationTest : RobolectricTest() {
 
     @Test
     fun groupedPreferencesContainOnlyOneLocationEntry() = runAndroidComposeUiTest {
+        val management = mutableStateOf(false)
         setSafeContent {
-            ElementTheme { AssistantPreferences(UserId("@me:example.org")) {} }
+            ElementTheme { AssistantPreferencesContent(UserId("@me:example.org"), management.value) {} }
         }
-        listOf("Auf diesem Telefon", "Sprache und Assistenzpunkt", "Standorte und Räume", "Gateway verwalten", "Anfragen und Verlauf").forEach {
+        listOf("Auf diesem Telefon", "Sprache und Assistenzpunkt", "Standorte und Räume", "Meine Gateway-Verbindung", "Einladung einlösen", "Anfragen und Verlauf").forEach {
             onAllNodesWithText(it).assertCountEquals(1)
         }
+        onNodeWithText("Verwaltung").assertDoesNotExist()
+        onNodeWithText("Verwaltungsschlüssel").assertDoesNotExist()
+        runOnIdle { management.value = true }
+        onNodeWithText("Verwaltung").assertDoesNotExist()
+        onAllNodesWithText("Meine Gateway-Verbindung").assertCountEquals(1)
+        onNodeWithText("Verwaltungsschlüssel").performScrollTo().performClick()
+        runOnIdle {
+            val intent = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+            assertThat(intent.getStringExtra("account")).isEqualTo("@me:example.org")
+            assertThat(intent.getBooleanExtra("management", false)).isTrue()
+            assertThat(intent.getStringExtra("section")).isEqualTo("Key")
+            management.value = false
+        }
+        onNodeWithText("Verwaltungsschlüssel").assertDoesNotExist()
+        onNodeWithText("Verwaltung").assertDoesNotExist()
     }
 }

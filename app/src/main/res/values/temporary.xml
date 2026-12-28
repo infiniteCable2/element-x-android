@@ -276,8 +276,8 @@
     <string name="assistant_home_connect">Connect an agent</string>
     <string name="assistant_home_inbox">All requests</string>
     <string name="assistant_home_phone">Features of this phone</string>
-    <string name="assistant_home_gateway">Manage gateway</string>
-    <string name="assistant_home_manage">Manage</string>
+    <string name="assistant_home_gateway">My gateway connection</string>
+    <string name="assistant_home_manage">Personal</string>
     <string name="assistant_home_conflict">This agent already has a different room or identity. Check the pairing.</string>
     <string name="assistant_home_empty">Use + to connect your assistant chat.</string>
     <string name="assistant_home_phone_detail">Apps, tools and network</string>
