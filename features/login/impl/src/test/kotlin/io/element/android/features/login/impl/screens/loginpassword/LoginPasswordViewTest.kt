@@ -28,6 +28,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.login.impl.accountprovider.SaveAccountProviderToHistory
 import io.element.android.features.login.impl.accountprovider.anAccountProviderDataSource
+import io.element.android.libraries.matrix.api.auth.OneTimeLogin
 import io.element.android.libraries.matrix.test.A_PASSWORD
 import io.element.android.libraries.matrix.test.auth.FakeMatrixAuthenticationService
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
@@ -63,7 +64,7 @@ class LoginPasswordViewTest : RobolectricTest() {
     fun submitAfterSwitchUsesTheCurrentInput() = runAndroidComposeUiTest<ComponentActivity> {
         var attempts = 0
         val auth = FakeMatrixAuthenticationService()
-        auth.firstLogin = { username, code ->
+        auth.firstLogin = OneTimeLogin("matrix.org") { username, code ->
             assertThat(username).isEqualTo("member")
             assertThat(code).isEqualTo("example")
             attempts++

@@ -18,10 +18,12 @@ data class LoginPasswordState(
     val login: TextFieldState,
     val password: TextFieldState,
     val loginAction: AsyncData<SessionId>,
-    val offerFirstLogin: Boolean = false,
+    val firstLoginServer: String? = null,
     val useFirstLogin: Boolean = false,
     val eventSink: (LoginPasswordEvent) -> Unit
 ) {
+    val offerFirstLogin: Boolean get() = firstLoginServer != null
+
     val submitEnabled: Boolean
         get() = loginAction !is AsyncData.Failure &&
             login.text.isNotEmpty() &&

@@ -23,8 +23,8 @@ open class LoginPasswordStatePreviewParam : PreviewParameterProvider<LoginPasswo
             aLoginPasswordState(loginAction = AsyncData.Loading()),
             // Error
             aLoginPasswordState(loginAction = AsyncData.Failure(Exception("An error occurred"))),
-            aLoginPasswordState().copy(offerFirstLogin = true),
-            aLoginPasswordState().copy(offerFirstLogin = true, useFirstLogin = true),
+            aLoginPasswordState().copy(firstLoginServer = "matrix.org"),
+            aLoginPasswordState().copy(firstLoginServer = "matrix.org", useFirstLogin = true),
         )
 }
 

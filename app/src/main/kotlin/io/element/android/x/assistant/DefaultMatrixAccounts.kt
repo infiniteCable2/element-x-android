@@ -148,9 +148,9 @@ class DefaultMatrixAccounts(
         val current = session(account) ?: return null
         if (expectedLogin != null && !sameManagementLogin(expectedLogin, current)) return null
         if (expectedDevice != null && current.deviceId != expectedDevice) return null
-        if (!MatrixAccountPolicy.accepts(current.homeserverUrl)) return null
+        val serverName = MatrixAccountPolicy.serverName(current.homeserverUrl) ?: return null
+        if (current.userId.substringAfter(':', "") != serverName) return null
         val url = current.homeserverUrl.toHttpUrlOrNull() ?: return null
-        if (current.userId.substringAfter(':', "") != current.homeserverUrl.removeSuffix("/").removePrefix("https://")) return null
         val path = url.newBuilder().addPathSegments("_synapse/client/io.element.local_management").addPathSegment(endpoint)
         if (hint) path.addQueryParameter("hint", "1")
         if (offset != null) {

@@ -15,6 +15,7 @@ import io.element.android.features.login.impl.accountprovider.SaveAccountProvide
 import io.element.android.features.login.impl.accountprovider.anAccountProviderDataSource
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.matrix.api.accountprovider.matrixOrgAccountProvider
+import io.element.android.libraries.matrix.api.auth.OneTimeLogin
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
 import io.element.android.libraries.matrix.test.A_PASSWORD
@@ -48,7 +49,7 @@ class LoginPasswordPresenterTest {
         assertThat(MatrixLoginCode.scan(ByteArray(541), "matrix.org", "")).isNull()
         assertThat(credential.toString()).doesNotContain(token)
         var attempts = 0
-        auth.firstLogin = { target, code ->
+        auth.firstLogin = OneTimeLogin("matrix.org") { target, code ->
             assertThat(target).isEqualTo(user)
             assertThat(code).isEqualTo(token)
             attempts++
@@ -77,7 +78,7 @@ class LoginPasswordPresenterTest {
     fun firstLoginDoesNotReusePasswordsOrResubmitCodes() = runTest {
         val auth = FakeMatrixAuthenticationService()
         var attempts = 0
-        auth.firstLogin = { user, code ->
+        auth.firstLogin = OneTimeLogin("matrix.org") { user, code ->
             assertThat(user).isEqualTo("member")
             assertThat(code).isEqualTo("example")
             attempts++
@@ -105,7 +106,7 @@ class LoginPasswordPresenterTest {
     @Test
     fun lostOfferNeverFallsBackToPasswordLogin() = runTest {
         val auth = FakeMatrixAuthenticationService()
-        auth.firstLogin = { _, _ -> error("Not expected") }
+        auth.firstLogin = OneTimeLogin("matrix.org") { _, _ -> error("Not expected") }
         createLoginPasswordPresenter(authenticationService = auth).test {
             awaitItem().eventSink(LoginPasswordEvent.ToggleFirstLogin)
             val selected = awaitItem()
@@ -116,6 +117,53 @@ class LoginPasswordPresenterTest {
             assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Loading::class.java)
             assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Failure::class.java)
             assertThat(selected.password.text.toString()).isEmpty()
+        }
+    }
+
+    @Test
+    fun scanUsesBoundServerNameEvenWhenTheClientApiHasAPort() = runTest {
+        val auth = FakeMatrixAuthenticationService()
+        val user = "@family:matrix.example.org"
+        val token = "synthetic-token-for-tests"
+        val data = MatrixLoginCode.encode(user, token).encodeToByteArray()
+        val providers = anAccountProviderDataSource()
+        providers.setUrl("https://matrix.example.org:8448")
+        var count = 0
+        auth.firstLogin = OneTimeLogin("matrix.example.org") { target, code ->
+            assertThat(target).isEqualTo(user)
+            assertThat(code).isEqualTo(token)
+            count++
+            Result.success(A_SESSION_ID)
+        }
+        createLoginPasswordPresenter(authenticationService = auth, accountProviderDataSource = providers).test {
+            awaitItem().eventSink(LoginPasswordEvent.ToggleFirstLogin)
+            val chosen = awaitItem()
+            assertThat(chosen.accountProvider.friendlyServerName()).isEqualTo("matrix.example.org:8448")
+            val server = checkNotNull(chosen.firstLoginServer)
+            assertThat(server).isEqualTo("matrix.example.org")
+            val wrong = MatrixLoginCode.encode("$user:8448", token).encodeToByteArray()
+            assertThat(MatrixLoginCode.scan(wrong, server, "")).isNull()
+            val credential = checkNotNull(MatrixLoginCode.scan(data, server, ""))
+            chosen.eventSink(LoginPasswordEvent.ConfirmScan(credential))
+            assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Loading::class.java)
+            assertThat(awaitItem().loginAction).isEqualTo(AsyncData.Success(A_SESSION_ID))
+            assertThat(count).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun changedAccountNamespaceCancelsAnAlreadyScannedCode() = runTest {
+        val auth = FakeMatrixAuthenticationService()
+        auth.firstLogin = OneTimeLogin("matrix.org") { _, _ -> error("Stale offer") }
+        val data = MatrixLoginCode.encode("@family:matrix.org", "synthetic-token-for-tests").encodeToByteArray()
+        createLoginPasswordPresenter(authenticationService = auth).test {
+            awaitItem().eventSink(LoginPasswordEvent.ToggleFirstLogin)
+            val chosen = awaitItem()
+            val credential = checkNotNull(MatrixLoginCode.scan(data, checkNotNull(chosen.firstLoginServer), ""))
+            auth.firstLogin = OneTimeLogin("other.org") { _, _ -> error("Wrong account namespace") }
+            chosen.eventSink(LoginPasswordEvent.ConfirmScan(credential))
+            assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Loading::class.java)
+            assertThat(awaitItem().loginAction).isInstanceOf(AsyncData.Failure::class.java)
         }
     }
 

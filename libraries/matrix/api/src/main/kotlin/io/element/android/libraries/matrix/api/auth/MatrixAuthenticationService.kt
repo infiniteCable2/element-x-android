@@ -47,7 +47,7 @@ interface MatrixAuthenticationService {
     suspend fun login(username: String, password: String): Result<SessionId>
 
     /** Optional one-time sign-in. Never retry using a password or persist the code. */
-    val firstLogin: (suspend (String, String) -> Result<SessionId>)?
+    val firstLogin: OneTimeLogin?
         get() = null
 
     /*
@@ -112,3 +112,6 @@ interface MatrixAuthenticationService {
      */
     fun listenToNewMatrixClients(lambda: (MatrixClient) -> Unit)
 }
+
+/** The expected Matrix account namespace comes from the same policy as redemption. */
+class OneTimeLogin(val serverName: String, val redeem: suspend (String, String) -> Result<SessionId>)

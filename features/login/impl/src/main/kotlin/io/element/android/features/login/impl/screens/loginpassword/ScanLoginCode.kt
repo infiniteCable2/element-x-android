@@ -32,7 +32,7 @@ import io.element.android.libraries.ui.strings.CommonStrings
 
 @Composable
 internal fun ScanLoginCode(state: LoginPasswordState, onStart: () -> Unit) {
-    val server = state.accountProvider.friendlyServerName()
+    val server = state.firstLoginServer ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var scanning by remember(server) { mutableStateOf(false) }
     var scanned by remember(server) { mutableStateOf<MatrixLoginCode?>(null) }

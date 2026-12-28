@@ -25,6 +25,7 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.auth.AuthenticationException
 import io.element.android.libraries.matrix.api.auth.ElementClassicSession
 import io.element.android.libraries.matrix.api.auth.MatrixAuthenticationService
+import io.element.android.libraries.matrix.api.auth.OneTimeLogin
 import io.element.android.libraries.matrix.api.auth.MatrixHomeServerDetails
 import io.element.android.libraries.matrix.api.auth.OAuthDetails
 import io.element.android.libraries.matrix.api.auth.OAuthPrompt
@@ -192,17 +193,20 @@ class RustMatrixAuthenticationService(
 
     private val firstLoginLock = Mutex()
 
-    override val firstLogin: (suspend (String, String) -> Result<SessionId>)?
-        get() = if (currentClient?.homeserver()?.let { FirstLogin.forServer(it) } != null) {
-            ::redeem
-        } else {
-            null
+    override val firstLogin: OneTimeLogin?
+        get() {
+            val client = currentClient ?: return null
+            val login = FirstLogin.forServer(client.homeserver()) ?: return null
+            return OneTimeLogin(login.serverName) { username, code ->
+                if (currentClient !== client) Result.failure(IllegalStateException()) else redeem(username, code, client)
+            }
         }
 
-    private suspend fun redeem(username: String, code: String): Result<SessionId> = withContext(coroutineDispatchers.io) {
+    private suspend fun redeem(username: String, code: String, expectedClient: Client): Result<SessionId> = withContext(coroutineDispatchers.io) {
         if (!firstLoginLock.tryLock()) return@withContext Result.failure(IllegalStateException())
         try {
             val client = checkNotNull(currentClient)
+            check(client === expectedClient)
             val paths = checkNotNull(sessionPaths)
             val server = client.homeserver()
             homeserverConnectionPolicy.requireAllowed(server)

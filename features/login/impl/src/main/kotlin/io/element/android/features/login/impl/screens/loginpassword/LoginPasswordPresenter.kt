@@ -53,7 +53,7 @@ class LoginPasswordPresenter(
         val login = rememberTextFieldState(initialLogin)
         // Note: not using rememberTextFieldState() to avoid saving the password in the saved instance state
         val selected = remember { mutableStateOf(false) }
-        val offerFirstLogin = authenticationService.firstLogin != null
+        val firstLoginServer = authenticationService.firstLogin?.serverName
         val password = remember { TextFieldState() }
         val accountProvider by accountProviderDataSource.flow.collectAsState()
 
@@ -61,11 +61,11 @@ class LoginPasswordPresenter(
             when (event) {
                 is LoginPasswordEvent.ConfirmScan -> {
                     val credential = event.credential
-                    if (!selected.value || !offerFirstLogin || loginAction.value !is AsyncData.Uninitialized) return
-                    if (!credential.matches(accountProvider.friendlyServerName(), login.text.toString())) return
+                    if (!selected.value || firstLoginServer == null || loginAction.value !is AsyncData.Uninitialized) return
+                    if (!credential.matches(firstLoginServer, login.text.toString())) return
                     password.clearText()
                     loginAction.value = AsyncData.Loading()
-                    localCoroutineScope.submit(credential.account, credential.code, true, loginAction)
+                    localCoroutineScope.submit(credential.account, credential.code, true, firstLoginServer, loginAction)
                 }
                 LoginPasswordEvent.Submit -> {
                     if (loginAction.value !is AsyncData.Uninitialized || login.text.isBlank() || password.text.isEmpty()) return
@@ -73,10 +73,10 @@ class LoginPasswordPresenter(
                     val firstLogin = selected.value
                     if (firstLogin) password.clearText()
                     loginAction.value = AsyncData.Loading()
-                    localCoroutineScope.submit(login.text.toString().trim(), secret, firstLogin, loginAction)
+                    localCoroutineScope.submit(login.text.toString().trim(), secret, firstLogin, firstLoginServer, loginAction)
                 }
                 LoginPasswordEvent.ToggleFirstLogin -> {
-                    if (offerFirstLogin && loginAction.value is AsyncData.Uninitialized) {
+                    if (firstLoginServer != null && loginAction.value is AsyncData.Uninitialized) {
                         password.clearText()
                         selected.value = !selected.value
                     }
@@ -90,7 +90,7 @@ class LoginPasswordPresenter(
             login = login,
             password = password,
             loginAction = loginAction.value,
-            offerFirstLogin = offerFirstLogin,
+            firstLoginServer = firstLoginServer,
             useFirstLogin = selected.value,
             eventSink = ::handleEvent,
         )
@@ -100,10 +100,12 @@ class LoginPasswordPresenter(
         username: String,
         secret: String,
         firstLogin: Boolean,
+        firstLoginServer: String?,
         loggedInState: MutableState<AsyncData<SessionId>>,
     ) = launch {
         val result = if (firstLogin) {
-            authenticationService.firstLogin?.invoke(username, secret) ?: Result.failure(IllegalStateException())
+            authenticationService.firstLogin?.takeIf { it.serverName == firstLoginServer }?.redeem(username, secret)
+                ?: Result.failure(IllegalStateException())
         } else {
             authenticationService.login(username, secret)
         }

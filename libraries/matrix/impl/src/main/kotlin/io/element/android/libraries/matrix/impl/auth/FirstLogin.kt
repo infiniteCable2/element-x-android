@@ -19,16 +19,15 @@ import org.matrix.rustcomponents.sdk.SlidingSyncVersion
 import java.util.concurrent.TimeUnit
 
 /** Adapter until the Android SDK exposes Matrix token login. Bind once to the checked client URL. */
-internal class FirstLogin private constructor(private val origin: String) {
+internal class FirstLogin private constructor(private val origin: String, val serverName: String) {
     companion object {
         private const val MAX_BODY = 16384L
 
-        fun forServer(homeserver: String, allowed: (String) -> Boolean = MatrixAccountPolicy::accepts): FirstLogin? {
-            return if (allowed(homeserver)) FirstLogin(homeserver.removeSuffix("/")) else null
+        fun forServer(homeserver: String, resolve: (String) -> String? = MatrixAccountPolicy::serverName): FirstLogin? {
+            val name = resolve(homeserver) ?: return null
+            return FirstLogin(homeserver.removeSuffix("/"), name)
         }
     }
-
-    private val serverName = origin.removePrefix("https://")
 
     fun target(username: String): String {
         val local = username.removePrefix("@").substringBefore(':')
