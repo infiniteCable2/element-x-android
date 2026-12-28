@@ -35,11 +35,23 @@ class MatrixNodeCarrier(
     }
 
     @Synchronized
-    fun open(profileActions: Boolean = false): String {
+    fun open(profileActions: Boolean = false): String = openRequest(profileActions, null)
+
+    @Synchronized
+    fun openEnrollment(invitation: String, operation: String): String {
+        require(operation in setOf("apply", "status", "activate"))
+        require(UUID.fromString(invitation).toString() == invitation)
+        return openRequest(false, buildJsonObject {
+            put("id", invitation)
+            put("operation", operation)
+        })
+    }
+
+    private fun openRequest(profileActions: Boolean, enrollment: JsonObject?): String {
         check(!opened && !closed)
         openedAtMs = elapsedRealtimeMs().also { require(it >= 0) }
         opened = true
-        return encode("open", profileActions = profileActions)
+        return encode("open", profileActions = profileActions, enrollment = enrollment)
     }
 
     @Synchronized
@@ -154,11 +166,13 @@ class MatrixNodeCarrier(
         frame: JsonObject? = null,
         profileActions: Boolean = false,
         heartbeatSequence: Long? = null,
+        enrollment: JsonObject? = null,
     ): String = buildJsonObject {
         put("version", 1)
         put("room_id", roomId)
         put("link_id", linkId)
         put("kind", kind)
+        if (enrollment != null) put("enrollment", enrollment)
         if (profileActions) put("profile_actions", true)
         if (heartbeatSequence != null) put("seq", heartbeatSequence)
         if (frame != null) {

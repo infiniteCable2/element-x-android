@@ -89,20 +89,32 @@ class OpenClawDeviceIdentityStoreTest {
         val file = File(temporaryFolder.root, "operator.preferences_pb")
         val env = CredentialTestEnvironment(this, file)
         val store = DefaultOpenClawOperatorIdentities(env.storage, testCoroutineDispatchers())
-        val original = store.forPeer("a", "room", "peer", "dev").loadOrCreate().getOrThrow()
+        val current = store.forPeer("a", "room", "peer", "dev")
+        repeat(2) { assertThat(current.loadExisting().getOrThrow()).isNull() }
+        val challenge = OpenClawDeviceAuthClaim(
+            "openclaw-android", "ui", "operator", listOf("operator.pairing"), 1, null, "fixture", "android", "phone"
+        )
+        assertThat(current.signV3(challenge).isFailure).isTrue()
+        assertThat(env.disk.data.first().asMap()).isEmpty()
+        val original = current.loadOrCreate().getOrThrow()
+        val persisted = env.disk.data.first().asMap()
+        assertThat(current.signV3(challenge).getOrThrow().id).isEqualTo(original.deviceId)
+        assertThat(env.disk.data.first().asMap()).isEqualTo(persisted)
+        assertThat(current.loadExisting().getOrThrow()).isEqualTo(original)
         for (fields in listOf(
                 listOf("b", "room", "peer", "dev"),
                 listOf("a", "other", "peer", "dev"),
             listOf("a", "room", "another", "dev"),
                 listOf("a", "room", "peer", "other")
             )) {
+            assertThat(store.forPeer(fields[0], fields[1], fields[2], fields[3]).loadExisting().getOrThrow()).isNull()
             assertThat(store.forPeer(fields[0], fields[1], fields[2], fields[3]).loadOrCreate().getOrThrow()).isNotEqualTo(original)
         }
         assertThat(env.identities.loadOrCreate().getOrThrow()).isNotEqualTo(original)
         env.close()
         val reopened = CredentialTestEnvironment(this, file, env.keys)
         assertThat(DefaultOpenClawOperatorIdentities(reopened.storage, testCoroutineDispatchers())
-            .forPeer("a", "room", "peer", "dev").loadOrCreate().getOrThrow()).isEqualTo(original)
+            .forPeer("a", "room", "peer", "dev").loadExisting().getOrThrow()).isEqualTo(original)
         reopened.close()
     }
 
@@ -135,6 +147,7 @@ class OpenClawDeviceIdentityStoreTest {
         environment.identities.loadOrCreate().getOrThrow()
         environment.storage.update(IDENTITY_ENTRY) { """{"version":1,"seed":"private-rejected-example"}""" }
         val corrupted = environment.disk.data.first().asMap()
+        assertThat(environment.identities.loadExisting().isFailure).isTrue()
         val failure = environment.identities.loadOrCreate().exceptionOrNull()
         assertThat(failure).isNotNull()
         assertThat(failure?.message).doesNotContain("private-rejected-example")

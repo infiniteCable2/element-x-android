@@ -46,6 +46,30 @@ class OpenClawDeviceAuthStoreTest {
     }
 
     @Test
+    fun `first write requires an empty slot even after a failed save or a delayed response` () = runTest {
+        val file = File(temporaryFolder.root, "credentials.preferences_pb")
+        val environment = CredentialTestEnvironment(this, file)
+        val operator = slot.copy(role = "operator")
+        environment.disk.failNextWrite = true
+        assertThat(environment.tokens.saveToken(operator, "interrupted").isFailure).isTrue()
+        assertThat(environment.tokens.loadEntry(operator).getOrThrow()).isNull()
+        val grants = listOf("first", "second")
+        val outcomes = grants.map { token ->
+            async { environment.tokens.saveToken(operator, token, listOf("operator.read")).getOrThrow() }
+        }.awaitAll()
+        assertThat(outcomes.count { it }).isEqualTo(1)
+        val winner = grants[outcomes.indexOf(true)]
+        environment.close()
+
+        val restarted = CredentialTestEnvironment(this, file, environment.keys)
+        assertThat(restarted.tokens.saveToken(operator, "delayed").getOrThrow()).isFalse()
+        val entry = checkNotNull(restarted.tokens.loadEntry(operator).getOrThrow())
+        assertThat(entry.token).isEqualTo(winner)
+        assertThat(entry.scopes).containsExactly("operator.read")
+        restarted.close()
+    }
+
+    @Test
     fun `only one racing replacement wins and stale retirement cannot delete it`() = runTest {
         val environment = CredentialTestEnvironment(this, File(temporaryFolder.root, "credentials.preferences_pb"))
         environment.tokens.saveToken(slot, "old").getOrThrow()

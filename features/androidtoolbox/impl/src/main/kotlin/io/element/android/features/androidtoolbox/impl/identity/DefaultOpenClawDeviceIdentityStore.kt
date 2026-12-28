@@ -34,13 +34,17 @@ internal class StoredDeviceIdentity(
     private val dispatchers: CoroutineDispatchers,
     private val entry: String,
 ) : OpenClawDeviceIdentityStore {
+    override suspend fun loadExisting(): Result<OpenClawDeviceIdentity?> = withContext(dispatchers.io) {
+        runCatchingExceptions { storage.read(entry)?.let { decode(it) { pair -> pair.publicIdentity() } } }
+    }
+
     override suspend fun loadOrCreate(): Result<OpenClawDeviceIdentity> = withContext(dispatchers.io) {
-        runCatchingExceptions { withKeyPair { pair -> pair.publicIdentity() } }
+        runCatchingExceptions { decode(loadOrCreateRecord()) { pair -> pair.publicIdentity() } }
     }
 
     override suspend fun signV3(claim: OpenClawDeviceAuthClaim): Result<OpenClawDeviceProof> = withContext(dispatchers.io) {
         runCatchingExceptions {
-            withKeyPair { pair ->
+            decode(checkNotNull(storage.read(entry))) { pair ->
                 val identity = pair.publicIdentity()
                 val seed = pair.privateKey
                 try {
@@ -53,8 +57,8 @@ internal class StoredDeviceIdentity(
         }
     }
 
-    private suspend fun <T> withKeyPair(block: (Ed25519Sign.KeyPair) -> T): T {
-        val record = checkNotNull(storage.update(entry) { existing ->
+    private suspend fun loadOrCreateRecord(): String {
+        return checkNotNull(storage.update(entry) { existing ->
             existing ?: run {
                 val seed = Ed25519Sign.KeyPair.newKeyPair().privateKey
                 try {
@@ -67,6 +71,9 @@ internal class StoredDeviceIdentity(
                 }
             }
         })
+    }
+
+    private fun <T> decode(record: String, block: (Ed25519Sign.KeyPair) -> T): T {
         val seed = try {
             val objectValue = Json.parseToJsonElement(record) as JsonObject
             check(objectValue["version"] == JsonPrimitive(1))
@@ -86,8 +93,9 @@ internal class StoredDeviceIdentity(
 
 internal const val IDENTITY_ENTRY = "identity.v1"
 internal fun ByteArray.base64Url(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(this)
-private fun Ed25519Sign.KeyPair.publicIdentity(): OpenClawDeviceIdentity {
-    val public = publicKey
-    val id = MessageDigest.getInstance("SHA-256").digest(public).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-    return OpenClawDeviceIdentity(id, public.base64Url())
+private fun Ed25519Sign.KeyPair.publicIdentity(): OpenClawDeviceIdentity = publicKey.asDeviceIdentity()
+
+internal fun ByteArray.asDeviceIdentity(): OpenClawDeviceIdentity {
+    val id = MessageDigest.getInstance("SHA-256").digest(this).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+    return OpenClawDeviceIdentity(id, base64Url())
 }

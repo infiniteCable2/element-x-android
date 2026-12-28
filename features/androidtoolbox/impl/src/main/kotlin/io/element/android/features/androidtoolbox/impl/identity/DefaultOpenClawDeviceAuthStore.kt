@@ -45,7 +45,7 @@ class DefaultOpenClawDeviceAuthStore(
             require(token.isNotBlank()) { "An empty device token cannot be stored." }
             var saved = false
             storage.update(normalized.recordKey()) { previous ->
-                if (replacesStoredToken != null && previous?.parseEntry(normalized.role)?.token != replacesStoredToken.trim()) {
+                if (previous?.parseEntry(normalized.role)?.token != replacesStoredToken?.trim()) {
                     previous
                 } else {
                     saved = true

@@ -25,9 +25,12 @@ class OpenClawDeviceAuthClaim(
 data class OpenClawDeviceProof(val id: String, val publicKey: String, val signature: String, val signedAt: Long, val nonce: String)
 
 interface OpenClawDeviceIdentityStore {
+    /** A visibility check must not provision an identity. Stores without lookup are ineligible. */
+    suspend fun loadExisting(): Result<OpenClawDeviceIdentity?> = Result.success(null)
+
     /** Create once and return only after durable protected storage, or fail without replacing an unreadable identity. */
     suspend fun loadOrCreate(): Result<OpenClawDeviceIdentity>
 
-    /** Signing proves key possession, not pairing, permission or current authority to execute a tool. */
+    /** Sign only with the previously provisioned key. Do not initialize a missing key during a connection. */
     suspend fun signV3(claim: OpenClawDeviceAuthClaim): Result<OpenClawDeviceProof>
 }

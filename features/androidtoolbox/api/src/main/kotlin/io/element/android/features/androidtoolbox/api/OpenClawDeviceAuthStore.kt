@@ -14,7 +14,7 @@ class OpenClawDeviceAuthEntry(val token: String, val role: String, val scopes: L
 interface OpenClawDeviceAuthStore {
     suspend fun loadEntry(slot: OpenClawDeviceTokenSlot): Result<OpenClawDeviceAuthEntry?>
 
-    /** False when a fresher token won. Success is returned only after durable protected storage. */
+    /** Compare and set. A null predecessor requires an empty slot. True only after durable protected storage. */
     suspend fun saveToken(
         slot: OpenClawDeviceTokenSlot,
         token: String,
