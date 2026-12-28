@@ -32,6 +32,11 @@ interface SecretKeyRepository {
      */
     suspend fun getOrCreateKey(alias: String, requiresUserAuthentication: Boolean): SecretKey
 
+    /** Ask for per-use system authentication. Existing keys retain their original protection. */
+    suspend fun getOrCreatePerUseKey(alias: String): SecretKey = getOrCreateKey(alias, true)
+
+    fun allowsDeviceCredential(key: SecretKey): Boolean = false
+
     /**
      * Delete the secret key for a given alias.
      * @param alias the alias to use

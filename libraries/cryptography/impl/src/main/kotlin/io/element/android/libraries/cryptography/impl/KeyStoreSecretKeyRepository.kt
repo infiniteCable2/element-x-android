@@ -9,7 +9,9 @@
 package io.element.android.libraries.cryptography.impl
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -25,6 +27,7 @@ import java.security.KeyStoreException
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 
 internal const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
@@ -46,9 +49,21 @@ class KeyStoreSecretKeyRepository(
         }.asStateFlow()
     }
 
-    // False positive lint issue
+    override suspend fun getOrCreateKey(alias: String, requiresUserAuthentication: Boolean): SecretKey =
+        getOrCreate(alias, requiresUserAuthentication, deviceCredential = false)
+
+    override suspend fun getOrCreatePerUseKey(alias: String): SecretKey =
+        getOrCreate(alias, requiresUserAuthentication = true, deviceCredential = true)
+
+    override fun allowsDeviceCredential(key: SecretKey): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val factory = SecretKeyFactory.getInstance(key.algorithm, ANDROID_KEYSTORE)
+        val info = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo
+        return info.userAuthenticationType and KeyProperties.AUTH_DEVICE_CREDENTIAL != 0
+    }
+
     @SuppressLint("WrongConstant")
-    override suspend fun getOrCreateKey(alias: String, requiresUserAuthentication: Boolean): SecretKey {
+    private suspend fun getOrCreate(alias: String, requiresUserAuthentication: Boolean, deviceCredential: Boolean): SecretKey {
         val secretKeyEntry = (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)
             ?.secretKey
         return if (secretKeyEntry == null) {
@@ -61,6 +76,11 @@ class KeyStoreSecretKeyRepository(
                 .setEncryptionPaddings(AESEncryptionSpecs.PADDINGS)
                 .setKeySize(AESEncryptionSpecs.KEY_SIZE)
                 .setUserAuthenticationRequired(requiresUserAuthentication)
+                .apply {
+                    if (deviceCredential && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                    }
+                }
                 .build()
             generator.init(keyGenSpec)
             generator.generateKey().also {

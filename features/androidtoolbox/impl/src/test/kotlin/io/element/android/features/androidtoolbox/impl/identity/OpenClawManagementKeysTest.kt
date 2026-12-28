@@ -30,8 +30,8 @@ class OpenClawManagementKeysTest {
     private val personal = "a".repeat(64)
     private val other = "b".repeat(64)
     private val nonce = "management:90f34501-6daf-4ea6-81b8-703fa99ed302"
-    private val allow = ManagementKeyPrompt {}
-    private val deny = ManagementKeyPrompt { throw CancellationException("Test cancelled") }
+    private val allow = ManagementKeyPrompt { _, _ -> }
+    private val deny = ManagementKeyPrompt { _, _ -> throw CancellationException("Test cancelled") }
 
     @Test
     fun confirmationHintIsBoundToOneOperatorAndActiveKeyAcrossRestarts() = runTest {
@@ -92,7 +92,7 @@ class OpenClawManagementKeysTest {
             val current = keys(next)
             assertThat(current.publicIdentity(personal)).isEqualTo(registered)
             var prompts = 0
-            val prompt = ManagementKeyPrompt { prompts++ }
+            val prompt = ManagementKeyPrompt { _, _ -> prompts++ }
             for (bad in listOf(claim("login"), claim(token = "fixture"), claim(scopes = listOf("operator.read")))) {
                 assertThat(runCatching { current.confirm(personal, bad, prompt) }.isFailure).isTrue()
             }
@@ -103,6 +103,12 @@ class OpenClawManagementKeysTest {
             val decode = Base64.getUrlDecoder()
             Ed25519Verify(decode.decode(registered.publicKey)).verify(decode.decode(proof.signature), claim().payloadV3(registered.deviceId).toByteArray())
             assertThat(prompts).isEqualTo(1)
+            val change = claim(nonce.replace("management:", "management:action:"))
+            val signedChange = current.confirm(personal, change, prompt)
+            Ed25519Verify(decode.decode(registered.publicKey)).verify(
+                decode.decode(signedChange.signature), change.payloadV3(registered.deviceId).toByteArray(),
+            )
+            assertThat(prompts).isEqualTo(2)
             assertThat(runCatching { current.confirm(personal, claim(), deny) }.exceptionOrNull()).isInstanceOf(CancellationException::class.java)
             assertThat(current.publicIdentity(personal)).isEqualTo(registered)
         } finally {

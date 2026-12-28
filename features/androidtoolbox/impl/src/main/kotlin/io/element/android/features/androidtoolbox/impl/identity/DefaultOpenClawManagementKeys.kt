@@ -81,9 +81,9 @@ class DefaultOpenClawManagementKeys(
         storage.read(entry(operatorId))?.let { slots(it).pending }?.let(::identity)
 
     private suspend fun generate(name: String, prompt: ManagementKeyPrompt): String {
-        val key = keys.getOrCreateKey(name, requiresUserAuthentication = true)
+        val key = keys.getOrCreatePerUseKey(name)
         val cipher = crypto.createEncryptionCipher(key)
-        prompt.authorize(cipher)
+        prompt.authorize(cipher, keys.allowsDeviceCredential(key))
         currentCoroutineContext().ensureActive()
         check(cipher.iv.size == IV_BYTES)
         val pair = Ed25519Sign.KeyPair.newKeyPair()
@@ -226,7 +226,7 @@ class DefaultOpenClawManagementKeys(
         check(keys.hasKey(name).first()) { "Confirmation key unavailable. Recovery required." }
         val key = keys.getOrCreateKey(name, requiresUserAuthentication = true)
         val cipher = crypto.createDecryptionCipher(key, bytes.copyOfRange(PUBLIC_BYTES, PUBLIC_BYTES + IV_BYTES))
-        prompt.authorize(cipher)
+        prompt.authorize(cipher, keys.allowsDeviceCredential(key))
         check(storage.read(entry(operatorId)) == snapshot)
         currentCoroutineContext().ensureActive()
         cipher.updateAAD(name.toByteArray() + public)
@@ -246,6 +246,6 @@ class DefaultOpenClawManagementKeys(
         const val SEED_BYTES = 32
         const val TAG_BYTES = 16
         val OPERATOR_ID = Regex("[0-9a-f]{64}")
-        val NONCE = Regex("management:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+        val NONCE = Regex("management:(?:action:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     }
 }

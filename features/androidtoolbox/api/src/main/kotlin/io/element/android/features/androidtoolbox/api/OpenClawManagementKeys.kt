@@ -9,7 +9,7 @@ import javax.crypto.Cipher
 
 /** Authorize this exact operation with Android's CryptoObject. Cancellation aborts the operation. */
 fun interface ManagementKeyPrompt {
-    suspend fun authorize(cipher: Cipher)
+    suspend fun authorize(cipher: Cipher, allowDeviceCredential: Boolean)
 }
 
 /** A separate key per personal operator. Reading and signing never provision a replacement. */
