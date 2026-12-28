@@ -139,7 +139,7 @@ fun HomeTopBar(
                             is SpaceFiltersState.Selecting -> stringResource(selectedNavigationItem.labelRes)
                         }
                     }
-                    HomeNavigationBarItem.Assistants -> stringResource(selectedNavigationItem.labelRes)
+                    HomeNavigationBarItem.Assistants, HomeNavigationBarItem.Management -> stringResource(selectedNavigationItem.labelRes)
                     HomeNavigationBarItem.Spaces -> null
                 }
                 if (displayTitle != null) {

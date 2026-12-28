@@ -69,6 +69,7 @@ internal fun aHomeState(
     totalUnreadCount: Long = 0L,
     eventSink: (HomeEvent) -> Unit = {}
 ) = HomeState(
+    assistantEnabled = true,
     currentUserAndNeighbors = currentUserAndNeighbors.toImmutableList(),
     showAvatarIndicator = showAvatarIndicator,
     showAppUpdateIndicator = showAppUpdateIndicator,

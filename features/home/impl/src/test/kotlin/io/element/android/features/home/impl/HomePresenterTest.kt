@@ -251,9 +251,20 @@ class HomePresenterTest {
         )
         presenter.test {
             val initialState = awaitItem()
+            with(HomeNavigationBarItem) {
+                assertThat(from(2)).isEqualTo(HomeNavigationBarItem.Assistants)
+                assertThat(visibleItems(true, true)).isEqualTo(navigationOrder)
+                assertThat(visibleItems(true, false)).isEqualTo(listOf(HomeNavigationBarItem.Chats, HomeNavigationBarItem.Assistants, HomeNavigationBarItem.Spaces))
+                assertThat(visibleItems(false, true)).isEqualTo(listOf(HomeNavigationBarItem.Chats, HomeNavigationBarItem.Spaces))
+                assertThat(visibleItems(false, false)).isEqualTo(listOf(HomeNavigationBarItem.Chats, HomeNavigationBarItem.Spaces))
+                val selected = initialState.copy(assistantEnabled = true, currentHomeNavigationBarItem = HomeNavigationBarItem.Management)
+                assertThat(selected.withManagementAccess(setOf(io.element.android.features.assistant.impl.ManagementSection.Key)).currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Chats)
+                assertThat(selected.withManagementAccess(setOf(io.element.android.features.assistant.impl.ManagementSection.People)).currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Management)
+                assertThat(selected.withManagementAccess(emptySet()).currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Chats)
+            }
             assertThat(HomeNavigationBarItem.from(1)).isEqualTo(HomeNavigationBarItem.Spaces)
             assertThat(HomeNavigationBarItem.navigationOrder).containsExactly(
-                HomeNavigationBarItem.Chats, HomeNavigationBarItem.Assistants, HomeNavigationBarItem.Spaces,
+                HomeNavigationBarItem.Chats, HomeNavigationBarItem.Assistants, HomeNavigationBarItem.Management, HomeNavigationBarItem.Spaces,
             ).inOrder()
             assertThat(initialState.currentHomeNavigationBarItem).isEqualTo(HomeNavigationBarItem.Chats)
             initialState.eventSink(HomeEvent.SelectHomeNavigationBarItem(HomeNavigationBarItem.Spaces))

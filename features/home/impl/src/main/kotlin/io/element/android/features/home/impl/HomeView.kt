@@ -11,8 +11,8 @@ package io.element.android.features.home.impl
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.toInt
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -48,6 +49,8 @@ import io.element.android.features.home.impl.components.MultiAccountAnnouncement
 import io.element.android.features.home.impl.components.RoomListContentView
 import io.element.android.features.home.impl.components.RoomListMenuAction
 import io.element.android.features.assistant.impl.LocalAssistantRoomAttention
+import io.element.android.features.assistant.impl.ManagementHome
+import io.element.android.features.assistant.impl.ManagementSection
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.roomlist.RoomListContextMenu
 import io.element.android.features.home.impl.roomlist.RoomListDeclineInviteMenu
@@ -63,6 +66,7 @@ import io.element.android.features.home.impl.spaces.HomeSpacesView
 import io.element.android.libraries.androidutils.throttler.FirstThrottler
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.designsystem.theme.components.CircularProgressIndicator
 import io.element.android.libraries.designsystem.theme.components.FloatingActionButton
 import io.element.android.libraries.designsystem.theme.components.HorizontalFloatingToolbar
 import io.element.android.libraries.designsystem.theme.components.HorizontalFloatingToolbarItem
@@ -96,6 +100,8 @@ fun HomeView(
     onDeclineInviteAndBlockUser: (roomSummary: RoomListRoomSummary) -> Unit,
     acceptDeclineInviteView: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onManage: (ManagementSection) -> Unit = {},
+    onAccounts: () -> Unit = {},
     onAddAssistant: () -> Unit = {},
     assistantContent: @Composable (LazyListState) -> Unit = {},
     leaveRoomView: @Composable () -> Unit,
@@ -133,6 +139,8 @@ fun HomeView(
 
         HomeScaffold(
             state = homeState,
+            onManage = { if (firstThrottler.canHandle()) onManage(it) },
+            onAccounts = { if (firstThrottler.canHandle()) onAccounts() },
             assistantContent = assistantContent,
             onAddAssistant = { if (firstThrottler.canHandle()) onAddAssistant() },
             onSetUpRecoveryClick = onSetUpRecoveryClick,
@@ -173,6 +181,8 @@ fun HomeView(
 @Composable
 private fun HomeScaffold(
     state: HomeState,
+    onManage: (ManagementSection) -> Unit,
+    onAccounts: () -> Unit,
     onAddAssistant: () -> Unit,
     assistantContent: @Composable (LazyListState) -> Unit,
     onSetUpRecoveryClick: () -> Unit,
@@ -208,11 +218,12 @@ private fun HomeScaffold(
     val roomsLazyListState = rememberLazyListState()
     val spacesLazyListState = rememberLazyListState()
     val assistantsListState = rememberLazyListState()
+    val managementListState = rememberLazyListState()
 
     Scaffold(
         modifier = modifier,
         topBar = {
-            Column {
+            if (!state.checkingManagement) {
                 HomeTopBar(
                     selectedNavigationItem = state.currentHomeNavigationBarItem,
                     currentUserAndNeighbors = state.currentUserAndNeighbors,
@@ -247,6 +258,22 @@ private fun HomeScaffold(
         },
         floatingActionButton = {
             val coroutineScope = rememberCoroutineScope()
+            val showAction = state.currentHomeNavigationBarItem != HomeNavigationBarItem.Management ||
+                (state.managementVisible && ManagementSection.People in state.managementSections)
+            val action: @Composable () -> Unit = {
+                when (state.currentHomeNavigationBarItem) {
+                    HomeNavigationBarItem.Management -> HomeFloatingActionButton(
+                        { onManage(ManagementSection.People) }, R.string.screen_home_manage_people,
+                    )
+                    HomeNavigationBarItem.Assistants -> HomeFloatingActionButton(onAddAssistant, R.string.screen_home_connect_assistant)
+                    HomeNavigationBarItem.Chats -> {
+                        HomeFloatingActionButton(onStartChatClick, CommonStrings.action_create_room)
+                    }
+                    HomeNavigationBarItem.Spaces -> {
+                        HomeFloatingActionButton(onCreateSpaceClick, CommonStrings.action_create_space)
+                    }
+                }
+            }
             HomeBottomBar(
                 // The Scaffold uses top-only insets so the scrollable content can go edge-to-edge behind the
                 // navigation bar, so the floating toolbar has to apply the bottom inset itself to avoid overlapping it.
@@ -256,6 +283,7 @@ private fun HomeScaffold(
                     // scroll to top if selecting the same item
                     if (item == state.currentHomeNavigationBarItem) {
                         val lazyListStateTarget = when (item) {
+                            HomeNavigationBarItem.Management -> managementListState
                             HomeNavigationBarItem.Assistants -> assistantsListState
                             HomeNavigationBarItem.Chats -> roomsLazyListState
                             HomeNavigationBarItem.Spaces -> spacesLazyListState
@@ -268,21 +296,12 @@ private fun HomeScaffold(
                             scrollBehavior.state.heightOffset = 0f
                             lazyListStateTarget.animateScrollToItem(0)
                         }
-                    } else {
-                        state.eventSink(HomeEvent.SelectHomeNavigationBarItem(item))
                     }
+                    // Reselecting Chats also cancels a pending return to Management.
+                    state.eventSink(HomeEvent.SelectHomeNavigationBarItem(item))
                 },
-                floatingActionButton = {
-                    when (state.currentHomeNavigationBarItem) {
-                        HomeNavigationBarItem.Assistants -> HomeFloatingActionButton(onAddAssistant, R.string.screen_home_connect_assistant)
-                        HomeNavigationBarItem.Chats -> {
-                            HomeFloatingActionButton(onStartChatClick, CommonStrings.action_create_room)
-                        }
-                        HomeNavigationBarItem.Spaces -> {
-                            HomeFloatingActionButton(onCreateSpaceClick, CommonStrings.action_create_space)
-                        }
-                    }
-                },
+                floatingActionButton = if (showAction) action else null,
+                managementVisible = state.managementVisible,
                 assistantVisible = state.assistantVisible,
                 assistantUnreadCount = state.assistantUnreadCount,
                 totalUnreadCount = state.totalUnreadCount.toInt(),
@@ -328,6 +347,18 @@ private fun HomeScaffold(
                         )
                         SpaceFiltersView(roomListState.spaceFiltersState)
                     }
+                    HomeNavigationBarItem.Management -> Box(Modifier.fillMaxSize().padding(outerPadding)) {
+                        if (state.managementVisible) {
+                            ManagementHome(
+                                list = managementListState,
+                                available = state.managementSections,
+                                openAccounts = onAccounts.takeIf { state.matrixAccountsVisible },
+                                open = onManage,
+                            )
+                        } else {
+                            CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        }
+                    }
                     HomeNavigationBarItem.Assistants -> Box(Modifier.padding(outerPadding)) {
                         assistantContent(assistantsListState)
                     }
@@ -356,7 +387,7 @@ private fun HomeScaffold(
 }
 
 @Composable
-private fun HomeFloatingActionButton(
+internal fun HomeFloatingActionButton(
     onClick: () -> Unit,
     contentDescription: Int,
     modifier: Modifier = Modifier,
@@ -370,7 +401,8 @@ private fun HomeFloatingActionButton(
 }
 
 @Composable
-private fun HomeBottomBar(
+internal fun HomeBottomBar(
+    managementVisible: Boolean,
     assistantVisible: Boolean,
     assistantUnreadCount: Long,
     totalUnreadCount: Int,
@@ -379,17 +411,21 @@ private fun HomeBottomBar(
     modifier: Modifier = Modifier,
     floatingActionButton: (@Composable () -> Unit)?,
 ) {
+    val items = HomeNavigationBarItem.visibleItems(assistantVisible, managementVisible)
+    // Keep four targets and the separate action on narrow phones without shrinking touch areas below 48 dp.
+    val compact = items.size > 3
     HorizontalFloatingToolbar(
         floatingActionButton = floatingActionButton,
         modifier = modifier
             .zIndex(1f),
     ) {
-        HomeNavigationBarItem.navigationOrder.filter { assistantVisible || it != HomeNavigationBarItem.Assistants }.forEachIndexed { index, item ->
+        items.forEachIndexed { index, item ->
             if (index > 0) {
-                HorizontalFloatingToolbarSeparator()
+                HorizontalFloatingToolbarSeparator(if (compact) Modifier.width(4.dp) else Modifier)
             }
             val isSelected = currentHomeNavigationBarItem == item
             HorizontalFloatingToolbarItem(
+                modifier = if (compact) Modifier.width(48.dp) else Modifier,
                 icon = item.icon(isSelected),
                 selectedContentColor = ElementTheme.colors.iconAccentPrimary.takeIf { item == HomeNavigationBarItem.Assistants },
                 tooltipLabel = stringResource(item.labelRes),
@@ -398,7 +434,7 @@ private fun HomeBottomBar(
                 counter = when (item) {
                     HomeNavigationBarItem.Chats -> totalUnreadCount.takeIf { it > 0 }
                     HomeNavigationBarItem.Assistants -> LocalAssistantRoomAttention.current?.second ?: assistantUnreadCount.toInt().takeIf { it > 0 }
-                    HomeNavigationBarItem.Spaces -> null
+                    HomeNavigationBarItem.Management, HomeNavigationBarItem.Spaces -> null
                 }
             )
         }

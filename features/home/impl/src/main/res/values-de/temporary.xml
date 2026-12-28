@@ -3,4 +3,6 @@
     <string name="screen_home_tab_assistants">Assistenz</string>
     <string name="screen_home_connect_assistant">Assistent hinzufügen</string>
     <string name="a11y_main_assistant">Hauptassistent</string>
+    <string name="screen_home_tab_management">Verwaltung</string>
+    <string name="screen_home_manage_people">Personen verwalten</string>
 </resources>

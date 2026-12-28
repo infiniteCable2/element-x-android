@@ -33,6 +33,9 @@ import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.MobileScreen
 import io.element.android.annotations.ContributesNode
 import io.element.android.features.assistant.impl.AssistantRoomAttention
+import io.element.android.features.assistant.impl.AssistantConsoleNavigation
+import io.element.android.features.assistant.impl.managementSections
+import io.element.android.features.assistant.impl.matrixManagementVisible
 import io.element.android.features.home.api.HomeEntryPoint
 import io.element.android.features.home.impl.components.RoomListMenuAction
 import io.element.android.features.home.impl.model.RoomListRoomSummary
@@ -223,9 +226,20 @@ class HomeFlowNode(
                 loadingJoinedRoomJob.value = AsyncData.Loading(job)
             }
 
+            val account = matrixClient.sessionId
+            val checked = state.checkedForManagement(
+                available = if (state.assistantVisible) managementSections(account) else emptySet(),
+                matrix = if (state.assistantVisible) matrixManagementVisible(account) else false,
+            )
             AssistantRoomAttention(matrixClient, state.mainAssistant) {
                 HomeView(
-                    homeState = state,
+                    homeState = checked,
+                    onAccounts = {
+                        if (checked.matrixAccountsVisible) AssistantConsoleNavigation.matrixAccounts(activity, account)
+                    },
+                    onManage = { section ->
+                        if (section in checked.managementSections) AssistantConsoleNavigation.management(activity, account, section)
+                    },
                     assistantContent = { list ->
                         assistantHome.Render(
                             matrixClient, list, callback::navigateToAddAssistant, callback::navigateToSettings,

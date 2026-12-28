@@ -111,8 +111,11 @@ class HomePresenter(
                     announcementService.onAnnouncementDismissed(Announcement.MultiAccount)
                 }
         }
-        var currentHomeNavigationBarItemOrdinal by rememberSaveable { mutableIntStateOf(HomeNavigationBarItem.Chats.ordinal) }
+        var currentHomeNavigationBarItemOrdinal by rememberSaveable(client.sessionId) { mutableIntStateOf(HomeNavigationBarItem.Chats.ordinal) }
         var navigation by remember(client.sessionId) { mutableStateOf(AssistantNavigationState()) }
+        var restoringManagement by remember(client.sessionId) {
+            mutableStateOf(HomeNavigationBarItem.from(currentHomeNavigationBarItemOrdinal) == HomeNavigationBarItem.Management)
+        }
         LaunchedEffect(client.sessionId, assistantRoomOpenings) {
             assistantRoomOpenings.collect { room ->
                 val current = assistants.navigation(client.sessionId).first()
@@ -124,6 +127,7 @@ class HomePresenter(
         LaunchedEffect(client.sessionId, assistants) {
             assistants.navigation(client.sessionId).collect { updated ->
                 navigation = updated
+                restoringManagement = false
                 if (!updated.visible && HomeNavigationBarItem.from(currentHomeNavigationBarItemOrdinal) == HomeNavigationBarItem.Assistants) {
                     currentHomeNavigationBarItemOrdinal = HomeNavigationBarItem.Chats.ordinal
                 }
@@ -162,7 +166,7 @@ class HomePresenter(
             )
         } else roomListState
         val homeSpacesState = homeSpacesPresenter.present()
-        val currentHomeNavigationBarItem by remember {
+        val currentHomeNavigationBarItem by remember(client.sessionId) {
             derivedStateOf {
                 HomeNavigationBarItem.from(currentHomeNavigationBarItemOrdinal)
             }
@@ -204,7 +208,7 @@ class HomePresenter(
             snackbarMessage = snackbarMessage,
             canReportBug = canReportBug,
             showMultiAccountAnnouncement = showMultiAccountAnnouncement,
-            assistantVisible = navigation.visible,
+            assistantEnabled = navigation.visible.takeUnless { restoringManagement },
             mainAssistant = navigation.main,
             assistantUnreadCount = assistantUnreadCount,
             totalUnreadCount = (totalUnreadCount - assistantUnreadCount).coerceAtLeast(0L),
