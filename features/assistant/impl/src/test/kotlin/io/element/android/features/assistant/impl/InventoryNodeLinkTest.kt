@@ -50,7 +50,11 @@ class InventoryNodeLinkTest {
         var current = target
         var offline = false
         var paired = true
+        override var personalNodeSetup = false
+        var reopen: () -> JsonObject = { error("Unexpected review request") }
+        var beforeInventory: suspend () -> Unit = {}
         var inventory = page
+        var nodes = Json.parseToJsonElement("""{"nodes":[{"nodeId":"${node.id}","displayName":"Test node"}]}""") as JsonObject
         var reply: suspend () -> JsonObject = { status() }
         override var methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY, NODE_SETUP, NODE_STATUS)
         override var operatorId = "operator"
@@ -67,13 +71,15 @@ class InventoryNodeLinkTest {
         override suspend fun request(method: String, parameters: JsonObject): JsonObject {
             calls.add(method to parameters)
             return when (method) {
+                "node.list" -> nodes
                 "node.pair.list" -> Json.parseToJsonElement("""{"pending":[],"paired":[]}""") as JsonObject
                 LIST_INVENTORY -> {
+                    beforeInventory()
                     check("offset" !in parameters) { "Second page interrupted" }
                     inventory
                 }
                 NODE_STATUS -> reply()
-                NODE_SETUP -> buildJsonObject {
+                NODE_SETUP -> if ("resume" in parameters) reopen() else buildJsonObject {
                     val data = """{"url":"wss://gateway.invalid","bootstrapToken":"fixture-only"}"""
                     put("setupCode", Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(data.encodeToByteArray()))
                     put("deviceId", node.id)
@@ -86,7 +92,252 @@ class InventoryNodeLinkTest {
         fun model(scope: CoroutineScope) = AssistantConsoleModel(this, AssistantInbox(this), target.account, target, ConsolePage.Inventory(false), scope)
     }
 
+    private fun Access.detailModel(scope: CoroutineScope): AssistantConsoleModel {
+        methods = setOf("node.list", NODE_STATUS)
+        return AssistantConsoleModel(this, AssistantInbox(this), target.account, target, ConsolePage.Devices, scope)
+    }
+
+    @Test
+    fun onlyAConfirmedDenialRemovesTheOpenNodeAndReloadsTheCatalog() = runTest {
+        val access = Access()
+        val model = access.detailModel(this)
+        model.show()
+        runCurrent()
+        val listed = (model.content.value as ConsoleContent.Devices).devices.nodes.single()
+        model.show(ConsolePage.Device(listed))
+        runCurrent()
+        val detail = model.content.value as ConsoleContent.Device
+        assertThat(detail.reference).isEqualTo(ref)
+        access.reply = { error("Offline") }
+        assertThat(model.status(ref)).isEqualTo(NodeStatus.Unknown)
+        runCurrent()
+        assertThat(model.content.value).isSameInstanceAs(detail)
+        access.nodes = Json.parseToJsonElement("""{"nodes":[]}""") as JsonObject
+        access.reply = { throw NodeStatusDenied() }
+        assertThat(model.status(ref)).isEqualTo(NodeStatus.Unknown)
+        runCurrent()
+        assertThat(model.page.value).isEqualTo(ConsolePage.Devices)
+        assertThat((model.content.value as ConsoleContent.Devices).devices.nodes).isEmpty()
+        assertThat(model.back()).isFalse()
+        assertThat(access.calls.map { it.first }).containsExactly("node.list", "node.list", NODE_STATUS, NODE_STATUS, "node.list").inOrder()
+    }
+
+    @Test
+    fun delayedDenialCannotCloseAReopenedDetailForTheSameDevice() = runTest {
+        val access = Access()
+        val model = access.detailModel(this)
+        model.show()
+        runCurrent()
+        val listed = (model.content.value as ConsoleContent.Devices).devices.nodes.single()
+        model.show(ConsolePage.Device(listed))
+        runCurrent()
+        val gate = CompletableDeferred<Unit>()
+        access.reply = {
+            gate.await()
+            throw NodeStatusDenied()
+        }
+        val old = async { model.status(ref) }
+        runCurrent()
+        model.show()
+        runCurrent()
+        val reopened = model.content.value as ConsoleContent.Device
+        gate.complete(Unit)
+        runCurrent()
+        assertThat(old.await()).isEqualTo(NodeStatus.Unknown)
+        assertThat(model.content.value).isSameInstanceAs(reopened)
+    }
+
     private fun AssistantConsoleModel.stock() = content.value as ConsoleContent.Stock
+
+    @Test
+    fun automaticCheckCannotResumePairingOrReplayItsStatus() = runTest {
+        val access = Access()
+        access.personalNodeSetup = true
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val before = model.stock()
+        model.issueSetup(before.owner, node)
+        access.reply = { status(null) }
+        model.afterSetup(before, ref)
+        runCurrent()
+        val pending = model.stock()
+        assertThat((pending.link as InventoryLink.Pending).state).isEqualTo(InventoryLink.Pending.State.Assigned)
+        val count = access.calls.size
+        model.refreshVisibleInventory(pending) { true }
+        val fresh = model.stock()
+        assertThat(fresh.canResumeReview).isFalse()
+        val held = fresh.link as InventoryLink.Pending
+        assertThat(held.reference).isEqualTo(ref)
+        assertThat(held.pairingConfirmed).isFalse()
+        model.recheckInventoryLink(fresh, resumeReview = true)
+        runCurrent()
+        assertThat(access.calls.drop(count).map { it.first }).containsExactly(LIST_INVENTORY)
+        access.reply = { status("d") }
+        model.recheckInventoryLink(fresh)
+        runCurrent()
+        val matched = model.stock()
+        assertThat(matched.match?.forStock(matched.inventory)?.id).isEqualTo("d")
+        model.refreshVisibleInventory(matched) { true }
+        assertThat(model.stock().link).isNull()
+        assertThat(access.calls.drop(count).map { it.first }).containsExactly(LIST_INVENTORY, LIST_INVENTORY, NODE_STATUS, LIST_INVENTORY).inOrder()
+    }
+
+    @Test
+    fun lateReadCannotDisplaceANewerListOrDeviceSetup() = runTest {
+        for (setup in listOf(false, true)) {
+            val access = Access()
+            val model = access.model(this)
+            model.show()
+            runCurrent()
+            val before = model.stock()
+            var browsing = true
+            val response = CompletableDeferred<Unit>()
+            access.beforeInventory = { response.await() }
+            val late = async { model.refreshVisibleInventory(before) { browsing } }
+            runCurrent()
+            assertThat(late.isCompleted).isFalse()
+            access.beforeInventory = {}
+            if (setup) {
+                browsing = false
+            } else {
+                model.show()
+                runCurrent()
+                assertThat(model.stock()).isNotSameInstanceAs(before)
+            }
+            val expected = model.stock()
+            response.complete(Unit)
+            late.await()
+            assertThat(model.stock()).isSameInstanceAs(expected)
+            model.refreshVisibleInventory(before) { browsing }
+            assertThat(access.calls).hasSize(if (setup) 2 else 3)
+        }
+    }
+
+    @Test
+    fun stalledInventoryReadDropsDetailsAndDoesNotRetry() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        access.beforeInventory = { awaitCancellation() }
+        val before = model.stock()
+        val waiting = async { model.refreshVisibleInventory(before) { true } }
+        advanceTimeBy(25_001)
+        assertThat(waiting.isCompleted).isTrue()
+        waiting.await()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.InventoryUnavailable)
+        advanceTimeBy(GATEWAY_SNAPSHOT_MS * 2)
+        assertThat(access.calls.map { it.first }).containsExactly(LIST_INVENTORY, LIST_INVENTORY)
+    }
+
+    @Test
+    fun setupChecksTheCurrentLoginBeforeLocalDiscoveryWithoutIssuingAGrant() = runTest {
+        val access = Access()
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val offer = model.stock().owner
+        assertThat(model.canStartSetup(offer)).isTrue()
+        access.methods -= NODE_SETUP
+        assertThat(model.canStartSetup(offer)).isFalse()
+        access.methods += NODE_SETUP
+        access.operatorId = "another"
+        assertThat(model.canStartSetup(offer)).isFalse()
+        access.operatorId = "operator"
+        access.offline = true
+        assertThat(model.canStartSetup(offer)).isFalse()
+        access.offline = false
+        access.paired = false
+        assertThat(model.canStartSetup(offer)).isFalse()
+        access.paired = true
+        model.show()
+        runCurrent()
+        assertThat(model.canStartSetup(offer)).isFalse()
+        assertThat(model.canStartSetup(model.stock().owner)).isTrue()
+        assertThat(access.calls.map { it.first }).containsExactly(LIST_INVENTORY, LIST_INVENTORY)
+    }
+
+    @Test
+    fun onlyExplicitReviewCanRecoverTheCurrentAttemptAndAReadConfirmsIt() = runTest {
+        val access = Access().apply {
+            personalNodeSetup = true
+            reply = { error("No receipt") }
+        }
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        model.afterSetup(initial, ref)
+        runCurrent()
+        val missing = model.stock()
+        assertThat(missing.canResumeReview).isTrue()
+        model.recheckInventoryLink(missing)
+        runCurrent()
+        model.recheckInventoryLink(missing, resumeReview = true)
+        runCurrent()
+        assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+        val current = model.stock()
+        access.reopen = {
+            access.reply = { JsonObject(status(null) + ("assigned" to JsonPrimitive(false))) }
+            error("Acknowledgement lost")
+        }
+        repeat(2) { model.recheckInventoryLink(current, resumeReview = true) }
+        runCurrent()
+        val requests = access.calls.filter { it.first == NODE_SETUP }
+        assertThat(requests).hasSize(2)
+        assertThat(requests.last().second).isEqualTo(buildJsonObject { put("deviceId", node.id); put("resume", true) })
+        assertThat(access.calls.last().first).isEqualTo(NODE_STATUS)
+        val result = model.stock()
+        assertThat(result.canResumeReview).isFalse()
+        assertThat(result.match).isNull()
+        assertThat((result.link as InventoryLink.Pending).state).isEqualTo(InventoryLink.Pending.State.Paired)
+        model.recheckInventoryLink(result, resumeReview = true)
+        runCurrent()
+        assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(2)
+    }
+
+    @Test
+    fun lostPersonalScopeBeforeTapCannotReopenAReview() = runTest {
+        val access = Access().apply {
+            personalNodeSetup = true
+            reply = { error("No receipt") }
+        }
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        model.afterSetup(initial, ref)
+        runCurrent()
+        assertThat(model.stock().canResumeReview).isTrue()
+        access.personalNodeSetup = false
+        model.recheckInventoryLink(model.stock(), resumeReview = true)
+        runCurrent()
+        assertThat(model.stock().canResumeReview).isFalse()
+        assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+    }
+
+    @Test
+    fun reviewRequiresExactCredentialsAndStrictAcknowledgement() = runTest {
+        val access = Access().apply { personalNodeSetup = true }
+        for (invalid in listOf(ref.copy(operator = "other"), ref.copy(id = "bad"))) {
+            assertThat(runCatching { access.resumeNodeReview(invalid) }.isFailure).isTrue()
+        }
+        assertThat(access.calls).isEmpty()
+        val ok = buildJsonObject { put("deviceId", node.id); put("resumed", true) }
+        for (bad in listOf(
+            JsonObject(ok + ("deviceId" to JsonPrimitive("other"))),
+            JsonObject(ok + ("resumed" to JsonPrimitive("true"))),
+            JsonObject(ok + ("setupCode" to JsonPrimitive("unexpected"))),
+        )) {
+            access.reopen = { bad }
+            assertThat(runCatching { access.resumeNodeReview(ref) }.isFailure).isTrue()
+        }
+        access.reopen = { ok }
+        access.resumeNodeReview(ref)
+    }
 
     @Test
     fun returnReadsOnceOnFreshInventoryAndManualRefreshDropsTheShortcut() = runTest {
@@ -544,6 +795,38 @@ class InventoryNodeLinkTest {
     }
 
     @Test
+    fun aConsumedReviewStaysClosedAcrossFailedStatusReads() = runTest {
+        val access = Access().apply {
+            personalNodeSetup = true
+            reply = { status(null) }
+        }
+        val model = access.model(this)
+        model.show()
+        runCurrent()
+        val initial = model.stock()
+        model.issueSetup(initial.owner, node)
+        model.afterSetup(initial, ref)
+        runCurrent()
+        assertThat((model.stock().link as InventoryLink.Pending).state).isEqualTo(InventoryLink.Pending.State.Assigned)
+        access.reply = { error("Unavailable") }
+        repeat(2) {
+            model.recheckInventoryLink(model.stock())
+            runCurrent()
+            val stock = model.stock()
+            assertThat((stock.link as InventoryLink.Pending).state).isEqualTo(InventoryLink.Pending.State.Unavailable)
+            assertThat(stock.canResumeReview).isFalse()
+            model.recheckInventoryLink(stock, resumeReview = true)
+            runCurrent()
+            assertThat(model.stock()).isSameInstanceAs(stock)
+        }
+        access.reply = { status(null) }
+        model.recheckInventoryLink(model.stock())
+        runCurrent()
+        assertThat((model.stock().link as InventoryLink.Pending).state).isEqualTo(InventoryLink.Pending.State.Assigned)
+        assertThat(access.calls.count { it.first == NODE_SETUP }).isEqualTo(1)
+    }
+
+    @Test
     fun unpairedAfterConfirmationEndsRecheckEvenAcrossAnOutage() = runTest {
         val access = Access()
         val model = access.model(this)
@@ -578,7 +861,8 @@ class InventoryNodeLinkTest {
             JsonObject(status(null) + mapOf("paired" to JsonPrimitive(false), "deviceId" to JsonPrimitive("b".repeat(64)))),
         )) {
             access.reply = { reply }
-            assertThat(access.readInventoryLink(ref, stock, awaitingPairing = true)).isNull()
+            val pending = InventoryLink.Pending(ref, InventoryLink.Pending.State.AwaitingPairing)
+            assertThat(access.readInventoryLink(ref, stock, pending)).isNull()
         }
     }
 

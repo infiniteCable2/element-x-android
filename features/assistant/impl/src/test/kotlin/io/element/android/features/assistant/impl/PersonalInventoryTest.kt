@@ -38,6 +38,51 @@ class PersonalInventoryTest {
     private val offered = """{"id":"o","name":"TV","kind":"television","provider":"test"}"""
     private fun offersPage(rows: String, more: String = "") =
         """{"revision":"$revision","canManage":true,"sites":[],"rooms":[],"devices":[],"offers":[$rows]$more}"""
+    @Test
+    fun delegatedPlacementsRequireBothEndsAndDoNotEnableSiteChanges() = runTest {
+        val page = """{"revision":"$revision","canManage":false,"canAccept":true,
+            "sites":[{"id":"s","name":"Home","editable":false,"canArrange":true},{"id":"w","name":"Work","editable":false}],
+            "rooms":[{"id":"r","name":"Room","siteId":"s"}],"devices":[
+            {"id":"d","name":"Lamp","provider":"test","kind":"light","editable":false,"siteId":"s","canArrange":true}]}"""
+        val view = Gateway(page).readInventory()
+        assertThat(view.canManage).isFalse()
+        assertThat(view.canEdit(view.sites.first())).isFalse()
+        assertThat(view.canArrangeAt(view.sites.first())).isTrue()
+        assertThat(view.canArrangeAt(view.sites.last())).isFalse()
+        assertThat(view.parameters(InventoryEdit.Move("d", "s", "r"))["siteId"]).isEqualTo(JsonPrimitive("s"))
+        assertThat(view.parameters(InventoryEdit.CreateRoom("s", "Desk"))["action"]).isEqualTo(JsonPrimitive("room.create"))
+        for (edit in listOf(
+            InventoryEdit.CreateSite("Other"), InventoryEdit.RemoveSite("w"), InventoryEdit.RenameSite("s", "New"),
+            InventoryEdit.CreateRoom("w", "Desk"), InventoryEdit.Move("d", null, null), InventoryEdit.Move("d", "w", null),
+        )) {
+            assertThat(runCatching { view.parameters(edit) }.isFailure).isTrue()
+        }
+        for (invalid in listOf(
+            page.replace(""""canAccept":true""", """"canAccept":false"""),
+            page.replace(""""siteId":"s","canArrange"""", """"siteId":"w","canArrange""""),
+        )) {
+            assertThat(runCatching { Gateway(invalid).readInventory() }.isFailure).isTrue()
+        }
+    }
+
+    @Test
+    fun personalOffersAreSeparateFromManagingLocations() = runTest {
+        fun limited(page: String) = page.replace("\"canManage\":true", "\"canManage\":false,\"canAccept\":true")
+        val page = limited(offersPage(offered))
+        val stock = Gateway(page).readInventory()
+        assertThat(stock.canManage).isFalse()
+        assertThat(stock.visibleOffers.single().id).isEqualTo("o")
+        assertThat(stock.parameters(InventoryEdit.Accept("o")).keys).containsExactly("action", "revision", "deviceId")
+        for (edit in listOf(InventoryEdit.Accept("other"), InventoryEdit.CreateSite("Ort"), InventoryEdit.Move("o", null, null))) {
+            assertThat(runCatching { stock.parameters(edit) }.isFailure).isTrue()
+        }
+        for (invalid in listOf(page.replace("false", "true"), limited(first), page.replace("\"canAccept\":true", "\"canAccept\":false"))) {
+            assertThat(runCatching { Gateway(invalid).readInventory() }.isFailure).isTrue()
+        }
+        val paged = limited(offersPage(offered, ",\"nextOffset\":1"))
+        assertThat(runCatching { Gateway(paged, offersPage("")).readInventory() }.isFailure).isTrue()
+    }
+
     private fun offersFixture() = requireNotNull(javaClass.getResourceAsStream("/inventory-offers-synthetic.json")).bufferedReader().use { it.readText() }
     private val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
 
@@ -45,9 +90,12 @@ class PersonalInventoryTest {
         override var operatorId = "operator"
         override var methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY)
         val calls = mutableListOf<Pair<String, JsonObject>>()
+        var onRead: Gateway.() -> Unit = {}
         var lost = false
         var denied = false
         override var canRequestPairingAccess = false
+        var upgradeScope = "operator.pairing"
+        override val pairingRequestScope get() = upgradeScope.takeIf { canRequestPairingAccess }
         var upgradeCalls = 0
         var upgrade: () -> Unit = { error("Unexpected upgrade") }
 
@@ -63,6 +111,7 @@ class PersonalInventoryTest {
                 if (denied) throw InventoryUpdateDenied()
                 return JsonObject(mapOf("ok" to JsonPrimitive(true)))
             }
+            if (method == LIST_INVENTORY) onRead()
             return Json.parseToJsonElement(pages[calls.count { it.first != UPDATE_INVENTORY } - 1]) as JsonObject
         }
     }
@@ -314,6 +363,47 @@ class PersonalInventoryTest {
         val empty = offersPage("")
         assertThat(Gateway(empty).readInventory().devices).isEmpty()
         assertThat(runCatching { Gateway(first, empty).readInventory() }.isFailure).isTrue()
+    }
+
+    @Test
+    fun pageReadStopsImmediatelyIfTheOperatorOrReadAccessChanges() = runTest {
+        for (replacement in listOf(true, false)) {
+            val gateway = Gateway(first, last).apply {
+                onRead = {
+                    if (calls.size == 1) {
+                        if (replacement) operatorId = "replacement" else methods = setOf(UPDATE_INVENTORY)
+                    }
+                }
+            }
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            assertThat(model.content.value).isEqualTo(ConsoleContent.InventoryUnavailable)
+            assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY)
+        }
+    }
+
+    @Test
+    fun lastPageCannotAddOrRemoveEditingRightsForEarlierRows() = runTest {
+        val read = setOf(LIST_INVENTORY)
+        val edit = read + UPDATE_INVENTORY
+        for ((initial, changed) in listOf(read to edit, edit to read)) {
+            val gateway = Gateway(first, last, first, last).apply {
+                methods = initial
+                onRead = { if (calls.size == 2) methods = changed }
+            }
+            val access = Access(gateway)
+            val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
+            model.show()
+            runCurrent()
+            assertThat(model.content.value).isEqualTo(ConsoleContent.InventoryUnavailable)
+            model.show()
+            runCurrent()
+            assertThat((model.content.value as ConsoleContent.Stock).inventory.canManage).isEqualTo(UPDATE_INVENTORY in changed)
+            assertThat(gateway.calls.map { it.first }).containsExactlyElementsIn(List(4) { LIST_INVENTORY })
+            assertThat(gateway.calls[2].second).isEmpty()
+        }
     }
 
     @Test
@@ -628,8 +718,9 @@ class PersonalInventoryTest {
 
     @Test
     fun changingOperatorTargetOrUpgradeCapabilityStopsTheRequest() = runTest {
-        for (change in 0..2) {
+        for (change in 0..4) {
             val gateway = restrictedGateway()
+            if (change == 4) gateway.upgradeScope = MatrixOperatorConnection.PERSONAL_PAIRING
             val access = Access(gateway)
             val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Inventory(false), this)
             model.show()
@@ -638,6 +729,8 @@ class PersonalInventoryTest {
             when (change) {
                 0 -> gateway.operatorId = "other"
                 1 -> access.current = target.copy(room = RoomId("!other:test"))
+                3 -> gateway.upgradeScope = MatrixOperatorConnection.PERSONAL_PAIRING
+                4 -> gateway.upgradeScope = "operator.pairing"
                 else -> gateway.canRequestPairingAccess = false
             }
             model.requestPairingAccess(shown)

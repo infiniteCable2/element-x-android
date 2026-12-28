@@ -11,6 +11,7 @@ import io.element.android.features.assistant.api.ApprovalRef
 import io.element.android.features.assistant.api.ApprovalReview
 import io.element.android.features.assistant.api.AssistantOperatorAccess
 import io.element.android.features.assistant.api.AssistantOperatorSession
+import io.element.android.features.assistant.api.GatewayReport
 import io.element.android.features.assistant.api.OperatorBootstrapInvalid
 import io.element.android.features.assistant.api.OperatorConfirmationRequired
 import io.element.android.features.assistant.api.OperatorPublicIdentity
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.JsonObject
 import io.element.android.libraries.matrix.api.core.SessionId
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AssistantConsoleModelTest {
     private val target = OperatorTarget(UserId("@me:test"), RoomId("!dm:test"), UserId("@bot:test"), DeviceId("G"))
     private val ref = ApprovalRef("a", ApprovalKind.Exec)
@@ -129,6 +131,59 @@ class AssistantConsoleModelTest {
         assertThat(access.calls).hasSize(1)
     }
 
+    @Test
+    fun reportsExpireWithoutPollingAndRequireFreshAccess() = runTest {
+        val calls = mutableListOf<String>()
+        val access = Access(target) { method ->
+            calls += method
+            check(calls.size == 1) { "Access revoked" }
+            """{"agents":[{"id":"atlas","name":"Atlas"}]}"""
+        }
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Report(GatewayReport.Agents), this)
+        model.show()
+        runCurrent()
+        advanceTimeBy(59_999)
+        assertThat((model.content.value as ConsoleContent.Report).data.rows.single().name).isEqualTo("Atlas")
+        advanceTimeBy(1)
+        runCurrent()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.ReportExpired)
+        advanceTimeBy(120_000)
+        assertThat(calls).containsExactly("agents.list")
+        model.show()
+        runCurrent()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.Unavailable)
+        assertThat(calls).containsExactly("agents.list", "agents.list")
+    }
+
+    @Test
+    fun refreshAndNavigationRetireOnlyTheOldReportDeadline() = runTest {
+        val access = Access(target) { method ->
+            when (method) {
+                "agents.list" -> """{"agents":[{"id":"atlas"}]}"""
+                "models.list" -> """{"models":[{"id":"example"}]}"""
+                else -> error("Unexpected RPC")
+            }
+        }
+        val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Report(GatewayReport.Agents), this)
+        model.show()
+        runCurrent()
+        advanceTimeBy(40_000)
+        model.show()
+        runCurrent()
+        advanceTimeBy(30_000)
+        assertThat(model.content.value).isInstanceOf(ConsoleContent.Report::class.java)
+        model.show(ConsolePage.Report(GatewayReport.Models))
+        runCurrent()
+        advanceTimeBy(40_000)
+        assertThat((model.content.value as ConsoleContent.Report).data.rows.single().name).isEqualTo("example")
+        advanceTimeBy(20_000)
+        runCurrent()
+        assertThat(model.content.value).isEqualTo(ConsoleContent.ReportExpired)
+        assertThat(model.back()).isTrue()
+        runCurrent()
+        assertThat((model.content.value as ConsoleContent.Report).data.rows.single().name).isEqualTo("atlas")
+    }
+
     private fun TestScope.startPairing(firstResult: Exception): Pair<AssistantConsoleModel, PairAccess> {
         val access = PairAccess(target, firstResult)
         val model = AssistantConsoleModel(access, AssistantInbox(access), target.account, target, ConsolePage.Devices, this)
@@ -152,7 +207,7 @@ class AssistantConsoleModelTest {
             Access(selected) { error("Unexpected RPC") }.withSession(target, action)
     }
 
-    private class Access(private val target: OperatorTarget, val reply: (String) -> String) : AssistantOperatorAccess {
+    internal class Access(private val target: OperatorTarget, val reply: (String) -> String) : AssistantOperatorAccess {
         override suspend fun currentTarget(account: SessionId) = target
         override suspend fun isPaired(target: OperatorTarget) = true
         override suspend fun publicIdentity(target: OperatorTarget) = OperatorPublicIdentity("fixture", "public")
@@ -160,7 +215,7 @@ class AssistantConsoleModelTest {
         override suspend fun <T> withSession(target: OperatorTarget, action: suspend (AssistantOperatorSession) -> T): T {
             check(target == this.target)
             return action(object : AssistantOperatorSession {
-                override val methods = setOf("approval.get", "approval.resolve")
+                override val methods = setOf("approval.get", "approval.resolve", "agents.list", "models.list")
                 override suspend fun request(method: String, parameters: JsonObject) = Json.parseToJsonElement(reply(method))
             })
         }

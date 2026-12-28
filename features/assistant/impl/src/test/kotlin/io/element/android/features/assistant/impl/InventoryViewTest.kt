@@ -2,18 +2,28 @@
 package io.element.android.features.assistant.impl
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.common.truth.Truth.assertThat
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.assistant.api.AssistantOperatorAccess
@@ -43,6 +53,82 @@ class InventoryViewTest : RobolectricTest() {
             DeviceOffer("desk", "Bürolampe", "light", "govee", "s2"),
         ),
     )
+
+    @Test
+    fun uncertainRoleOffersOnlyAReadAndHonoursLossOfTheReadMethod() = runAndroidComposeUiTest<ComponentActivity> {
+        val link = object : AssistantOperatorSession by PersonalInventoryTest.Gateway() {
+            override val channelAccountId = "default"
+        }
+        val before = MemberRole("member", "main", listOf("operator.read"), ExistingMember("p1", "Example", "review"))
+        val after = MemberRole("helper", "main", listOf("operator.read", "operator.questions"))
+        val pending = MemberAccessCheck.role(link, before, after)
+        val methods = androidx.compose.runtime.mutableStateOf(setOf(MemberInvitation.OPTIONS))
+        val checked = mutableListOf<MemberAccessCheck>()
+        setContent {
+            ElementTheme {
+                ManagementRecheck(pending, methods.value) { checked.add(pending) }
+            }
+        }
+        onNodeWithText("Zuordnung erneut prüfen").performClick()
+        runOnIdle {
+            assertThat(checked).containsExactly(pending)
+            methods.value = setOf(MANAGEMENT_ROLE)
+        }
+        onNodeWithText("Zuordnung erneut prüfen").assertDoesNotExist()
+        onNodeWithText("Die Zuordnung konnte nicht geprüft werden.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun readerShowsOnlyConfirmedWithdrawalOfAnOpenOffer() = runAndroidComposeUiTest<ComponentActivity> {
+        val role = MemberRole("member", "main", listOf("operator.read"), ExistingMember("member", "Example", "review"))
+        val choice = OfferChoice(offered.offers.first(), "offer", true)
+        val form = OfferSelection(role, listOf(choice))
+        setContent {
+            ElementTheme {
+                Column { OfferSelectionFields(form) }
+            }
+        }
+        onNodeWithText("Diese Person darf derzeit", substring = true).assertIsDisplayed()
+        onNodeWithText("Gerät anbieten").assertDoesNotExist()
+        onNodeWithText("Angebot zurückziehen").performClick()
+        runOnIdle { assertThat(form.select.isCompleted).isFalse() }
+        onNode(hasText("Zurückziehen") and hasAnyAncestor(isDialog())).performClick()
+        runOnIdle { assertThat(form.select.isCompleted).isTrue() }
+    }
+
+    @Test
+    fun interruptedMemberChangesShowOnlyReadbackForTheAffectedMethods() = runAndroidComposeUiTest<ComponentActivity> {
+        val link = object : AssistantOperatorSession by PersonalInventoryTest.Gateway() {
+            override val channelAccountId = "default"
+        }
+        val role = MemberRole("member", "main", listOf("operator.read"), ExistingMember("member", "Sample", "review"))
+        val choice = OfferChoice(offered.offers.first(), "offer", true)
+        val offer = OfferReadback(OfferSelection(role, listOf(choice)), choice, link)
+        val create = SiteChoice(SiteAction.Create, "create")
+        val site = SiteReadback(SiteSelection(role, emptyList(), create), create, link)
+        val pending = androidx.compose.runtime.mutableStateOf(mapOf(offer.method to offer, site.method to site))
+        val seen = mutableListOf<String>()
+        val actions = setOf(MANAGEMENT_OFFERS, MANAGEMENT_SITES, MANAGEMENT_NODES)
+        setContent {
+            ElementTheme {
+                Column {
+                    MemberDeviceActions(actions, pending.value, edit = { error("Unexpected write path") }) { seen.add(it.method) }
+                }
+            }
+        }
+        onNodeWithText("Geräteangebote verwalten").assertDoesNotExist()
+        onNodeWithText("Standortrechte verwalten").assertDoesNotExist()
+        onNodeWithText("Nodes verwalten").assertIsDisplayed()
+        onNodeWithText("Geräteangebot erneut prüfen").performClick()
+        runOnIdle { pending.value = pending.value - offer.method }
+        onNodeWithText("Geräteangebote verwalten").assertIsDisplayed()
+        onNodeWithText("Standortrechte erneut prüfen").performClick()
+        runOnIdle {
+            assertThat(seen).containsExactly(MANAGEMENT_OFFERS, MANAGEMENT_SITES).inOrder()
+            pending.value = emptyMap()
+        }
+        onNodeWithText("Standortrechte verwalten").assertIsDisplayed()
+    }
 
     @Test
     fun inventoryStartOffersReturnToTheFilteredListAfterCancelling() = runAndroidComposeUiTest<ComponentActivity> {
@@ -148,6 +234,87 @@ class InventoryViewTest : RobolectricTest() {
             assertThat(offeredIcons.map { it.root }).containsNoDuplicates()
             assertThat(savedIcons).containsExactlyElementsIn(offeredIcons).inOrder()
         }
+    }
+
+    @Test
+    fun ownerMustConfirmTheSelectedSiteAndPerson() = runAndroidComposeUiTest<ComponentActivity> {
+        val member = ExistingMember("kim-test", "Kim", "review")
+        val role = MemberRole("member", "mira", listOf("operator.read", MatrixOperatorConnection.PERSONAL_PAIRING), member)
+        val choice = SiteChoice(SiteAction.Grant, "token")
+        val site = ReviewedSite("office", "Büro", visible = true, delegated = false, actions = listOf(choice))
+        val form = SiteSelection(role, listOf(site), null)
+        setContent { ElementTheme { Column { SiteSelectionFields(form) } } }
+        onNodeWithText("Raumverwaltung erlauben").performClick()
+        onNode(hasText("kim-test") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        onNode(hasText("office") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        runOnIdle { assertThat(form.select.isCompleted).isFalse() }
+        onNode(hasText("Raumverwaltung erlauben") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        runOnIdle { assertThat(form.select.isCompleted).isTrue() }
+    }
+
+    @Test
+    fun emptyInventoryCreationAndFirstLocationAreDifferentConfirmations() = runAndroidComposeUiTest<ComponentActivity> {
+        val member = ExistingMember("kim-test", "Kim", "review")
+        val role = MemberRole("member", "mira", listOf("operator.read", MatrixOperatorConnection.PERSONAL_PAIRING), member)
+        val show = SiteChoice(SiteAction.Show, "first")
+        val site = ReviewedSite("office", "Büro", visible = false, delegated = false, actions = listOf(show))
+        val form = SiteSelection(role, listOf(site), SiteChoice(SiteAction.Create, "empty"))
+        setContent { ElementTheme { Column { SiteSelectionFields(form) } } }
+        onNodeWithText("Raumverwaltung erlauben").assertDoesNotExist()
+        onNodeWithText("Ohne Standort einrichten").performClick()
+        onNodeWithText("leere Geräteliste", substring = true).assertIsDisplayed()
+        onNodeWithText("Abbrechen").performClick()
+        runOnIdle { assertThat(form.select.isCompleted).isFalse() }
+        onNodeWithText("Standort anzeigen").performClick()
+        onNodeWithText("Damit wird auch die persönliche Geräteliste eingerichtet.").assertIsDisplayed()
+        onNodeWithText("weder Gerätezugriff", substring = true).assertIsDisplayed()
+        onNode(hasText("Standort anzeigen") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        runOnIdle {
+            assertThat(form.select.isCompleted).isTrue()
+            assertThat(form.target(show)).isSameInstanceAs(site)
+        }
+    }
+
+    @Test
+    fun locationDelegateCanEditRoomsButCannotRenameOrUnassignTheSite() = runAndroidComposeUiTest<ComponentActivity> {
+        val source = sampleInventory()
+        val device = source.devices.first().copy(editable = false, canArrange = true)
+        val delegated = source.copy(
+            canManage = false,
+            sites = source.sites.map { it.copy(editable = false, canArrange = it.id == "s1") },
+            devices = listOf(device),
+            acceptOnly = true,
+        )
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Location("s1")) }
+        setContent { ElementTheme { InventoryView(delegated, nav, true, null, {}, {}, { error("Unexpected write") }) } }
+        onNodeWithText("Du kannst Räume verwalten", substring = true).assertIsDisplayed()
+        onNodeWithText("Speichern").assertDoesNotExist()
+        onNodeWithText("Entfernen").assertDoesNotExist()
+        onNodeWithText("Küche").performClick()
+        onNodeWithText("Speichern").assertIsDisplayed()
+        runOnIdle { nav.open(DevicePage.Move(device.selection)) }
+        onNodeWithText("Standort").performClick()
+        onNodeWithText("Ohne Standort").assertDoesNotExist()
+        onNodeWithText("Büro").assertDoesNotExist()
+        onNode(hasText("Atelier") and hasAnyAncestor(isDialog())).performClick()
+        onNodeWithText("Speichern").assertIsNotEnabled()
+    }
+
+    @Test
+    fun roomWithOneFixedDeviceCannotBeRenamedEvenWhenTheSiteIsEditable() = runAndroidComposeUiTest<ComponentActivity> {
+        val editable = sampleInventory()
+        val fixed = editable.devices.first().copy(id = "shared", editable = false)
+        val mixed = editable.copy(devices = editable.devices + fixed)
+        val rename = InventoryEdit.RenameRoom("a", "Salon")
+        assertThat(runCatching { mixed.parameters(rename) }.isFailure).isTrue()
+        assertThat(editable.parameters(rename)["action"].toString()).isEqualTo("\"room.rename\"")
+        val nav = InventoryNavigation(false).apply { open(DevicePage.Room("s1", "a")) }
+        setContent { ElementTheme { InventoryView(mixed, nav, true, null, {}, {}, { error("Unexpected write") }) } }
+        onNodeWithText("Ein Gerät in diesem Raum", substring = true).assertIsDisplayed()
+        onNodeWithText("Speichern").assertDoesNotExist()
+        onNodeWithText("Entfernen").assertDoesNotExist()
+        runOnIdle { nav.open(DevicePage.Room("s2", "b")) }
+        onNodeWithText("Speichern").assertIsDisplayed()
     }
 
     @Test
@@ -354,7 +521,30 @@ class InventoryViewTest : RobolectricTest() {
         onNodeWithText("Geräteangebot prüfen").assertDoesNotExist()
         onNodeWithText("Aktualisieren").performClick()
         onNodeWithText(assigned, substring = true).assertDoesNotExist()
-        onNodeWithText("Kopplung noch nicht bestätigt.", substring = true).assertIsDisplayed()
+        onNodeWithText("Gerätestatus nicht verfügbar.", substring = true).assertIsDisplayed()
+        onNodeWithText("Kopplung noch nicht bestätigt.", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun reviewUsesItsOwnActionOnlyForMissingStatus() = runAndroidComposeUiTest<ComponentActivity> {
+        val nav = InventoryNavigation(false).apply { afterSetup() }
+        var taps = 0
+        val state = androidx.compose.runtime.mutableStateOf(InventoryLink.Pending.State.Unavailable)
+        setContent {
+            ElementTheme {
+                val retry = InventoryRecheck(state.value, { taps++ }) {}
+                InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected edit") }, recheck = retry)
+            }
+        }
+        val action = "Zuordnung erneut prüfen lassen"
+        onNodeWithText("Aktualisieren").performClick()
+        runOnIdle { assertThat(taps).isEqualTo(0) }
+        onNodeWithText(action).performClick()
+        runOnIdle {
+            assertThat(taps).isEqualTo(1)
+            state.value = InventoryLink.Pending.State.Paired
+        }
+        onNodeWithText(action).assertDoesNotExist()
     }
 
     @Test
@@ -367,7 +557,8 @@ class InventoryViewTest : RobolectricTest() {
                 InventoryView(offered, nav, true, null, {}, {}, { error("Unexpected edit") }, recheck = retry)
             }
         }
-        onNodeWithText("Kopplung noch nicht bestätigt.", substring = true).assertIsDisplayed()
+        onNodeWithText("Gerätestatus nicht verfügbar.", substring = true).assertIsDisplayed()
+        onNodeWithText("Kopplung noch nicht bestätigt.", substring = true).assertDoesNotExist()
         onNodeWithText("Das Gerät ist gekoppelt.", substring = true).assertDoesNotExist()
         onNodeWithText("Geräteangebot prüfen").assertDoesNotExist()
         onNodeWithText("Aktualisieren").performClick()
@@ -1042,6 +1233,52 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun personalRequestIsVisibleWithAnExistingDeviceAndDoesNotGrantOfferAccess() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory(false).copy(sites = emptyList(), rooms = emptyList(), devices = sampleInventory().devices.takeLast(1))
+        val nav = InventoryNavigation(false)
+        val pairing = androidx.compose.runtime.mutableStateOf(false)
+        val available = androidx.compose.runtime.mutableStateOf(true)
+        var requests = 0
+        val label = "Zugriff auf zugewiesene Geräte anfragen"
+        setContent {
+            ElementTheme {
+                InventoryView(
+                    stock, nav, pairing.value, null, {}, {}, { error("Unexpected update") },
+                    requestAccess = if (available.value) ({ requests++ }) else null,
+                    personalOnly = available.value,
+                )
+            }
+        }
+        onNodeWithText("Steckdose").assertIsDisplayed()
+        onNodeWithText("Recht zur Geräteverwaltung anfragen").assertDoesNotExist()
+        onNodeWithText(label).assertIsDisplayed()
+        runOnIdle {
+            assertThat(requests).isEqualTo(0)
+            nav.afterSetup()
+        }
+        onNodeWithText(label).assertDoesNotExist()
+        runOnIdle { nav.done() }
+        onNodeWithText(label).performClick()
+        runOnIdle {
+            assertThat(requests).isEqualTo(1)
+            assertThat(nav.page).isEqualTo(DevicePage.List)
+            available.value = false
+        }
+        onNodeWithText(label).assertDoesNotExist()
+        onNodeWithText("Gerät hinzufügen").assertDoesNotExist()
+        runOnIdle { pairing.value = true }
+        onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
+        onNodeWithText("Du kannst neue Geräte koppeln.", substring = true).assertIsDisplayed()
+        onNodeWithText("Gerät koppeln").assertIsDisplayed()
+        onNodeWithText("Für dich freigegeben", substring = true).assertDoesNotExist()
+        onNodeWithText(label).assertDoesNotExist()
+        runOnIdle { pairing.value = false }
+        onNodeWithText("Du kannst die Geräteliste ansehen.", substring = true).assertIsDisplayed()
+        onNodeWithText("Gerät koppeln").assertDoesNotExist()
+        runOnIdle { assertThat(requests).isEqualTo(1) }
+    }
+
+    @Test
     fun fullAccessWithEmptyOffersDoesNotSuggestAnotherRequest() = runAndroidComposeUiTest<ComponentActivity> {
         val nav = InventoryNavigation(false).apply { open(DevicePage.Add) }
         setContent { ElementTheme { InventoryView(sampleInventory(), nav, true, null, {}, {}, {}) } }
@@ -1051,13 +1288,36 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    @Config(qualifiers = "en-rGB-w360dp-h640dp")
+    fun pairingRightChangesTheActionEvenWithoutInventoryManagement() = runAndroidComposeUiTest<ComponentActivity> {
+        val stock = sampleInventory(false).copy(sites = emptyList(), rooms = emptyList(), devices = emptyList())
+        val nav = InventoryNavigation(false)
+        val pairing = androidx.compose.runtime.mutableStateOf(false)
+        setContent { ElementTheme { InventoryView(stock, nav, pairing.value, null, {}, {}, { error("Unexpected update") }) } }
+        onNodeWithText("Add device").assertDoesNotExist()
+        onNodeWithText("View device types").performScrollTo().performClick()
+        onNodeWithText("View device types").assertIsDisplayed()
+        runOnIdle { pairing.value = true }
+        onNodeWithText("Add device").assertIsDisplayed()
+        onNodeWithText("You can pair new devices.", substring = true).assertIsDisplayed()
+        onNodeWithText("You can view the device list.", substring = true).assertDoesNotExist()
+        onNodeWithText("View device types").assertDoesNotExist()
+        runOnIdle { pairing.value = false }
+        onNodeWithText("View device types").assertIsDisplayed()
+        onNodeWithText("Add device").assertDoesNotExist()
+    }
+
+    @Test
     fun noSitesNoRightsAndUnsupportedSetup() = runAndroidComposeUiTest<ComponentActivity> {
         val stock = sampleInventory(false).copy(sites = emptyList(), rooms = emptyList(), devices = sampleInventory().devices.takeLast(1))
         val nav = InventoryNavigation(false)
         setContent { ElementTheme { InventoryView(stock, nav, false, null, {}, {}, { error("Unexpected update") }) } }
         onNodeWithText("Steckdose").assertIsDisplayed()
         onNodeWithText("Standort anlegen").assertDoesNotExist()
-        onNodeWithText("Gerät hinzufügen").performClick()
+        onNodeWithText("Gerät hinzufügen").assertDoesNotExist()
+        onNodeWithText("Gerätetypen ansehen").performClick()
+        onNodeWithText("Gerätetypen ansehen").assertIsDisplayed()
+        onNodeWithText("Gerät hinzufügen").assertDoesNotExist()
         onNodeWithText("Gerät koppeln").assertDoesNotExist()
         onNodeWithText("Du kannst die Geräteliste ansehen.", substring = true).assertExists()
         onNodeWithText("Recht zur Geräteverwaltung anfragen").assertDoesNotExist()
@@ -1287,6 +1547,40 @@ class InventoryViewTest : RobolectricTest() {
     }
 
     @Test
+    fun currentPhoneMayOpenSetupFromVehicle() = checkVehicleSetup(restricted = false)
+
+    @Test
+    fun openVehiclePageCannotStartSetupAfterDowngrade() = checkVehicleSetup(restricted = true)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun checkVehicleSetup(restricted: Boolean) = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val page = """{"revision":"${"a".repeat(64)}","canManage":false,"sites":[],"rooms":[],"devices":[],"offers":[]}"""
+        val gateway = PersonalInventoryTest.Gateway(page, page).apply { methods = setOf(LIST_INVENTORY, NODE_SETUP) }
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        setContent { ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Gerät hinzufügen").performScrollTo().performClick()
+        onNodeWithText("Fahrzeug").performScrollTo().performClick()
+        if (restricted) runOnIdle { gateway.methods = setOf(LIST_INVENTORY) }
+        onNodeWithText("Gerät koppeln").performScrollTo().performClick()
+        if (restricted) {
+            runOnIdle { scope.runCurrent() }
+            onNodeWithText("Comma 4").assertIsDisplayed()
+            onNodeWithText("In der Nähe suchen").assertDoesNotExist()
+            onNodeWithText("Gerät koppeln").assertDoesNotExist()
+        } else {
+            onNodeWithText("In der Nähe suchen").assertIsDisplayed()
+            mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS * 2)
+            onNodeWithText("In der Nähe suchen").assertIsDisplayed()
+        }
+        runOnIdle {
+            assertThat(gateway.calls.map { it.first }).containsExactlyElementsIn(List(if (restricted) 2 else 1) { LIST_INVENTORY })
+        }
+    }
+
+    @Test
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun categoryRefreshSurvivesLoadingOnlyForTheSameOperator() = runAndroidComposeUiTest<ComponentActivity> {
         val scope = TestScope()
@@ -1443,6 +1737,123 @@ class InventoryViewTest : RobolectricTest() {
         runOnIdle {
             assertThat(gateway.calls).containsExactlyElementsIn(List(2) { LIST_INVENTORY to buildJsonObject {} })
         }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun backgroundHidesDetailsAndResumeRequiresAFreshRead() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        }
+        val gateway = PersonalInventoryTest.Gateway(chargerPage("stationary"), chargerPage("mobile"))
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} }
+            }
+        }
+        onNodeWithText("Wallbox").performScrollTo().performClick()
+        onNodeWithText("Stationäre Node verbunden.", substring = true).performScrollTo().assertIsDisplayed()
+        runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+        onNodeWithText("Wallbox").assertDoesNotExist()
+        mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS * 2)
+        runOnIdle {
+            assertThat(gateway.calls).hasSize(1)
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        }
+        onNodeWithText("Mobile Node verbunden.", substring = true).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Stationäre Node verbunden.", substring = true).assertDoesNotExist()
+        runOnIdle { assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY, LIST_INVENTORY) }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun withdrawnOfferClosesOpenConfirmationWithoutWriting() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        fun page(key: String, row: String = "") = """
+            {"revision":"${key.repeat(64)}","canManage":true,"sites":[],"rooms":[],"devices":[],"offers":[$row]}
+        """.trimIndent()
+        val offer = """{"id":"tv","name":"Demo TV","kind":"television","provider":"test"}"""
+        val gateway = PersonalInventoryTest.Gateway(page("a", offer), page("b"))
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        val before = model.content.value as ConsoleContent.Stock
+        setContent { ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Für dich freigegeben · 1").performScrollTo().performClick()
+        onNodeWithText("Demo TV").performScrollTo().performClick()
+        onNodeWithText("Zu meinen Geräten hinzufügen").performScrollTo().assertIsDisplayed()
+        mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS + 100)
+        onNodeWithText("Diese Auswahl ist nicht mehr verfügbar.", substring = true).assertIsDisplayed()
+        onNodeWithText("Demo TV").assertDoesNotExist()
+        onNodeWithText("Zu meinen Geräten hinzufügen").assertDoesNotExist()
+        runOnIdle {
+            model.updateInventory(before, InventoryEdit.Accept("tv"))
+            scope.runCurrent()
+            assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY, LIST_INVENTORY)
+        }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun revokedDeviceDisappearsFromOpenDetailWithoutTappingRefresh() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val gateway = PersonalInventoryTest.Gateway(chargerPage("stationary"), chargerPage("mobile", id = "replacement"))
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        setContent { ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Wallbox").performScrollTo().performClick()
+        onNodeWithText("Stationäre Node verbunden.", substring = true).performScrollTo().assertIsDisplayed()
+        mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS + 100)
+        onNodeWithText("Dieser Eintrag ist nicht mehr verfügbar.").assertIsDisplayed()
+        onNodeWithText("Wallbox").assertDoesNotExist()
+        onNodeWithText("Mobile Node verbunden.", substring = true).assertDoesNotExist()
+        runOnIdle { assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY, LIST_INVENTORY) }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun unchangedReadPreservesDraftButDowngradeCancelsEditing() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val page = """{"revision":"${"a".repeat(64)}","canManage":true,"sites":[],"rooms":[],"devices":[]}"""
+        val gateway = PersonalInventoryTest.Gateway(page, page, page, page)
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        setContent { ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Standort anlegen").performClick()
+        onNodeWithText("Name").performTextReplacement("Entwurf")
+        mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS + 100)
+        onNodeWithText("Entwurf").assertIsDisplayed()
+        runOnIdle { gateway.methods = setOf(LIST_INVENTORY) }
+        mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS + 100)
+        onNodeWithText("Speichern").assertDoesNotExist()
+        onNodeWithText("Entwurf").assertDoesNotExist()
+        runOnIdle { gateway.methods = setOf(LIST_INVENTORY, UPDATE_INVENTORY) }
+        mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS + 100)
+        onNodeWithText("Entwurf").assertDoesNotExist()
+        runOnIdle { assertThat(gateway.calls.map { it.first }).containsExactlyElementsIn(List(4) { LIST_INVENTORY }) }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun openDeviceIsClearedWhenTheOperatorChanges() = runAndroidComposeUiTest<ComponentActivity> {
+        val scope = TestScope()
+        val gateway = PersonalInventoryTest.Gateway(chargerPage("stationary"), chargerPage("mobile"))
+        val model = inventoryModel(gateway, scope)
+        model.show()
+        scope.runCurrent()
+        setContent { ElementTheme { AssistantConsoleScreen(ConsolePage.Inventory(false), model.content.collectAsState().value, model) {} } }
+        onNodeWithText("Wallbox").performScrollTo().performClick()
+        runOnIdle { gateway.operatorId = "replacement" }
+        mainClock.advanceTimeBy(GATEWAY_SNAPSHOT_MS + 100)
+        onNodeWithText("Wallbox").assertDoesNotExist()
+        onNodeWithText("Deine Geräteliste ist nicht verfügbar.", substring = true).assertIsDisplayed()
+        runOnIdle { assertThat(gateway.calls.map { it.first }).containsExactly(LIST_INVENTORY) }
     }
 
     private fun chargerPage(path: String, id: String = "box"): String {
